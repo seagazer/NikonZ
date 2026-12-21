@@ -1,0 +1,211 @@
+# 设计文档: NikonST 1.0
+
+日期: 2026-12-21。关联: `requirements.md`（需求基线）、`registers/decisions.md`（ADR）、`registers/evidence.md`（证据）。本文档描述**已实现**的设计；目标与实测严格区分。
+
+---
+
+## 1. 怎样证明达标（验收口径先行）
+
+| 编号 | 验收项 | 测量/判定方法 | 级别 | 结果 |
+|---|---|---|---|---|
+| A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
+| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF） | L3 | 12/12 通过 |
+| A3 | 直读与标准协议会话 | 进程内 Mock 相机集成测试：直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008 | L3 | 7/7 通过 |
+| A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
+| A5 | 发现算法 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序 | L3 | 5/5 通过 |
+| A6 | 模拟器完整用户旅程 | Pixel_10 模拟器 + 主机 mock：自动发现 → 配对码 4821 → 直读相册 → 预览 → 多选 → 下载（注入断线）→ 自动续传 → 全部完成 → 本地图库/NEF 预览；MediaStore 查询核对 | L3 | 通过（截图/日志见 `validation/`） |
+| A7 | 标准模式实机流（模拟） | mock `--mode standard`：标准模式标识、0x9805 批量、0x101B 下载落盘 | L3 | 通过 |
+| A8 | MD3 视觉与交互 | 14 张模拟器截图（亮/暗、弹窗、底部面板、队列、空/有数据） | L3（模拟器视觉） | 通过，非设计稿评审 |
+| A9 | 真机 + 真实 5 GHz 热点吞吐与兼容性 | 真机执行 README 验收清单；记录字节/墙钟、成功率、日志 | L4 | **未验证（挂起 P1）** |
+
+> “吞吐快”的用户要求在本设计中被拆成可检查的机制指标（P2–P4：批量元数据 1 RTT、8 MB 分段、断线可恢复），真机绝对吞吐仍待 L4。
+
+## 2. 架构总览
+
+```
+┌──────────────────────────── Compose UI (MD3) ────────────────────────────┐
+│ ConnectScreen  CameraGalleryScreen  TransferScreen  LocalScreen  Viewer │
+│ Dialogs: PairingDialog / ManualIpDialog / SettingsSheet                  │
+└───────────────▲───────────────────────────────▲────────────────────────┘
+                │ StateFlow / 事件               │ StateFlow
+        ┌───────┴─────────┐             ┌───────┴─────────┐
+        │  MainViewModel  │────────────▶│  TransferEngine │  (纯 Kotlin，可单测)
+        │ 发现/选择/查看器 │  入队/重试   │ 队列/分块/续传   │
+        └───┬──────┬──────┘             └───────▲─────────┘
+            │      │                            │ TransferCamera
+            │      ▼                            │
+            │  ┌───────────────┐   ┌────────────┴─────────────┐
+            │  │ ThumbnailStore│   │  CameraSessionManager    │
+            │  │ 内存LRU+磁盘   │◀──│  连接/配对/重连/列表/取图  │
+            │  └───────────────┘   └──────┬───────────────────┘
+            │  ┌───────────────┐          │ NikonCameraClient
+            │  │ CameraDiscovery│         │ PtpIpConnection（双 TCP、事务、心跳）
+            │  └───────────────┘          ▼
+            ▼                     ┌──────────────────┐
+   ┌──────────────────┐           │  protocol/ 纯 JVM │
+   │ LocalGalleryRepo │           │ 帧/数据集/解析器   │
+   │ MediaStore 发布   │           └──────────────────┘
+   └──────────────────┘
+```
+
+### 2.1 模块清单
+
+| 模块 | 关键文件 | 职责 |
+|---|---|---|
+| 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpIpConnection.kt`、`NikonCameraClient.kt`、`DirectPreviewParser.kt`、`Models.kt` | PTP/IP 帧与事务、流式数据阶段、事件/心跳、设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、直读/标准媒体与下载操作 |
+| 连接编排 | `connection/CameraSessionManager.kt`、`CameraState.kt` | 单会话所有权、GUID 主机注册、两种配对形态、重连、TransferCamera 实现 |
+| 发现 | `discovery/CameraDiscovery.kt` | 本机 IPv4 子网枚举/源地址匹配、15740 并发探测、NsdManager mDNS、MulticastLock |
+| 传输 | `transfer/TransferEngine.kt`、`TransferModels.kt`、（测试）`MockNikonCamera.kt` | 队列、分块降级、方法回退、`.part` 续传、重连预算、速度/ETA、状态快照 |
+| 数据/存储 | `data/AppPreferences.kt`、`LocalGalleryRepository.kt`、`ThumbnailStore.kt` | GUID/配对/上次端点；MediaStore 发布/查询/删除/分享；缩略图内存 LRU+磁盘 |
+| 应用/状态 | `NikonStApp.kt`、`AppContainer.kt`、`MainViewModel.kt` | 轻量手工依赖容器；UI 状态、发现流程、缩略图调度、选择、查看器、设置 |
+| UI | `ui/Theme.kt`、`NikonStRoot.kt`、`ConnectScreen.kt`、`CameraGalleryScreen.kt`、`TransferScreen.kt`、`LocalScreen.kt`、`ViewerScreen.kt`、`Dialogs.kt`、`Components.kt` | MD3 主题与全部界面 |
+| 模拟相机工具 | `tools/mock_camera/mock_camera.py`、`prepare_media.py`、`media/` | 独立 Python PTP/IP 相机：直读/标准、配对、限速、断线注入、媒体样本 |
+
+### 2.2 并发与线程模型
+
+- **传输层**：`PtpIpConnection` 同步阻塞 IO，命令通道由 `ReentrantLock` 串行化，事件通道独立线程阻塞读取；心跳线程每 5 秒发 Probe。上层（`CameraSessionManager`）把所有调用放到 `Dispatchers.IO`。
+- **会话**：`connectMutex` 串行化 connect / confirmPairing / autoReconnect / reconnectForTransfer；旧 transport 通过身份比较（`activeTransport === lost`）避免旧回调影响新会话。
+- **传输引擎**：`TransferEngine` 在应用级 `CoroutineScope` 中用 `workerMutex` 保证单 worker；UI 状态 `StateFlow<TransferSnapshot>` 80 ms 节流刷新。
+- **缩略图**：`viewModelScope` + `Semaphore(2)`（本地 thumb 为 3）；传输进行时轮询等待，不与下载抢相机命令通道。
+- **发现**：独立 `scanJob`；扫描线程池 48，每地址 connect 超时 250 ms；取消时 `isActive` 阻断新探测。
+
+## 3. 连接与主机配对
+
+### 3.1 发现
+
+1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。
+2. 对每个候选地址，用 `Socket.bind(localIp, 0)` 绑定源地址后 `connect(host, 15740, timeout=250ms)`；命中首个开放端口即返回 `CameraEndpoint(host, 15740, localAddress=localIp, source="scan")`。
+3. 并行启动 NSD：`_ptp._tcp.` 与 `_nikon._tcp.`，过滤 link-local/本机地址，获取 MulticastLock；回调的端点 `localAddress=null`（走默认 Wi-Fi 路由）。
+4. 手动 IP：校验 IPv4 与端口；用 `SubnetMath.localAddressForHost` 匹配本机子网源地址；否则不绑定。
+5. 自动连接：每次扫描只尝试第一个发现端点；失败后保底手动点卡片/「快速连接」/手动 IP。
+
+### 3.2 连接与握手（`PtpIpConnection.open`）
+
+1. 命令 socket（绑定 `localAddress`，TCP_NODELAY、KeepAlive、收发缓冲 1–2 MB）→ `InitCommandRequest(GUID 16B, 主机名 UTF-16LE+NUL, 0x00010000)` → 期望 `InitCommandAck(connectionId, cameraGuid, cameraName)`；`InitFail` 抛 `PtpInitFailException(reason)`。
+2. 可选稳定等待（仅握手重试第 2 次为 650 ms）；事件 socket 同源绑定 → `InitEventRequest(connectionId)` → `InitEventAck`，启动事件读线程；立即发一次 Probe(type 13)，之后每 5 秒一次；事件通道任意包重置 `lastEventRxAt`，16 秒完全静默判心跳超时。
+3. `OpenSession` 使用 transaction id 0、随机 31 位 session id；若响应 `0x201E` 换 id 重试一次；随后 `nextTxId=1`。
+4. 数据阶段：`dataIn(op, params, maxBytes)` 支持 `StartData(u64)` → `Data/EndData` 流式回调（64 KB 缓冲），校验 txId、声明长度、`EndData` 后才接受 OK；`GetObject` 单文件上限 8 GB；控制包最大 64 MB；单帧最大 2 GB。命令通道上的 Ping/事件在等待期间被应答/分发。
+5. 错误语义：PTP 错误码作为返回值（非异常），传输/协议/超时异常关闭 socket 并通过 `onLinkLost` 通知一次；`close(closeSession=true)` 尽力发 CloseSession（150 ms 抢锁 + 800 ms 超时），配对/重连前用 `closeSession=false`。
+
+### 3.3 配对状态与两种形态（ADR-008）
+
+- 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；成功列出媒体后才写入；设置里可重置身份（新 GUID + 清空配对表）。
+- 未配对/要求重配时在**新会话 OpenSession 后第一笔**发 `0x952B`：
+  - 返回 `u32 n + n 个 0..9 字节` → `PairingPrompt.EnterCode(code)`；UI 要求输入相机屏幕显示的 n 位数字，本地比对一致才发 `0x935A(param=0x2001)`；成功后等待事件 `0x4008`（最长 8 秒），随后不 CloseSession 直接断开。
+  - 非数字 → `decodePairingText` 解析 UTF-16（优先从偏移 8）→ `PairingPrompt.CameraConfirm(text)`；用户点「我已在相机确认」后等待 8.5 秒、发 `0x935A`，非 OK 重试 2 次（1.5 秒间隔）后断开。
+- 重连循环：12 次、间隔 1.2–2.5 秒（约 20 秒预算）；每次全新 transport + OpenSession + `GetDeviceInfo` + `listMedia`；成功即 `Connected` 并自动切到「相机」页。失败进入 `Failed`，保留端点供重试。
+- `InitFail(1)` → 提示“这台相机已绑定其他设备”并指导在相机上重建配置文件（`needsReset=true`）。
+- 列表访问失败且本次会话尚未探测配对（例如 App 有配对记录但相机配置被重置）→ 关闭并重新 OpenSession、强制先探测配对；仍无入口则报错。
+
+### 3.4 断线自愈
+
+- 非手动断开时 `handleLinkLost` 启动自动重连（4 次，0.6/1.2/2/3 秒），沿用原相册列表与模式（由 `restoreMode` 恢复），成功则 `Connected`；失败 `Failed`。
+- `TransferEngine` 断链时调用 `reconnectForTransfer()`（4 次，0.5/1/1.8/2.5 秒，总超时 25 秒），与自动重连由 `connectMutex` 串行化，先到者完成，后到者看到已连接直接返回。
+
+## 4. 媒体路径设计（`NikonCameraClient`）
+
+### 4.1 句柄获取与模式探测
+
+- `0x1004 GetStorageIDs`（失败不致命）。
+- `0x1007 GetObjectHandles` 候选参数依次尝试：每张卡 `(sid,0,0)`、`(sid,0,0xFFFFFFFF)`，全局 `(-1,0,0)`、`(-1,0,0xFFFFFFFF)`、`(0,0,0)`；去重；`0x2013 StoreNotAvailable` 立即上抛为「存储卡不可用」。
+- **标准优先**：先试 `0x9805 GetObjectPropList(0xFFFFFFFF,0,0xFFFFFFFF,0,0)` 批量属性；有命中则构建对象，仅对缺项调用 `0x1008 GetObjectInfo`；`0x1008` 返回的目录（format 0x3001/0x3000 或 associationType≠0）用 `0x1007(storageId,0,dirHandle)` 递归展开（最多 128 个目录/20000 对象）。若批量无命中且前两个 `0x1008` 被拒（AccessDenied/NotSupported），判定「标准被锁」。
+- **直读探测**：过滤媒体句柄前缀（`0x09/0x0A→RAW`、`0x29/0x2A→JPEG`、`0x59/0x5A/0x61/0x62/0x65/0x75→视频`）；取前 2 个媒体句柄用 `0x9431(h,0,0,4096,0)` 探测有数据；`0x9434(storageId,0,0)` 批量大小/时间，缺失用 `0x9421` 补；名称为 `DSC_<h&0xFFFF>.<ext>` 占位；大小必须 >0 才收录。
+- 两条路径均失败：按错误码给出访问被拒/模式不支持/存储不可用提示。
+- 排序：拍摄时间降序、再按 handle 降序；`captureTime` 优先拍摄日期，其次修改日期；解析 `yyyyMMdd'T'HHmmss` 与 `yyyy:MM:dd HH:mm:ss`。
+
+### 4.2 缩略图与预览
+
+| 模式 | 网格缩略图 | 查看器大预览 |
+|---|---|---|
+| 标准 | `0x90C4` 大缩略图（仅当能力列表明显不支持时跳过）→ `0x100A GetThumb`；结果做 JPEG 截取 | 同左；再回退 `0x9530` 机身生成预览 |
+| 直读 | 读文件头（`0x9431`，≤256 KB，LRU 缓存 32 个文件头）→ `DirectPreviewParser` 找内嵌 JPEG 区间 → 选 8–400 KB 内最大者（默认 ≤400 KB 最大）→ 区间超头部再 `0x9431` 精确读取；无内嵌且整文件完整于头部则用主图；否则 `0x9530` | 选 ≤6 MB 的最大内嵌 JPEG；否则 `0x9530`；再退缩略图 |
+
+- `DirectPreviewParser`：TIFF/EXIF IFD 遍历（SubIFDs、ExifIFD、JPEGInterchangeFormat/Length、MakerNote `Nikon\0`+4 字节+TIFF 头、`0x0011 PreviewIFD`）、MPF（`MPF\0` TIFF，`0xB002` MPEntry 表）、JPEG 主图按段走到 SOS 后在熵数据中找 EOI、以及嵌套封闭 JPEG 段扫描；限制区间 ≤6 MB。
+- `0x9530`：type 0 失败才试 type 1；偏移 0 起每块 10,240 字节，首次响应的第 2 个参数为预览总长（≤32 MB）；成功后粘滞可用，失败粘滞不可用。
+- 客户端缓存：`ThumbnailStore` 磁盘缓存（SHA-1 文件名，`cacheDir/camera_thumbs_v1`）+ 内存 LRU（缩略图 24 MB、预览 48 MB、本地 24 MB）；ViewModel 暴露给 UI 的 map 严格上限 60 项；解码时按长边采样（缩略图 360 px，预览 ≤1800 px）。
+- 本地 RAW：`LocalGalleryRepository.loadThumbnail` 在系统 `loadThumbnail` 失败时读取文件头，用同一 `DirectPreviewParser` 提取嵌入 JPEG 解码。
+
+## 5. 传输引擎（`TransferEngine`）
+
+### 5.1 任务与状态
+
+`QUEUED → PREPARING → DOWNLOADING → (RETRYING ⇄ DOWNLOADING) → PUBLISHING → COMPLETED`，旁路 `FAILED` / `CANCELLED`。任务 ID = `cameraKey|handle|size|fileName`；已完成不重复入队；失败/取消可重试（保留 `.part`）。
+
+### 5.2 下载算法
+
+```
+open sink(.part) → existing = sink.length
+if size>0 && existing>=size → PUBLISHING
+elif size<=0 → downloadWhole
+elif mode==DIRECT → chunked(NIKON_EX)
+else → chunked(PARTIAL_101B) → NeedWhole? → downloadWhole
+
+chunked(method):
+  chunk=8MB, reconnectLeft=4
+  loop until existing==size:
+    requested = min(chunk, size-existing)
+    try fetch(method, offset=existing, requested, timeout=30s) → sink.append + progress
+      OK:
+        if wrote==0 → FAILED
+        existing += wrote
+        if wrote < requested → chunk = max(512KB, wrote)
+      PTP error:
+        rollback partial chunk
+        DEVICE_BUSY → 退避 0.4s×n，最多 6 次
+        INVALID_OBJECT_HANDLE → FAILED
+        PARTIAL_101B → 切 NIKON_EX 继续同偏移
+        NIKON_EX + DIRECT → chunk>512KB ? chunk/=2 重试 : FAILED
+        NIKON_EX + STANDARD → NeedWhole
+    catch sink write error → FAILED（不重试）
+    catch protocol error → 回滚本块；reconnectLeft--；重连后续传；耗尽则 FAILED
+    catch link/timeout → 保留已写字节；reconnectLeft--；重连后续传（DIRECT 重置 chunk=8MB）；耗尽则 FAILED（提示可重试）
+```
+
+- **整文件回退** `0x1009 GetObject`：每次从头写；失败重试 2 次（可重连）；OK 时校验写入长度（已知大小必须相等）；不支持 >2 GB 续传但可整文件下载。
+- **取消**：在分块边界检查 `cancelRequests`；排队任务立即取消；整文件下载仅在事务结束后生效。
+- **进度/速度**：`onBytes` 单调更新 `bytesDone`；2 秒滑动窗口用 `nanoTime` 采样计算速度；80 ms 节流 emit；重连/切换任务时清空窗口；`TransferSnapshot` 汇总完成数/总字节/整体进度。
+- **UI 协作**：`snapshot.isTransferring` 为真时根界面加 `FLAG_KEEP_SCREEN_ON`；缩略图与查看器预览在传输期间等待（每 300/250 ms 轮询）避免抢占单命令通道。
+
+### 5.3 落盘与发布
+
+- 临时文件：`filesDir/pending/<handle>_<安全文件名>.part`（`AndroidDownloadSink`，`RandomAccessFile`，支持 append/truncate）；进度回调直接 `append`，失败时按语义保留或截断。
+- 发布：`publish()` fsync 后复制到 `MediaStore.Images.Media`（图片/RAW）或 `MediaStore.Video.Media`（视频）的 `VOLUME_EXTERNAL_PRIMARY`，`RELATIVE_PATH=Pictures/NikonST/`，`IS_PENDING=1→0`；重名 `name (n).ext`；失败删除刚插入行并保留 `.part`；成功后删除 `.part`。
+- 查询：`MediaStore.Files` 过滤 `RELATIVE_PATH LIKE 'Pictures/NikonST/%'` 且 MIME 为 image/video，`DATE_TAKEN` 优先、否则 `DATE_MODIFIED`。
+
+## 6. UI 设计（Material 3）
+
+### 6.1 设计 token
+
+- 单一强调色：暖金（暗色 primary `#F2D24B` / 亮色 primary `#6A5B00`，容器 `#554700`/`#F7E36A` 等），中性面为暖调炭黑/暖纸白（`surfaceContainerLowest..Highest` 完整 MD3 角色）。语义色仅 error 系用于失败。无外部字体（系统默认），无动态取色（品牌一致）。
+- 形状：extraSmall 6 dp / small 10 / medium 14 / large 20 / extraLarge 28 dp；卡片 20 dp、弹窗 28 dp、查看器底部面板顶部 28 dp；网格单元圆角 12 dp。
+- 字号：`headlineMedium` 28 Bold（主标题/速度）、`titleLarge` 22 SemiBold、`titleMedium` 16、`bodyMedium` 14、`bodySmall` 12、`labelLarge` 14。
+- 组件使用：`TopAppBar`、`NavigationBar/NavigationBarItem`、`BadgedBox/Badge`、`Card/ElevatedCard/OutlinedCard`、`FilterChip`、`AssistChip`、`Filled/Outlined/TextButton`、`FilledTonalButton`、`OutlinedTextField`、`AlertDialog`、自定义 MD3 `Dialog`、`ModalBottomSheet`、`LinearProgressIndicator(progress lambda)`、`CircularProgressIndicator`、`SnackbarHost`、`HorizontalDivider`、`DropdownMenu`。
+
+### 6.2 页面结构
+
+| 页签 | 关键内容 | 关键交互 |
+|---|---|---|
+| 连接 | 标题区「让相机加入手机热点」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡 | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
+| 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标 | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
+| 传输 | 汇总卡（速度/状态/总进度/完成计数）；筛选 Chip；任务卡（缩略图、状态行、进度条、字节、取消/重试/移除） | 取消/重试/移除；重试全部失败；清除已结束；点已完成→本地查看器 |
+| 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
+
+- 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号）+ 左右圆钮 + 图片 `transformable` 缩放平移（1–5×，双指与平移）+ 底部面板（文件名、大小、信息胶囊、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度+取消+传输队列）/ 失败（继续下载+传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
+- 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
+- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
+- 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
+- 文案：简体中文；菜单名称保留「连接到计算机（连接到 PC）」双写法；「连接到 PC」等提示与错误均有下一步指引。
+
+## 7. 安全、隐私与兼容性边界
+
+- 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES / 旧版位置权限 maxSdk 32）；无存储写权限（MediaStore 自持文件）、无后台定位、无账号、无第三方 SDK 遥测。
+- 所有照片仅在手机与相机之间传输；不上传云端；模拟器/主机 mock 仅用于开发测试。
+- 无 BLE、无云端账号、无遥测；调试日志只写 logcat（默认 `log` 为空 lambda，不落盘敏感信息）。
+- 兼容边界：未验证的真实机型/固件、热点 AP 接口可见性、后台进程存活、>2 GB 标准模式续传（会回退整文件）等见 `parked.md` 与 `assumptions.md`。
+
+## 8. 风险与后续
+
+1. **L4 真机缺口**是最大风险：优先按 README 验收清单在真实 Z 机身 + 5 GHz 热点测试并记录分块接受度/吞吐/配对形态。
+2. 后台下载：按 B2 增补 ForegroundService 与任务持久化。
+3. 真实文件名/EXIF 拍摄时间/RAW 渲染等体验项：按真机反馈增量改进。
+4. 包体：`material-icons-extended` 可替换为少量自绘/按需图标以缩小 debug APK。

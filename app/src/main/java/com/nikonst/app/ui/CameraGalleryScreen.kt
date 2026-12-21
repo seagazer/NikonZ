@@ -1,0 +1,415 @@
+package com.nikonst.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nikonst.app.MainTab
+import com.nikonst.app.MainViewModel
+import com.nikonst.app.MediaFilter
+import com.nikonst.app.connection.CameraState
+import com.nikonst.app.data.LocalMedia
+import com.nikonst.app.protocol.AccessMode
+import com.nikonst.app.protocol.CameraMedia
+import com.nikonst.app.protocol.MediaKind
+import com.nikonst.app.transfer.TransferEngine
+
+private sealed interface GalleryEntry {
+    data class Header(val label: String) : GalleryEntry
+    data class Cell(val media: CameraMedia, val index: Int) : GalleryEntry
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifier = Modifier) {
+    if (state !is CameraState.Connected) {
+        Column(modifier.fillMaxSize()) {
+            TopAppBar(title = { Text("相机相册", fontWeight = FontWeight.SemiBold) })
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Rounded.PhotoLibrary,
+                    title = "尚未连接相机",
+                    text = "打开手机热点，让相机加入热点后搜索并连接，即可在这里预览相机中的照片并勾选下载。",
+                    actionLabel = "去连接相机",
+                    onAction = {
+                        vm.switchTab(MainTab.CONNECT)
+                        vm.startScan(autoConnect = true)
+                    },
+                )
+            }
+        }
+        return
+    }
+
+    val transferSnapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
+    val thumbs by vm.cameraThumbs.collectAsStateWithLifecycle()
+    val completedIds by vm.completedIds.collectAsStateWithLifecycle()
+    val localMedia by vm.localMedia.collectAsStateWithLifecycle()
+    val filter by vm.mediaFilter.collectAsStateWithLifecycle()
+    val selection by vm.selection.collectAsStateWithLifecycle()
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val all = state.listing.items
+    val visible = remember(all, filter) { vm.filteredMedia(all, filter) }
+    val entries = remember(visible) {
+        buildList<GalleryEntry> {
+            var lastLabel: String? = null
+            visible.forEachIndexed { index, media ->
+                val label = formatDateLabel(media.captureTimeMillis)
+                if (label != lastLabel) {
+                    add(GalleryEntry.Header(label))
+                    lastLabel = label
+                }
+                add(GalleryEntry.Cell(media, index))
+            }
+        }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            state.cameraName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        "${modeLabel(state.mode)} · ${all.size} 个文件 · ${formatBytes(state.listing.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            actions = {
+                IconButton(onClick = vm::refreshCamera, enabled = !state.refreshing) {
+                    if (state.refreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新相机相册")
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "更多操作")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("重新配对相机") },
+                            onClick = {
+                                menuOpen = false
+                                vm.toast("如相机需要重新配对，请在相机上重建配置文件后按提示操作")
+                                vm.rePair()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("断开连接") },
+                            onClick = {
+                                menuOpen = false
+                                vm.disconnect()
+                            },
+                        )
+                    }
+                }
+            },
+        )
+
+        if (state.refreshing) {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        if (all.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Rounded.PhotoLibrary,
+                    title = "没有可显示的照片",
+                    text = if (state.mode == AccessMode.UNKNOWN)
+                        "相机没有返回可读取的文件。请确认已插入存储卡，并点击右上角刷新。"
+                    else "相机存储卡内没有照片或视频。拍摄后点击右上角刷新即可。",
+                    actionLabel = "刷新",
+                    onAction = vm::refreshCamera,
+                )
+            }
+            return@Column
+        }
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MediaFilter.entries.forEach { option ->
+                val count = when (option) {
+                    MediaFilter.ALL -> all.size
+                    MediaFilter.PHOTO -> all.count { it.kind == MediaKind.PHOTO }
+                    MediaFilter.RAW -> all.count { it.kind == MediaKind.RAW }
+                    MediaFilter.VIDEO -> all.count { it.kind == MediaKind.VIDEO }
+                }
+                FilterChip(
+                    selected = filter == option,
+                    onClick = { vm.setFilter(option) },
+                    label = { Text("${option.label} $count") },
+                    leadingIcon = if (filter == option) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                )
+            }
+            TextButton(onClick = { vm.selectAll(visible) }, enabled = visible.isNotEmpty()) {
+                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("全选")
+            }
+        }
+
+        if (visible.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "「${filter.label}」分类下暂无文件",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                items(
+                    items = entries,
+                    span = { entry -> if (entry is GalleryEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                    key = { entry ->
+                        when (entry) {
+                            is GalleryEntry.Header -> "h:${entry.label}"
+                            is GalleryEntry.Cell -> "c:${entry.media.handle}:${entry.media.size}"
+                        }
+                    },
+                ) { entry ->
+                    when (entry) {
+                        is GalleryEntry.Header -> {
+                            Text(
+                                entry.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                        is GalleryEntry.Cell -> {
+                            val key = vm.thumbKey(state.cameraKey, entry.media)
+                            val downloaded = completedIds.contains(TransferEngine.taskId(state.cameraKey, entry.media)) ||
+                                localMedia.any { vm.matchesMedia(it, entry.media) }
+                            CameraCell(
+                                vm = vm,
+                                cameraKey = state.cameraKey,
+                                media = entry.media,
+                                index = entry.index,
+                                visible = visible,
+                                thumb = thumbs[key],
+                                selected = entry.media.handle in selection,
+                                downloaded = downloaded,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CameraCell(
+    vm: MainViewModel,
+    cameraKey: String,
+    media: CameraMedia,
+    index: Int,
+    visible: List<CameraMedia>,
+    thumb: ImageBitmap?,
+    selected: Boolean,
+    downloaded: Boolean,
+) {
+    val key = vm.thumbKey(cameraKey, media)
+    LaunchedEffect(key) { vm.requestThumb(media) }
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(
+                role = Role.Image,
+                onClickLabel = "预览 ${media.fileName}",
+                onLongClickLabel = "选择 ${media.fileName}",
+                onClick = { vm.openCameraViewer(visible, index) },
+                onLongClick = { vm.toggleSelect(media) },
+            ),
+    ) {
+        if (thumb != null) {
+            Image(
+                bitmap = thumb,
+                contentDescription = media.fileName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                Icons.Rounded.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(34.dp),
+            )
+        }
+
+        val kindLabel = when (media.kind) {
+            MediaKind.RAW -> "RAW"
+            MediaKind.VIDEO -> "视频"
+            MediaKind.OTHER -> "文件"
+            MediaKind.PHOTO -> null
+        }
+        if (kindLabel != null) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Black.copy(alpha = 0.64f),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp),
+            ) {
+                Text(
+                    kindLabel,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (downloaded) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(24.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, contentDescription = "已下载", modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        val selectDesc = if (selected) "取消选择 ${media.fileName}" else "选择 ${media.fileName}"
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(5.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f))
+                .border(
+                    BorderStroke(1.5.dp, if (selected) Color.Transparent else Color.White.copy(alpha = 0.9f)),
+                    CircleShape,
+                )
+                .clickable(role = Role.Checkbox, onClick = { vm.toggleSelect(media) })
+                .semantics { contentDescription = selectDesc },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+fun modeLabel(mode: AccessMode): String = when (mode) {
+    AccessMode.DIRECT -> "尼康直读 · 0x9431"
+    AccessMode.STANDARD -> "标准 PTP 对象模式"
+    AccessMode.UNKNOWN -> "等待刷新"
+}

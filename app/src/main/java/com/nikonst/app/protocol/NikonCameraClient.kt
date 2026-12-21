@@ -40,6 +40,11 @@ class NikonCameraClient(
     var listingNotes: List<String> = emptyList()
         private set
 
+    /** Reconnect path: restore the mode detected on the previous session when listing is skipped for speed. */
+    fun restoreMode(previous: AccessMode) {
+        if (mode == AccessMode.UNKNOWN) mode = previous
+    }
+
     private val headCache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = size > 32
     }

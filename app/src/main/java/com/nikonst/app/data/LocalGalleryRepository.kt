@@ -1,0 +1,264 @@
+package com.nikonst.app.data
+
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.nikonst.app.protocol.CameraMedia
+import com.nikonst.app.protocol.DirectPreviewParser
+import com.nikonst.app.protocol.extractJpeg
+import com.nikonst.app.transfer.DownloadSink
+import com.nikonst.app.transfer.DownloadSinkFactory
+import com.nikonst.app.transfer.PublishedFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+
+data class LocalMedia(
+    val id: Long,
+    val uri: Uri,
+    val displayName: String,
+    val mimeType: String,
+    val size: Long,
+    val dateMillis: Long,
+    val width: Int,
+    val height: Int,
+) {
+    val isVideo: Boolean get() = mimeType.startsWith("video/")
+    val isRaw: Boolean get() = mimeType.contains("nef", true) || mimeType.contains("raw", true) || displayName.uppercase().let { it.endsWith(".NEF") || it.endsWith(".NRW") }
+}
+
+class LocalGalleryRepository(private val context: Context) {
+    private val resolver get() = context.contentResolver
+
+    companion object {
+        val RELATIVE_DIR: String = "${Environment.DIRECTORY_PICTURES}/NikonST"
+        private val COLLECTION: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+
+    suspend fun query(): List<LocalMedia> = withContext(Dispatchers.IO) {
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+        )
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND (${MediaStore.MediaColumns.MIME_TYPE} LIKE 'image/%' OR ${MediaStore.MediaColumns.MIME_TYPE} LIKE 'video/%')"
+        val out = ArrayList<LocalMedia>()
+        runCatching {
+            resolver.query(COLLECTION, projection, selection, arrayOf("$RELATIVE_DIR/%"), "${MediaStore.MediaColumns.DATE_TAKEN} DESC, ${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
+        }.getOrNull()?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val takenCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
+            val modifiedCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+            val wCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
+            val hCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val name = cursor.getString(nameCol) ?: continue
+                val mime = cursor.getString(mimeCol) ?: "application/octet-stream"
+                val taken = cursor.getLong(takenCol)
+                val modified = cursor.getLong(modifiedCol) * 1000L
+                out.add(
+                    LocalMedia(
+                        id = id,
+                        uri = ContentUris.withAppendedId(COLLECTION, id),
+                        displayName = name,
+                        mimeType = mime,
+                        size = cursor.getLong(sizeCol),
+                        dateMillis = if (taken > 0) taken else modified,
+                        width = cursor.getInt(wCol),
+                        height = cursor.getInt(hCol),
+                    )
+                )
+            }
+        }
+        out
+    }
+
+    /** Copies the completed .part file into MediaStore Pictures/NikonST and deletes the temp file. */
+    suspend fun publish(temp: File, media: CameraMedia): LocalMedia? = withContext(Dispatchers.IO) {
+        val size = temp.length()
+        val name = uniqueDisplayName(media.fileName)
+        val now = System.currentTimeMillis()
+        val taken = media.captureTimeMillis?.takeIf { it > 0 } ?: now
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, media.mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$RELATIVE_DIR/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DATE_TAKEN, taken)
+            put(MediaStore.MediaColumns.DATE_ADDED, now / 1000)
+            put(MediaStore.MediaColumns.DATE_MODIFIED, now / 1000)
+        }
+        // Insert into the media-specific collection: Recent Android rejects Pictures/ under the generic Files URI.
+        val target = if (media.mimeType.startsWith("video/")) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
+        val uri = resolver.insert(target, values) ?: throw IOException("系统图库拒绝了写入请求")
+        try {
+            val out = resolver.openOutputStream(uri, "w") ?: throw IOException("无法打开系统图库输出流")
+            out.use { os ->
+                temp.inputStream().use { input -> input.copyTo(os, 256 * 1024) }
+            }
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            runCatching { temp.delete() }
+            LocalMedia(
+                id = ContentUris.parseId(uri),
+                uri = uri,
+                displayName = name,
+                mimeType = media.mimeType,
+                size = size,
+                dateMillis = taken,
+                width = media.width,
+                height = media.height,
+            )
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
+    }
+
+    private fun uniqueDisplayName(requested: String): String {
+        val clean = requested.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").ifBlank { "NIKONST.JPG" }
+        val base = clean.substringBeforeLast('.', clean)
+        val ext = clean.substringAfterLast('.', "").let { if (it == clean) "" else ".$it" }
+        var candidate = clean
+        var n = 1
+        while (existsName(candidate)) {
+            candidate = "$base (${n})$ext"
+            n++
+            if (n > 500) break
+        }
+        return candidate
+    }
+
+    private fun existsName(name: String): Boolean {
+        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        return runCatching {
+            resolver.query(COLLECTION, arrayOf(MediaStore.MediaColumns._ID), selection, arrayOf(name, "$RELATIVE_DIR/"), null)?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+    }
+
+    suspend fun delete(media: LocalMedia): Boolean = withContext(Dispatchers.IO) {
+        runCatching { resolver.delete(media.uri, null, null) > 0 }.getOrDefault(false)
+    }
+
+    fun shareIntent(media: LocalMedia): Intent {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = media.mimeType
+            putExtra(Intent.EXTRA_STREAM, media.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(send, "分享照片").apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    fun viewIntent(media: LocalMedia): Intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(media.uri, media.mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    suspend fun loadThumbnail(uri: Uri, sizePx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bmp: Bitmap = resolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
+            bmp.asImageBitmap()
+        }.getOrNull() ?: runCatching {
+            // RAW (NEF/TIFF) is not decodable by MediaStore: fall back to the embedded JPEG preview if present.
+            val head = readStream(uri, 0, DirectPreviewParser.HEAD_BYTES) ?: return@runCatching null
+            val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
+            val pick = ranges.filter { it.first >= 0 && it.last >= it.first }
+                .maxByOrNull { it.last - it.first } ?: return@runCatching null
+            val len = pick.last - pick.first + 1
+            if (len !in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES) return@runCatching null
+            val bytes = if (pick.last < head.size) {
+                head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+            } else {
+                readStream(uri, pick.first, len.toInt())
+            } ?: return@runCatching null
+            val jpeg = extractJpeg(bytes) ?: return@runCatching null
+            ThumbnailStore.decodeSampled(jpeg, maxOf(sizePx, 960))
+        }.getOrNull()
+    }
+
+    private fun readStream(uri: Uri, offset: Long, length: Int): ByteArray? {
+        val input = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return null
+        return input.use { stream ->
+            var skipped = 0L
+            while (skipped < offset) {
+                val n = stream.skip(offset - skipped)
+                if (n <= 0) {
+                    if (stream.read() < 0) return@use null
+                    skipped++
+                } else skipped += n
+            }
+            val out = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val n = stream.read(out, read, length - read)
+                if (n < 0) break
+                read += n
+            }
+            if (read <= 0) null else out.copyOf(read)
+        }
+    }
+}
+
+/** Resumable temp file (.part) backed download sink; publishing copies the file into MediaStore. */
+class AndroidDownloadSink(
+    private val tempFile: File,
+    private val repository: LocalGalleryRepository,
+) : DownloadSink {
+    private val raf = RandomAccessFile(tempFile, "rw")
+
+    override val existingBytes: Long get() = raf.length()
+    override fun length(): Long = raf.length()
+    override fun append(buffer: ByteArray, offset: Int, length: Int) {
+        raf.seek(raf.length())
+        raf.write(buffer, offset, length)
+    }
+    override fun truncate(length: Long) {
+        raf.setLength(length)
+    }
+
+    override suspend fun publish(media: CameraMedia): PublishedFile? {
+        runCatching { raf.fd.sync() }
+        val local = repository.publish(tempFile, media) ?: return null
+        return PublishedFile(local.uri.toString(), local.id)
+    }
+
+    override fun close() {
+        runCatching { raf.close() }
+    }
+}
+
+class AndroidDownloadSinkFactory(
+    context: Context,
+    private val repository: LocalGalleryRepository,
+) : DownloadSinkFactory {
+    private val dir = File(context.filesDir, "pending").apply { mkdirs() }
+    override fun open(media: CameraMedia): DownloadSink {
+        dir.mkdirs()
+        val safe = media.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        return AndroidDownloadSink(File(dir, "${media.handle}_$safe.part"), repository)
+    }
+}

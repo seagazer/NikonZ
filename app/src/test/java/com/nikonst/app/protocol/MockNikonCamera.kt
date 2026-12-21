@@ -32,6 +32,9 @@ class MockNikonCamera(
     val pairingCode: String = "4821",
     val generatedPreviewFor: Long? = null,
     val clampRangeTo: Int? = null,
+    val rejectRangesOver: Int? = null,
+    val standardPartialEnabled: Boolean = true,
+    val standardNikonExEnabled: Boolean = false,
     val advertisedOperations: Set<Int>? = null,
 ) : Closeable {
 
@@ -308,8 +311,8 @@ class MockNikonCamera(
                     respond(out, conn, txId, PtpRc.ACCESS_DENIED)
                     return
                 }
-                if (lockedForDirect) {
-                    respond(out, conn, txId, PtpRc.ACCESS_DENIED)
+                if (lockedForDirect || !standardPartialEnabled) {
+                    respond(out, conn, txId, if (lockedForDirect) PtpRc.ACCESS_DENIED else PtpRc.OPERATION_NOT_SUPPORTED)
                     return
                 }
                 val obj = objects.firstOrNull { it.handle == params.getOrElse(0) { 0 } }
@@ -339,7 +342,7 @@ class MockNikonCamera(
                 dataIn(conn, out, txId, directMetaDataset())
             }
             PtpOp.NIKON_GET_PARTIAL_OBJECT_EX -> {
-                if (!lockedForDirect) {
+                if (!lockedForDirect && !standardNikonExEnabled) {
                     respond(out, conn, txId, PtpRc.OPERATION_NOT_SUPPORTED)
                     return
                 }
@@ -350,6 +353,10 @@ class MockNikonCamera(
                 }
                 val offset = params.getOrElse(1) { 0 } or (params.getOrElse(2) { 0 } shl 32)
                 val requested = params.getOrElse(3) { 0 } or (params.getOrElse(4) { 0 } shl 32)
+                if (rejectRangesOver != null && requested > rejectRangesOver) {
+                    respond(out, conn, txId, 0x201D)
+                    return
+                }
                 val cap = clampRangeTo?.toLong() ?: requested
                 val length = minOf(requested, cap).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val slice = slice(obj.data, offset, length)

@@ -1,0 +1,69 @@
+package com.nikonst.app.transfer
+
+import com.nikonst.app.protocol.AccessMode
+import com.nikonst.app.protocol.CameraMedia
+import com.nikonst.app.protocol.PtpDataResult
+
+enum class TransferStatus { QUEUED, PREPARING, DOWNLOADING, RETRYING, PUBLISHING, COMPLETED, FAILED, CANCELLED }
+
+data class TransferTask(
+    val id: String,
+    val media: CameraMedia,
+    val cameraKey: String,
+    val status: TransferStatus = TransferStatus.QUEUED,
+    val bytesDone: Long = 0L,
+    val totalBytes: Long = media.size,
+    val speedBps: Double = 0.0,
+    val error: String? = null,
+    val localUri: String? = null,
+    val localMediaId: Long? = null,
+    val completedAt: Long = 0L,
+) {
+    val isActive: Boolean
+        get() = status == TransferStatus.PREPARING || status == TransferStatus.DOWNLOADING ||
+            status == TransferStatus.RETRYING || status == TransferStatus.PUBLISHING
+    val isFinished: Boolean
+        get() = status == TransferStatus.COMPLETED || status == TransferStatus.FAILED || status == TransferStatus.CANCELLED
+    val progress: Float
+        get() = if (totalBytes > 0) (bytesDone.toDouble() / totalBytes).coerceIn(0.0, 1.0).toFloat() else 0f
+}
+
+data class TransferSnapshot(
+    val tasks: List<TransferTask> = emptyList(),
+    val activeCount: Int = 0,
+    val speedBps: Double = 0.0,
+    val overallBytesDone: Long = 0L,
+    val overallTotalBytes: Long = 0L,
+    val activeTaskId: String? = null,
+) {
+    val isTransferring: Boolean get() = activeCount > 0
+    val hasQueued: Boolean get() = tasks.any { it.status == TransferStatus.QUEUED }
+    val overallProgress: Float
+        get() = if (overallTotalBytes > 0) (overallBytesDone.toDouble() / overallTotalBytes).coerceIn(0.0, 1.0).toFloat() else 0f
+}
+
+data class PublishedFile(val uri: String, val id: Long)
+
+/** Durable target for one download: a resumable partial file plus publishing into the user's gallery. */
+interface DownloadSink {
+    val existingBytes: Long
+    fun length(): Long
+    fun append(buffer: ByteArray, offset: Int, length: Int)
+    fun truncate(length: Long)
+    suspend fun publish(media: CameraMedia): PublishedFile?
+    fun close()
+}
+
+fun interface DownloadSinkFactory {
+    fun open(media: CameraMedia): DownloadSink
+}
+
+/** Camera operations used by [TransferEngine]; implemented on-device by the session manager. */
+interface TransferCamera {
+    fun currentMode(): AccessMode
+    fun isConnected(): Boolean
+    suspend fun fetchPartial(media: CameraMedia, offset: Long, length: Int, timeoutMs: Int, onData: (ByteArray, Int, Int) -> Unit): PtpDataResult
+    suspend fun fetchNikonEx(media: CameraMedia, offset: Long, length: Int, timeoutMs: Int, onData: (ByteArray, Int, Int) -> Unit): PtpDataResult
+    suspend fun fetchWhole(media: CameraMedia, timeoutMs: Int, onData: (ByteArray, Int, Int) -> Unit): PtpDataResult
+    suspend fun reconnectForTransfer(): Boolean
+}
