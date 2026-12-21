@@ -1,6 +1,7 @@
 package com.nikonst.app
 
 import android.content.Context
+import android.util.Log
 import com.nikonst.app.connection.CameraSessionManager
 import com.nikonst.app.data.AndroidDownloadSinkFactory
 import com.nikonst.app.data.AppPreferences
@@ -18,7 +19,7 @@ class AppContainer(context: Context) {
     val gallery = LocalGalleryRepository(context)
     val thumbnails = ThumbnailStore(context)
     val discovery = CameraDiscovery(context)
-    val session = CameraSessionManager(appScope, prefs)
+    val session = CameraSessionManager(appScope, prefs, log = { message -> Log.i("NikonSt", message) })
     val transfer = TransferEngine(
         scope = appScope,
         source = session,

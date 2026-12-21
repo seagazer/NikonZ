@@ -14,6 +14,7 @@ import com.nikonst.app.protocol.PtpIpConnection
 import com.nikonst.app.protocol.PtpLinkException
 import com.nikonst.app.protocol.PtpRc
 import com.nikonst.app.protocol.PtpSessionOpenException
+import com.nikonst.app.protocol.PtpSinkException
 import com.nikonst.app.protocol.PtpTimeoutException
 import com.nikonst.app.transfer.TransferCamera
 import kotlinx.coroutines.CancellationException
@@ -89,8 +90,13 @@ class CameraSessionManager(
         pairingPrompt = null
         pairingLatch = null
         _state.value = CameraState.Connecting("正在连接 ${endpoint.host}:${endpoint.port}…")
+        log("connect start ${endpoint.host}:${endpoint.port} local=${endpoint.localAddress ?: "-"} manualPairing=$manualPairing")
+        // Camera Wi-Fi AP / smart-device mode serves the standard PTP object model without host pairing, so try
+        // GetDeviceInfo + media listing first. Only when listing is rejected (or returns an empty, unknown-mode list)
+        // reopen a fresh session and send 0x952B as the very first operation, as required by Nikon's pairing handshake.
         var pairFirst = manualPairing
-        var retriedAfterAccessDenied = false
+        var allowEmptyAfterProbe = false
+        var pairingProbeAttempted = false
 
         try {
             while (true) {
@@ -106,9 +112,11 @@ class CameraSessionManager(
                 currentCameraKey = cameraKey
                 currentEndpoint = endpoint
 
-                val needProbe = pairFirst || !prefs.isCameraPaired(cameraKey)
-                if (needProbe) {
-                    // 0x952B must be the first operation after OpenSession on a fresh session.
+                var probedThisSession = false
+                if (pairFirst) {
+                    probedThisSession = true
+                    pairingProbeAttempted = true
+                    log("probing host pairing (0x952B) on fresh session")
                     val probe = withContext(Dispatchers.IO) { client.probePairing() }
                     if (manualDisconnect) {
                         closeActiveTransport(graceful = false)
@@ -122,38 +130,56 @@ class CameraSessionManager(
                         _state.value = CameraState.PairingRequired(transport.cameraName, probe.prompt)
                         return
                     }
+                    log("pairing probe not available (code=0x%04X), continuing with normal listing".format(probe.code))
                 }
-                try {
-                    _state.value = CameraState.Connecting("正在读取相机存储卡…")
+
+                _state.value = CameraState.Connecting("正在读取相机存储卡…")
+                val infoAndListing = try {
                     val info = withContext(Dispatchers.IO) { client.loadDeviceInfo() }
                     if (manualDisconnect) {
                         closeActiveTransport(graceful = false)
                         return
                     }
                     val listing = withContext(Dispatchers.IO) { client.listMedia() }
-                    if (manualDisconnect) {
-                        closeActiveTransport(graceful = false)
-                        return
-                    }
-                    finishConnected(transport, client, endpoint, info, listing, cameraKey, listing.mode)
-                    return
+                    info to listing
                 } catch (e: CameraAccessException) {
                     closeActiveTransport(graceful = false)
                     if (manualDisconnect) return
-                    if (!needProbe && !retriedAfterAccessDenied) {
-                        retriedAfterAccessDenied = true
+                    log("media access rejected (0x%04X): %s".format(e.code, e.message))
+                    if (!probedThisSession) {
+                        // Reopen a fresh session so 0x952B is sent immediately after OpenSession.
                         pairFirst = true
-                        _state.value = CameraState.Connecting("需要先配对，正在重新建立会话…")
+                        allowEmptyAfterProbe = false
+                        _state.value = CameraState.Connecting("需要主机配对，正在重新建立会话…")
                         continue
                     }
                     throw e
                 }
+                if (manualDisconnect) {
+                    closeActiveTransport(graceful = false)
+                    return
+                }
+                val (info, listing) = infoAndListing
+                val emptyUnknown = listing.mode == AccessMode.UNKNOWN && listing.items.isEmpty()
+                if (emptyUnknown && !probedThisSession && !allowEmptyAfterProbe) {
+                    log("empty listing on unknown mode -> reopen fresh session to probe pairing")
+                    closeActiveTransport(graceful = false)
+                    if (manualDisconnect) return
+                    pairFirst = true
+                    allowEmptyAfterProbe = true
+                    _state.value = CameraState.Connecting("正在确认相机状态…")
+                    continue
+                }
+                log("connect ok camera=$cameraKey mode=${listing.mode} items=${listing.items.size} pairingProbe=$pairingProbeAttempted")
+                finishConnected(transport, client, endpoint, info, listing, cameraKey, listing.mode)
+                return
             }
         } catch (e: CancellationException) {
             closeActiveTransport(graceful = false)
             throw e
         } catch (e: Exception) {
             closeActiveTransport(graceful = false)
+            log("connect failed: ${e.javaClass.simpleName}: ${e.message}")
             if (!manualDisconnect) _state.value = failureFor(e)
         }
     }
@@ -206,24 +232,38 @@ class CameraSessionManager(
                 localAddress = local,
                 guid = prefs.hostGuid(),
                 hostName = prefs.hostName,
-                eventSettleMs = if (attempt > 0) 650L else 0L,
+                // Real Nikon bodies can reset the connection when the event socket is opened immediately after
+                // InitCommandAck. A 650 ms settle delay matches the behavior observed with reference clients.
+                eventSettleMs = 650L,
                 connectTimeoutMs = connectTimeoutMs,
                 handshakeTimeoutMs = handshakeTimeoutMs,
-                log = log,
+                log = { msg -> log("ptp: $msg") },
                 onEvent = { event -> if (event.code == 0x4008) pairingLatch?.complete(Unit) },
                 onLinkLost = { error -> handleLinkLost(created, error) },
             )
             try {
                 created.open()
                 return@withContext created
+            } catch (e: PtpInitFailException) {
+                runCatching { created.close(false) }
+                throw e
             } catch (e: PtpSessionOpenException) {
                 runCatching { created.close(false) }
                 lastError = e
                 if (e.code != PtpRc.SESSION_ALREADY_OPEN) throw e
                 // Stale session on the camera: retry once with another random session id (created by open()).
-            } catch (e: Throwable) {
+            } catch (e: PtpSinkException) {
                 runCatching { created.close(false) }
                 throw e
+            } catch (e: Throwable) {
+                runCatching { created.close(false) }
+                lastError = e
+                if (attempt == 0) {
+                    log("handshake attempt 1 failed: ${e.javaClass.simpleName}: ${e.message}; retrying once")
+                    delay(350)
+                } else {
+                    throw e
+                }
             }
         }
         throw lastError ?: PtpLinkException("无法打开相机会话")
@@ -394,6 +434,7 @@ class CameraSessionManager(
                 }
                 val endpoint = currentEndpoint ?: return@withLock
                 val previous = _state.value as? CameraState.Connected
+                log("link lost (${error.message}); auto reconnect to ${endpoint.host}:${endpoint.port}")
                 _state.value = CameraState.Reconnecting("连接中断，正在自动重连相机…")
                 val ok = reconnectInternalLocked(
                     endpoint = endpoint,

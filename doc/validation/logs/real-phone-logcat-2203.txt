@@ -1,0 +1,11 @@
+12-21 22:03:35.055 11123 11123 I NikonSt : scan subnets=wlan0:192.168.10.212/24
+12-21 22:03:35.358 11123 11123 I NikonSt : scan subnets=wlan0:192.168.10.212/24
+12-21 22:03:35.361 11123 11123 I NikonSt : discovered 192.168.10.59:15740 source=scan local=192.168.10.212
+12-21 22:03:35.361 11123 11123 I NikonSt : connectTo 192.168.10.59:15740 local=192.168.10.212 source=scan
+12-21 22:03:35.367 11123 11123 I NikonSt : connect start 192.168.10.59:15740 local=192.168.10.212 manualPairing=false
+12-21 22:03:35.413 11123 11307 I NikonSt : ptp: 命令通道已连接 192.168.10.212:35743 -> 192.168.10.59:15740
+12-21 22:03:35.427 11123 11307 I NikonSt : ptp: InitCommandAck connection=101 camera=NIKON Z 8 MOCK
+12-21 22:03:35.634 11123 11123 I NikonSt : discovered 192.168.10.59:15740 source=scan local=192.168.10.212
+12-21 22:03:36.124 11123 11307 I NikonSt : ptp: 事件通道已建立
+12-21 22:03:36.132 11123 11307 I NikonSt : ptp: OpenSession -> 0x2001
+12-21 22:03:36.132 11123 11307 I NikonSt : ptp: OpenSession(1527999833) 成功

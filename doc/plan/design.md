@@ -83,21 +83,21 @@
 ### 3.2 连接与握手（`PtpIpConnection.open`）
 
 1. 命令 socket（绑定 `localAddress`，TCP_NODELAY、KeepAlive、收发缓冲 1–2 MB）→ `InitCommandRequest(GUID 16B, 主机名 UTF-16LE+NUL, 0x00010000)` → 期望 `InitCommandAck(connectionId, cameraGuid, cameraName)`；`InitFail` 抛 `PtpInitFailException(reason)`。
-2. 可选稳定等待（仅握手重试第 2 次为 650 ms）；事件 socket 同源绑定 → `InitEventRequest(connectionId)` → `InitEventAck`，启动事件读线程；立即发一次 Probe(type 13)，之后每 5 秒一次；事件通道任意包重置 `lastEventRxAt`，16 秒完全静默判心跳超时。
+2. **固定 650 ms 稳定等待**（ADR-011：部分尼康机身在 InitCommandAck 后立即建事件通道会复位连接）；事件 socket 同源绑定 → `InitEventRequest(connectionId)` → `InitEventAck`，启动事件读线程；立即发一次 Probe(type 13)，之后每 5 秒一次；事件通道任意包重置 `lastEventRxAt`，16 秒完全静默判心跳超时。握手遇链路/超时错误自动重试一次（InitFail 不重试；SessionAlreadyOpen 换 session id 重试）。
 3. `OpenSession` 使用 transaction id 0、随机 31 位 session id；若响应 `0x201E` 换 id 重试一次；随后 `nextTxId=1`。
 4. 数据阶段：`dataIn(op, params, maxBytes)` 支持 `StartData(u64)` → `Data/EndData` 流式回调（64 KB 缓冲），校验 txId、声明长度、`EndData` 后才接受 OK；`GetObject` 单文件上限 8 GB；控制包最大 64 MB；单帧最大 2 GB。命令通道上的 Ping/事件在等待期间被应答/分发。
 5. 错误语义：PTP 错误码作为返回值（非异常），传输/协议/超时异常关闭 socket 并通过 `onLinkLost` 通知一次；`close(closeSession=true)` 尽力发 CloseSession（150 ms 抢锁 + 800 ms 超时），配对/重连前用 `closeSession=false`。
 
 ### 3.3 配对状态与两种形态（ADR-008；仅当相机要求时触发）
 
-- 主路径（相机 Wi‑Fi AP / 智能设备模式）通常**无需主机配对**：首次连接仍在 OpenSession 后第一笔发 `0x952B` 探测，若返回不支持/取消等非 OK 则直接继续 `GetDeviceInfo` + 标准列表；只有返回有效配对提示时才进入配对弹窗（兼容「连接到计算机 / 连接到 PC」STA 模式）。
+- 主路径（相机 Wi‑Fi AP / 智能设备模式）通常**无需主机配对**，且列表优先（ADR-011）：首次连接直接 `GetDeviceInfo` + `listMedia`，不发送 `0x952B`；只有列表被拒（`CameraAccessException`）或返回空且模式 UNKNOWN 时，才关闭并重开全新会话，把 `0x952B` 作为 OpenSession 后第一笔发送探测主机配对；只有返回有效配对提示时才进入配对弹窗（兼容「连接到计算机 / 连接到 PC」STA 模式）。手动「重新配对」直接在新会话先发 `0x952B`。
 - 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；`0x935A` 确认成功后即写入（此时相机已记住本机 GUID，即使相机重启网络导致重连稍慢，下次连接也应跳过配对探测），之后成功重连并列出媒体时会再次写入；未探测配对而直接列表成功时也写入。设置里可重置身份（新 GUID + 清空配对表）。
-- 未配对/要求重配时在**新会话 OpenSession 后第一笔**发 `0x952B`：
+- 需要探测配对/手动重新配对时，在**新会话 OpenSession 后第一笔**发 `0x952B`：
   - 返回 `u32 n + n 个 0..9 字节` → `PairingPrompt.EnterCode(code)`；UI 要求输入相机屏幕显示的 n 位数字，本地比对一致才发 `0x935A(param=0x2001)`；成功后等待事件 `0x4008`（最长 8 秒），随后不 CloseSession 直接断开。
   - 非数字 → `decodePairingText` 解析 UTF-16（优先从偏移 8）→ `PairingPrompt.CameraConfirm(text)`；用户点「我已在相机确认」后等待 8.5 秒、发 `0x935A`，非 OK 重试 2 次（1.5 秒间隔）后断开。
 - 重连循环：最多 12 次、间隔列表 1.2–2.5 秒、**总预算 30 秒**（每次尝试 connect 超时 ≤2.5 秒、handshake 超时 ≤8 秒，均按剩余预算截断）；每次全新 transport + OpenSession + `GetDeviceInfo` + `listMedia`；成功即 `Connected` 并自动切到「相机」页。失败进入 `Failed`，保留端点供重试。确认中界面提供「取消配对」，取消会原子地中止确认/重连并回到 `Idle`。
 - `InitFail(1)` → 提示“这台相机已绑定其他设备”并指导在相机上重建配置文件（`needsReset=true`）。
-- 列表访问失败且本次会话尚未探测配对（例如 App 有配对记录但相机配置被重置）→ 关闭并重新 OpenSession、强制先探测配对；仍无入口则报错。
+- 列表访问失败或空未知列表且本次会话尚未探测配对（例如相机处于「连接到计算机」配对向导、或 App 有配对记录但相机配置被重置）→ 关闭并重新 OpenSession、强制先探测配对；仍无入口则报错/接受空列表。
 
 ### 3.4 断线自愈
 

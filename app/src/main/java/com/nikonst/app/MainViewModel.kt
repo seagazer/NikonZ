@@ -1,6 +1,7 @@
 package com.nikonst.app
 
 import android.app.Application
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -206,6 +207,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _discovery.value = DiscoveryUiState(scanning = true, status = "正在检测本机网络接口…")
         scanJob = viewModelScope.launch {
             val subnets = withContext(Dispatchers.Default) { discoveryClient.localSubnets() }
+            Log.i("NikonSt", "scan subnets=" + subnets.joinToString { "${it.iface}:${it.localIp}/${it.prefixLength}" })
             _discovery.update { it.copy(subnets = subnets) }
             if (subnets.isEmpty()) {
                 _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或手动输入相机 IP") }
@@ -249,6 +251,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun onDiscovered(endpoint: CameraEndpoint, autoConnect: Boolean) {
+        Log.i("NikonSt", "discovered ${endpoint.host}:${endpoint.port} source=${endpoint.source} local=${endpoint.localAddress ?: "-"}")
         val key = "${endpoint.host}:${endpoint.port}:${endpoint.source == "mdns"}"
         val already = _discovery.value.found.any { it.host == endpoint.host && it.port == endpoint.port }
         if (!already) {
@@ -265,6 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectTo(endpoint: CameraEndpoint) {
+        Log.i("NikonSt", "connectTo ${endpoint.host}:${endpoint.port} local=${endpoint.localAddress ?: "-"} source=${endpoint.source}")
         scanJob?.cancel()
         scanJob = null
         runCatching { mdnsClose?.close() }

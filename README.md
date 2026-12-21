@@ -61,7 +61,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell monkey -p com.nikonst.app -c android.intent.category.LAUNCHER 1
 ```
 
-App 会自动发现 `10.0.2.2:15740`（首次发送 `0x952B` 探测得到不支持后直接走标准 PTP 列表，无配对弹窗）；勾选 `DSC_1001.JPG` / `DSC_1004.NEF` / `DSC_1006.JPG` 下载，可观察断线后从 `0x2625a0` 续传并全部完成。
+App 会自动发现 `10.0.2.2:15740`（列表优先：直接走标准 PTP 列表，无配对弹窗、不发送 `0x952B`）；勾选 `DSC_1001.JPG` / `DSC_1004.NEF` / `DSC_1006.JPG` 下载，可观察断线后从 `0x2625a0` 续传并全部完成。排查真机连接可在电脑执行 `adb logcat -s NikonSt:I` 查看扫描/握手/协议阶段日志。
 
 兼容路径模拟（直读 + 4 位配对码 4821）：
 
@@ -93,16 +93,16 @@ doc/                需求分析、设计、ADR/证据/假设/挂起项、验证
 ## 协议与兼容性要点（实现依据）
 
 - PTP/IP（CIPA DC-X005 / ISO 15740）：8 字节小端帧头，类型 1–14；命令 + 事件双 TCP；OpenSession 事务号 0；事件通道 Probe/Ping(13)↔Pong(14) 心跳。
-- **主路径（相机 Wi‑Fi AP / 智能设备 STA 标准对象模式）**：`0x1004` 存储卡 → `0x1007` 句柄 → `0x9805` 批量属性（缺项 `0x1008` + 目录递归）→ `0x90C4`/`0x100A` 缩略图 → `0x101B` 分段（失败 `0x9431`→`0x1009`）→ 发布到 `Pictures/NikonST/`。首次连接会发送一次 `0x952B` 探测；相机 AP 通常不支持/无需主机配对，收到不支持后直接列表。
-- **兼容路径（尼康「连接到计算机 / 连接到 PC」STA 直读）**：OpenSession 后第一笔 `0x952B`；`0x935A(0x2001)`；事件 `0x4008`；不发送 CloseSession 直接断开并用同一 GUID 重连；数字/文本两种响应均支持（ADR-008）。直读模式下 `0x1008/0x100A/0x101B/0x9805` 被固件锁成 `0x200F`，改用 `0x9434` 元数据、`0x9421` 大小、`0x9431` 分段读、`0x9530` 生成预览；占位文件名 `DSC_<handle 低16位>.<ext>`。
+- **主路径（相机 Wi‑Fi AP / 智能设备 STA 标准对象模式）**：`0x1004` 存储卡 → `0x1007` 句柄 → `0x9805` 批量属性（缺项 `0x1008` + 目录递归）→ `0x90C4`/`0x100A` 缩略图 → `0x101B` 分段（失败 `0x9431`→`0x1009`）→ 发布到 `Pictures/NikonST/`。**列表优先**：首次连接直接 `GetDeviceInfo` + 列表，不发送 `0x952B`；只有列表被拒或返回空的未知模式时，才重开全新会话把 `0x952B` 作为第一笔探测主机配对（相机 AP 通常无需配对）。
+- **兼容路径（尼康「连接到计算机 / 连接到 PC」STA 直读）**：需要配对时在新会话 OpenSession 后第一笔发 `0x952B`；`0x935A(0x2001)`；事件 `0x4008`；不发送 CloseSession 直接断开并用同一 GUID 重连；数字/文本两种响应均支持（ADR-008/ADR-011）。直读模式下 `0x1008/0x100A/0x101B/0x9805` 被固件锁成 `0x200F`，改用 `0x9434` 元数据、`0x9421` 大小、`0x9431` 分段读、`0x9530` 生成预览；占位文件名 `DSC_<handle 低16位>.<ext>`。
 - 落盘：`.part` 临时文件（`<cameraKey>_<handle>_<size>_<name>.part`）+ 发布到 `MediaStore.Images/Video`（`Pictures/NikonST/`）。Android 16/17 上向通用 `MediaStore.Files` 写入 `Pictures/` 会被拒，已由实测修正（ADR-006）。
 - 依据来源：gphoto/libgphoto2 issue #1314 / #1135、N-link（MIT）协议文档与实机经验、ZENCHE PTP/IP 文档、mmattes/ptpip、CIPA DC-X005 摘要、SnapBridge 官方功能说明与 ZRelay 社区实践。详见 [`doc/registers/evidence.md`](doc/registers/evidence.md)。
 
 ## 验证与边界（务必阅读）
 
 - **已验证（L2/L3）**：Debug 构建与 lint（0 errors / 14 warnings）；31 项 JVM 测试全绿；Android 模拟器 + 模拟相机：
-  - **主路径（相机 AP 风格：标准 PTP、无需配对）**：空态引导 → 点搜索自动发现 `10.0.2.2:15740` → `0x952B` 探测返回不支持 → `0x9805` 列表 6 文件 19.7 MB → 预览 → 多选 3 文件 18.4 MB → 注入 2.5 MB 断线 → 自动重连并从 `0x2625a0` 续传 → 全部完成落盘 `Pictures/NikonST/` → 本地图库/NEF 预览；手动断开不自动重连、已下载去重、手动 IP 对话框、设置、深色主题、返回键均验证（`logs/mock-ap-e2e.log`、`logs/final-apk-smoke.txt`）。
-  - **兼容路径（STA 直读 + 配对码）**：4 位配对码 4821 → `0x935A` → `0x4008` → 同 GUID 重连 → 直读 `0x9434/0x9431/0x9530` → 注入断线续传（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、截图 `compat-sta-pairing-dialog.png` 等）。
+  - **主路径（相机 AP 风格：标准 PTP、列表优先、无需配对）**：空态引导 → 点搜索自动发现 `10.0.2.2:15740` → 直接 `GetDeviceInfo`/`0x9805` 列表 6 文件 19.7 MB（不发送 `0x952B`，`pairingProbe=false`）→ 预览 → 多选 3 文件 18.4 MB → 注入 2.5 MB 断线 → 自动重连并从 `0x2625a0` 续传 → 全部完成落盘 `Pictures/NikonST/` → 本地图库/NEF 预览；手动断开不自动重连、已下载去重、手动 IP 对话框、设置、深色主题、返回键均验证（`logs/mock-ap-e2e.log`、`logs/final-apk-smoke.txt`）。
+  - **兼容路径（STA 直读 + 配对码）**：列表被拒（0x200F）→ 重开会话 → `0x952B` → 4 位配对码 4821 → `0x935A` → `0x4008` → 同 GUID 重连 → 直读 `0x9434/0x9431/0x9530` → 注入断线续传（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、截图 `compat-sta-pairing-dialog.png` 等）。
   - 详见 [`doc/validation/validation-report.md`](doc/validation/validation-report.md) 与 [`doc/validation/independent-review.md`](doc/validation/independent-review.md)。
 - **未验证（L4，挂起）**：**没有在真实尼康相机、真实相机 Wi‑Fi 热点或真实 Android 手机上运行过**。相机实际显示的 SSID/密码与网关 IP、Android 各厂商 ROM 在「无互联网 Wi‑Fi」下的路由/自动切移动数据行为、相机 AP 对 `0x952B` 的实际响应、真实 NEF 结构、真实固件分块限制与吞吐（目标 ≥10 MB/s 只是建议目标）均需真机实测；模拟器里的 3.8–5.8 MB/s 来自 mock 限速，不代表真机性能。请按 [`doc/validation/real-camera-checklist.md`](doc/validation/real-camera-checklist.md) 验证。
 - 非目标（v1）：蓝牙 BLE、自动 2MP 回传、遥控拍摄/实时取景、相机设置/时钟/GPS、云上传、多相机管理、iOS/桌面端。
