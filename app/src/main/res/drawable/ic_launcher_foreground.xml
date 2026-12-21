@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- camera body -->
+    <path
+        android:fillColor="#FFD60A"
+        android:pathData="M30,38h9l4,-6h22l4,6h9a6,6 0,0 1,6 6v25a6,6 0,0 1,-6 6h-48a6,6 0,0 1,-6 -6v-25a6,6 0,0 1,6 -6z" />
+    <!-- lens -->
+    <path
+        android:fillColor="#10110D"
+        android:pathData="M54,45a12,12 0,1 0,0 24a12,12 0,1 0,0 -24zM54,50a7,7 0,1 1,0 14a7,7 0,1 1,0 -14z" />
+    <!-- flash / indicator -->
+    <path
+        android:fillColor="#10110D"
+        android:pathData="M71,42h5v4h-5z" />
+    <!-- transfer bolt -->
+    <path
+        android:fillColor="#FFD60A"
+        android:pathData="M52,29l-9,13h6l-2,9l10,-14h-6z" />
+</vector>
