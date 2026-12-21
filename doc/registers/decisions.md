@@ -130,3 +130,18 @@
 - 备选: (a) 保留 probe-first —— 否决：对 Z6II 等旧机身，AP 模式下 `0x952B` 可能不受支持或产生未知副作用，且多一次往返；列表失败后再重开会话探测同样满足 E1。(b) 只改事件等待不改列表顺序 —— 否决：未排除 0x952B 风险且无法诊断。(c) 立即把 650ms 做成可配置设置 —— 暂缓：当前默认固定，真机确认后再决定是否暴露。
 - 影响: 模拟器主路径连接少一次 `0x952B` 且每次连接/重连增加 650ms；兼容直读+配对路径在模拟器验证“列表被拒 → 重开会话 → 0x952B 弹配对码”仍正常；真机 logcat 可定位后续失败阶段。
 - 重访: 用户解锁手机后，先用 Mac mock 验证完整 UI 连接（当前 Mac `HUAWEI-AP` 同网段），再切到 Z6II 相机 Wi‑Fi 复测并拉取 `adb logcat -s NikonSt:I`；据日志确认/修正剩余兼容点（app 层网络绑定、Z6II 返回码等）。
+
+---
+
+## ADR-012 真机 Z6II 相机 AP 二次失败修复：AP 网关直连（无裸 TCP 探测）+ Wi‑Fi Network 绑定 socket + 事件通道建链即 Probe
+
+- 日期: 2026-12-21 · 状态: 已采纳（L3 已验证，待 Z6II 真机 L4 复测） · 来源: 用户复测反馈（连 Z6II 相机 Wi‑Fi `NIKON_Z_6_2_95782` 后打开 App 仍无法连接，相机显示「无法连接」后退出 Wi‑Fi）+ 真机 logcat（`doc/validation/logs/real-z6ii-ap-failure-2212.txt`）+ E11（ZENCHE / N-link 真机实现）
+- 背景: ADR-011 的 22:02 构建（`b9ae909e…`）在真机上的记录：手机已连上相机 AP（`192.168.1.2/24`，网关 `192.168.1.1`，`validation failed` 属相机 AP 无互联网的正常现象）；App 的 `scanFirstSubnet` 命中 `192.168.1.1:15740` 时先做了一次**只建 TCP、不发 PTP、立即关闭**的裸探测；23 ms 后真实命令 socket TCP 建链成功，但相机 5 秒内没有回复 `InitCommandAck`，随后相机退出 Wi‑Fi（AP 消失 → interface down → socket `ECONNABORTED`），重试因 wlan0 已无 IP 报 `EADDRNOTAVAIL`。外部真机实现（E11）：尼康机身同时只允许一个 PTP/IP 客户端，探测/握手会挤占或污染该槽位；相机 AP 无互联网时蜂窝可能仍是系统默认路由，socket 必须由相机 Wi‑Fi `Network.getSocketFactory()` 创建；部分机身 InitEventAck 后需立即 Probe，事件通道就绪后不应保留读超时。
+- 决策:
+  1. **相机 AP 主路径不再先扫描**（修订 ADR-005/ADR-010 的扫描优先）：`WifiNetworks.cameraApEndpoint` 通过 `ConnectivityManager` 找未 `VALIDATED`（或 SSID 以 `NIKON` 开头）的 Wi‑Fi 链路，直接向 DHCP 网关（无网关且本机为 `192.168.1.x` 时取 `192.168.1.1`）发起真实 PTP/IP 握手；仅当网关 TCP 未建立（`ECONNREFUSED` / 连接超时 / `failed to connect to`）才回退 mDNS + 子网扫描；TCP 已建立后的握手失败不扫描，避免再次裸探测。
+  2. **Wi‑Fi Network 绑定 socket**：`PtpIpConnection` 新增可选 `SocketFactory`；`AppContainer` 注入 `WifiNetworks.socketFactoryForHost`（优先匹配 `endpoint.localAddress` 所属 Wi‑Fi Network，其次同子网的 Wi‑Fi Network）；命令/事件/发现探测 socket 均由该 Network 的 SocketFactory 创建，仅在没有网络工厂时退回 `Socket.bind(localAddress)`。
+  3. **事件通道**：InitEventAck 后立即发送 Probe(13) 并最多等 1.5 s Pong(14)（无 Pong 也继续），随后事件 socket 设 `soTimeout=0` 无限阻塞读（原实现保留 12 s 握手超时，不回复 Pong 的相机会在空闲 12 s 被误判断线）；心跳仍为每 5 s Probe、16 s 静默判超时。
+  4. **诊断日志**：`scan subnets=… [wifi local=… gw=… validated=…]`、`ap direct host:port local=…`、`命令通道已连接 … (wifiNetworkBound=true/false)`、`发送 InitCommandRequest 主机名=…`、`事件通道已建立 (initPong=…)`；`PtpLinkException` 断链失败提示补充「相机可能已退出 Wi‑Fi 模式」。
+- 备选: (a) 继续 TCP 扫描但加大重试间隔 —— 否决：裸探测已踩中相机单客户端槽位，重试只会更慢；(b) 把扫描命中的探测 socket 直接复用为 PTP 会话 —— 否决：扫描线程池并发下命中者未必唯一，重构面大；(c) 申请相机 Wi‑Fi `Network` 并 `bindProcessToNetwork` —— 暂缓：`getAllNetworks()` + `Network.getSocketFactory()` 已做到精确绑定，不改变进程默认网络。
+- 影响: 相机 AP 主路径连接不再产生任何裸 TCP 探测；有互联网路由器（STA 兼容）仍走 mDNS/子网扫描；无 PTP 服务的网关毫秒级拒绝后回退扫描。模拟器网络为 `eth0`/cellular，`WifiNetworks` 返回空、`wifiNetworkBound=false`，主路径回归通过；Wi‑Fi 绑定分支由 JVM 集成测试（注入 SocketFactory 验证命令+事件双通道均使用它且 `initPong=true`）覆盖。
+- 重访: 用 22:27 构建（`d2198d7b…`，63,265,695 字节，22:28 安装到真机）在 Z6II 上复测，核对 logcat 是否出现 `ap direct 192.168.1.1:15740`、`wifiNetworkBound=true`、`发送 InitCommandRequest`、`InitCommandAck`；若仍无 Ack，则排除裸探测因素，下一步抓取 SnapBridge AP 模式流量对照初始化包/主机名，或改用 Z6II「连接到 PC」兼容路径。

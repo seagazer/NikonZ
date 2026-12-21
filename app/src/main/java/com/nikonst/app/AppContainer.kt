@@ -8,21 +8,28 @@ import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.data.LocalGalleryRepository
 import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.discovery.CameraDiscovery
+import com.nikonst.app.discovery.WifiNetworks
 import com.nikonst.app.transfer.TransferEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val prefs = AppPreferences(context)
-    val gallery = LocalGalleryRepository(context)
-    val thumbnails = ThumbnailStore(context)
-    val discovery = CameraDiscovery(context)
-    val session = CameraSessionManager(appScope, prefs, log = { message -> Log.i("NikonSt", message) })
+    val prefs = AppPreferences(appContext)
+    val gallery = LocalGalleryRepository(appContext)
+    val thumbnails = ThumbnailStore(appContext)
+    val discovery = CameraDiscovery(appContext)
+    val session = CameraSessionManager(
+        scope = appScope,
+        prefs = prefs,
+        log = { message -> Log.i("NikonSt", message) },
+        socketFactoryFor = { host, local -> WifiNetworks.socketFactoryForHost(appContext, host, local) },
+    )
     val transfer = TransferEngine(
         scope = appScope,
         source = session,
-        sinkFactory = AndroidDownloadSinkFactory(context, gallery),
+        sinkFactory = AndroidDownloadSinkFactory(appContext, gallery),
     )
 }

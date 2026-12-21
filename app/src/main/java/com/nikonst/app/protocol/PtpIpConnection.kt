@@ -16,6 +16,7 @@ import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
+import javax.net.SocketFactory
 import kotlin.concurrent.withLock
 
 /**
@@ -34,6 +35,8 @@ class PtpIpConnection(
     private val readTimeoutMs: Int = 20_000,
     private val heartbeatsEnabled: Boolean = true,
     private val random: SecureRandom = SecureRandom(),
+    /** Bound to the camera's Wi-Fi network when set, so an unvalidated camera AP never falls back to cellular. */
+    private val socketFactory: SocketFactory? = null,
     private val log: (String) -> Unit = {},
     private val onEvent: (PtpEvent) -> Unit = {},
     private val onLinkLost: (Throwable) -> Unit = {},
@@ -74,6 +77,7 @@ class PtpIpConnection(
         private const val MAX_SINGLE_FRAME = 0x7FFF_FFFFL
         private const val HEARTBEAT_INTERVAL_MS = 5_000L
         private const val HEARTBEAT_SILENCE_LIMIT_MS = 16_000L
+        private const val INIT_PROBE_PONG_TIMEOUT_MS = 1_500
         private const val STREAM_BUFFER = 64 * 1024
 
         fun randomSessionId(random: SecureRandom = SecureRandom()): Int {
@@ -91,9 +95,11 @@ class PtpIpConnection(
             cmdSocket = cmd
             cmdIn = BufferedInputStream(cmd.getInputStream(), 128 * 1024)
             cmdOut = BufferedOutputStream(cmd.getOutputStream(), 16 * 1024)
-            log("命令通道已连接 ${cmd.localAddress?.hostAddress}:${cmd.localPort} -> $host:$port")
+            log("命令通道已连接 ${cmd.localAddress?.hostAddress}:${cmd.localPort} -> $host:$port (wifiNetworkBound=${socketFactory != null})")
 
-            sendPacket(cmdOut!!, PtpIp.INIT_COMMAND_REQUEST, buildInitCommandPayload(hostGuid, initiatorName))
+            val initPayload = buildInitCommandPayload(hostGuid, initiatorName)
+            log("发送 InitCommandRequest 主机名=$initiatorName")
+            sendPacket(cmdOut!!, PtpIp.INIT_COMMAND_REQUEST, initPayload)
             val ack = readControlPacket(cmdIn!!, MAX_CONTROL_PAYLOAD)
                 ?: throw PtpLinkException("相机在握手时关闭了连接")
             when (ack.type) {
@@ -130,19 +136,22 @@ class PtpIpConnection(
             cmd.soTimeout = readTimeoutMs
             openFlag.set(true)
             lastEventRxAt.set(System.nanoTime())
+            // Some Nikon bodies expect an initiator probe right after InitEventAck and drop the session a few
+            // seconds later without it; a missing Pong is tolerated because not every firmware answers it.
+            val pong = awaitInitPong(evt, evtIn)
+            // Blocking event reads: heartbeats/failLink decide liveness, an idle channel must not time out.
+            evt.soTimeout = 0
             eventReader = Thread({ readEventLoop(evtIn) }, "ptpip-event-${host}").apply {
                 isDaemon = true
                 start()
             }
-            // A probe right after the event handshake keeps firmware that expects an initiator probe happy.
-            runCatching { sendEventPacket(PtpIp.PROBE_REQUEST, ByteArray(0)) }
             if (heartbeatsEnabled) {
                 heartbeat = Thread({ heartbeatLoop() }, "ptpip-heartbeat-${host}").apply {
                     isDaemon = true
                     start()
                 }
             }
-            log("事件通道已建立")
+            log("事件通道已建立 (initPong=$pong)")
         } catch (e: Throwable) {
             openFlag.set(false)
             closingFlag.set(true)
@@ -340,14 +349,41 @@ class PtpIpConnection(
     }
 
     private fun createSocket(): Socket {
-        val socket = Socket()
+        val socket = socketFactory?.createSocket() ?: Socket()
         runCatching { socket.receiveBufferSize = 2 * 1024 * 1024 }
         runCatching { socket.sendBufferSize = 1024 * 1024 }
         socket.tcpNoDelay = true
         socket.keepAlive = true
-        if (localAddress != null) socket.bind(InetSocketAddress(localAddress, 0))
+        // A socket from the camera Wi-Fi network's factory is already bound to that network.
+        if (socketFactory == null && localAddress != null) socket.bind(InetSocketAddress(localAddress, 0))
         socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
         return socket
+    }
+
+    /** Sends Probe(type 13) on the event channel and waits briefly for Pong(type 14); returns false on timeout. */
+    private fun awaitInitPong(evt: Socket, evtIn: InputStream): Boolean {
+        val previousTimeout = evt.soTimeout
+        return try {
+            evt.soTimeout = INIT_PROBE_PONG_TIMEOUT_MS
+            sendEventPacket(PtpIp.PROBE_REQUEST, ByteArray(0))
+            while (true) {
+                val pkt = readControlPacket(evtIn, 1024 * 1024)
+                    ?: throw PtpLinkException("相机在事件握手时关闭了连接")
+                when (pkt.type) {
+                    PtpIp.PROBE_RESPONSE -> return true
+                    PtpIp.PROBE_REQUEST -> sendEventPacket(PtpIp.PROBE_RESPONSE, ByteArray(0))
+                    PtpIp.EVENT -> dispatchEvent(pkt.payload)
+                    PtpIp.INIT_FAIL -> throw PtpInitFailException(if (pkt.payload.size >= 4) Le.u32i(pkt.payload, 0) else 2)
+                    else -> log("事件通道收到未知包类型 ${pkt.type}")
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        } catch (_: SocketTimeoutException) {
+            false
+        } finally {
+            runCatching { evt.soTimeout = previousTimeout }
+        }
     }
 
     private fun closeSockets() {

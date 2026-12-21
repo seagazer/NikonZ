@@ -9,11 +9,11 @@
 | 编号 | 验收项 | 测量/判定方法 | 级别 | 结果 |
 |---|---|---|---|---|
 | A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
-| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF Entry 表、独立 EOI 边界） | L3 | 13/13 通过；全套 31/31 |
-| A3 | 标准（主路径）与直读（兼容）协议会话 | 进程内 Mock 相机集成测试：相机 AP 风格（`pairing=DISABLED`）下 `0x952B` 返回不支持、无需配对即可标准列表/缩略图；直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008 | L3 | 7/7 通过 |
+| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF Entry 表、独立 EOI 边界） | L3 | 13/13 通过；全套 35/35 |
+| A3 | 标准（主路径）与直读（兼容）协议会话 | 进程内 Mock 相机集成测试：相机 AP 风格（`pairing=DISABLED`）下列表优先直接标准列表/缩略图；直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008；注入 SocketFactory 验证命令/事件双通道与 InitEventAck 后 Probe/Pong（ADR-012） | L3 | 8/8 通过 |
 | A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
-| A5 | 发现算法 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序 | L3 | 5/5 通过 |
-| A6 | 模拟器完整用户旅程（相机 Wi‑Fi AP 主路径） | Pixel_10 模拟器 + 默认 mock（标准 PTP、无需配对）：引导 → 搜索自动发现 `10.0.2.2:15740` → `0x952B` 探测不支持 → `0x9805` 标准相册 → 预览 → 多选 → `0x101B` 下载（注入 2.5 MB 断线）→ 自动续传 → 全部完成 → 本地图库/NEF 预览；MediaStore 查询核对 | L3 | 通过（`logs/mock-ap-e2e.log`、截图 01–13） |
+| A5 | 发现算法与相机 AP 选择 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序、相机 AP 网关选择、NIKON/未 validated 判定、同子网判断 | L3 | 8/8 通过 |
+| A6 | 模拟器完整用户旅程（相机 Wi‑Fi AP 主路径） | Pixel_10 模拟器 + 默认 mock（标准 PTP、无需配对）：引导 → 搜索自动发现 `10.0.2.2:15740` → 列表优先直接 `0x9805` 标准相册 → 预览 → 多选 → `0x101B` 下载（注入 2.5 MB 断线）→ 自动续传 → 全部完成 → 本地图库/NEF 预览；MediaStore 查询核对；ADR-012 最终构建冒烟见 `logs/final-apk-smoke-adr012.txt` | L3 | 通过（`logs/mock-ap-e2e.log`、截图 01–13） |
 | A7 | 标准模式实机流（模拟） | 默认 mock 即标准模式：标准模式标识、0x9805 批量、0x101B 下载落盘、0x90C4 缩略图 | L3 | 通过 |
 | A7b | 兼容路径（手机热点/局域网 STA：直读 + 配对码） | mock `--mode direct --pairing digits`：4 位配对码 4821 → 事件 0x4008 → 同 GUID 重连 → 0x9434 直读列表 → 0x9431 注入断线续传 → 落盘；配对文本形态与降级由单测覆盖 | L3 | 通过（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、`compat-sta-*.png`） |
 | A8 | MD3 视觉与交互 | 13 张主路径截图 + 2 张兼容路径截图（亮/暗、引导、弹窗、底部面板、队列、本地 NEF） | L3（模拟器视觉） | 通过，非设计稿评审 |
@@ -55,7 +55,7 @@
 |---|---|---|
 | 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpIpConnection.kt`、`NikonCameraClient.kt`、`DirectPreviewParser.kt`、`Models.kt` | PTP/IP 帧与事务、流式数据阶段、事件/心跳、设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、直读/标准媒体与下载操作 |
 | 连接编排 | `connection/CameraSessionManager.kt`、`CameraState.kt` | 单会话所有权、GUID 主机注册、两种配对形态、重连、TransferCamera 实现 |
-| 发现 | `discovery/CameraDiscovery.kt` | 本机 IPv4 子网枚举/源地址匹配、15740 并发探测、NsdManager mDNS、MulticastLock |
+| 发现 | `discovery/CameraDiscovery.kt`、`WifiNetworks.kt` | 本机 IPv4 子网枚举/源地址匹配、相机 AP 网关直连候选、Wi‑Fi `Network` 的 SocketFactory 绑定、15740 并发探测（仅回退）、NsdManager mDNS、MulticastLock |
 | 传输 | `transfer/TransferEngine.kt`、`TransferModels.kt`、（测试）`MockNikonCamera.kt` | 队列、分块降级、方法回退、`.part` 续传、重连预算、速度/ETA、状态快照 |
 | 数据/存储 | `data/AppPreferences.kt`、`LocalGalleryRepository.kt`、`ThumbnailStore.kt` | GUID/配对/上次端点；MediaStore 发布/查询/删除/分享；缩略图内存 LRU+磁盘 |
 | 应用/状态 | `NikonStApp.kt`、`AppContainer.kt`、`MainViewModel.kt` | 轻量手工依赖容器；UI 状态、发现流程、缩略图调度、选择、查看器、设置 |
@@ -68,22 +68,22 @@
 - **会话**：`connectMutex` 串行化 connect / confirmPairing / autoReconnect / reconnectForTransfer；旧 transport 通过身份比较（`activeTransport === lost`）避免旧回调影响新会话。
 - **传输引擎**：`TransferEngine` 在应用级 `CoroutineScope` 中用 `workerMutex` 保证单 worker；UI 状态 `StateFlow<TransferSnapshot>` 80 ms 节流刷新。
 - **缩略图**：`viewModelScope` + `Semaphore(2)`（本地 thumb 为 3）；传输进行时轮询等待，不与下载抢相机命令通道。
-- **发现**：独立 `scanJob`；扫描线程池 48，每地址 connect 超时 250 ms；取消时 `isActive` 阻断新探测。
+- **发现**：独立 `scanJob`；相机 AP 主路径在 `scanJob` 内直接对网关做真实 PTP/IP 握手（无扫描）；回退扫描线程池 48，每地址 connect 超时 250 ms；取消时 `isActive` 阻断新探测。`WifiNetworks` 同步枚举 `ConnectivityManager.getAllNetworks()`（主线程外的快照调用，结果随端点传给会话）。
 
 ## 3. 连接与主机配对
 
 ### 3.1 发现（主路径：手机连接相机 Wi‑Fi / 相机 AP）
 
-1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。相机 Wi‑Fi AP 通常给手机分配 `192.168.1.x/24`，相机自身为 `192.168.1.1`——候选列表从网络地址 +1 开始，因此它天然是第一个探测目标（单测断言）。
-2. 对每个候选地址，用 `Socket.bind(localIp, 0)` 绑定源地址后 `connect(host, 15740, timeout=250ms)`；命中首个开放端口即返回 `CameraEndpoint(host, 15740, localAddress=localIp, source="scan")`。
-3. 并行启动 NSD：`_ptp._tcp.` 与 `_nikon._tcp.`，过滤 link-local/本机地址，获取 MulticastLock；解析出的端点同样用 `SubnetMath.localAddressForHost` 绑定匹配的 Wi‑Fi 源地址（相机 AP 无互联网时默认路由可能仍在蜂窝）。
-4. 手动 IP：校验 IPv4 与端口；用 `SubnetMath.localAddressForHost` 匹配本机子网源地址；否则不绑定。
-5. 自动连接：App 初始启动自动扫描并只尝试第一个发现端点；失败后保底手动点卡片/「上次连接」/手动 IP。手动断开后回到连接页不自动扫描/重连。
+1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。
+2. **相机 AP 主路径（ADR-012，优先）**：`WifiNetworks.cameraApEndpoint` 通过 `ConnectivityManager.getAllNetworks()` 枚举 `TRANSPORT_WIFI` 网络（`LinkProperties` 取 IPv4/前缀与默认网关），对未 `NET_CAPABILITY_VALIDATED`（相机 AP 无互联网）或 SSID 以 `NIKON` 开头的链路，直接得到 `CameraEndpoint(host=网关, 15740, localAddress=本机 IPv4, source="ap-gateway")`；网关不在子网或无网关但本机为 `192.168.1.x` 时取 `192.168.1.1`（`SubnetMath.cameraApGateway`）。`MainViewModel.startScan` 对该端点**直接调用真实 PTP/IP 握手**（不扫描、不做裸 TCP 探测），成功后进入相册；只有网关 TCP 未建立（`ECONNREFUSED`/连接超时/`failed to connect to`）才回退 mDNS + 子网扫描；TCP 已建立但握手失败时不扫描（避免裸探测占用相机唯一 PTP/IP 客户端槽位，ADR-012）。
+3. 回退：并行启动 NSD `_ptp._tcp.` 与 `_nikon._tcp.`（过滤 link-local/本机地址、获取 MulticastLock；解析端点用 `SubnetMath.localAddressForHost` 取匹配 Wi‑Fi 源地址）；并对每个候选地址用 `Socket.connect(host, 15740, timeout=250ms)` 探测（48 并发；socket 优先由 `WifiNetworks.socketFactoryForLocalAddress` 返回的 Wi‑Fi Network SocketFactory 创建，无则绑定 `localIp` 源地址）；命中首个开放端口即返回 `CameraEndpoint(source="scan")`。回退扫描只用于有互联网的路由器/STA 兼容场景或网关无 PTP 服务时。
+4. 手动 IP：校验 IPv4 与端口；用 `SubnetMath.localAddressForHost` 匹配本机子网源地址；否则不绑定。上次端点/手动 IP 直接走真实握手。
+5. 自动连接：App 初始启动自动连接（相机 AP 直连网关，或回退发现后的第一个端点）；失败后保底手动点卡片/「上次连接」/手动 IP。手动断开后回到连接页不自动扫描/重连。
 
 ### 3.2 连接与握手（`PtpIpConnection.open`）
 
-1. 命令 socket（绑定 `localAddress`，TCP_NODELAY、KeepAlive、收发缓冲 1–2 MB）→ `InitCommandRequest(GUID 16B, 主机名 UTF-16LE+NUL, 0x00010000)` → 期望 `InitCommandAck(connectionId, cameraGuid, cameraName)`；`InitFail` 抛 `PtpInitFailException(reason)`。
-2. **固定 650 ms 稳定等待**（ADR-011：部分尼康机身在 InitCommandAck 后立即建事件通道会复位连接）；事件 socket 同源绑定 → `InitEventRequest(connectionId)` → `InitEventAck`，启动事件读线程；立即发一次 Probe(type 13)，之后每 5 秒一次；事件通道任意包重置 `lastEventRxAt`，16 秒完全静默判心跳超时。握手遇链路/超时错误自动重试一次（InitFail 不重试；SessionAlreadyOpen 换 session id 重试）。
+1. 命令 socket：若 `CameraSessionManager` 通过 `WifiNetworks.socketFactoryForHost` 找到匹配的 Wi‑Fi `Network`（优先 `localAddress` 所属网络，其次同子网），由 `Network.getSocketFactory()` 创建（已绑定该网络，`wifiNetworkBound=true`）；否则退回 `Socket()` 并 `bind(localAddress)`。设置 TCP_NODELAY、KeepAlive、收发缓冲 1–2 MB → `InitCommandRequest(GUID 16B, 主机名 UTF-16LE+NUL, 0x00010000)` → 期望 `InitCommandAck(connectionId, cameraGuid, cameraName)`；`InitFail` 抛 `PtpInitFailException(reason)`。
+2. **固定 650 ms 稳定等待**（ADR-011：部分尼康机身在 InitCommandAck 后立即建事件通道会复位连接）；事件 socket 用同一绑定方式 → `InitEventRequest(connectionId)` → `InitEventAck`；随后**立即在事件通道发 Probe(type 13) 并最多等 1.5 s Pong(type 14)**（无 Pong 也继续，ADR-012），事件 socket 设 `soTimeout=0` 无限阻塞读（避免无 Pong 相机空闲 12 s 被误判断线），再启动事件读线程与心跳（每 5 秒一次 Probe；事件通道任意包重置 `lastEventRxAt`，16 秒完全静默判心跳超时）。握手遇链路/超时错误自动重试一次（InitFail 不重试；SessionAlreadyOpen 换 session id 重试）。
 3. `OpenSession` 使用 transaction id 0、随机 31 位 session id；若响应 `0x201E` 换 id 重试一次；随后 `nextTxId=1`。
 4. 数据阶段：`dataIn(op, params, maxBytes)` 支持 `StartData(u64)` → `Data/EndData` 流式回调（64 KB 缓冲），校验 txId、声明长度、`EndData` 后才接受 OK；`GetObject` 单文件上限 8 GB；控制包最大 64 MB；单帧最大 2 GB。命令通道上的 Ping/事件在等待期间被应答/分发。
 5. 错误语义：PTP 错误码作为返回值（非异常），传输/协议/超时异常关闭 socket 并通过 `onLinkLost` 通知一次；`close(closeSession=true)` 尽力发 CloseSession（150 ms 抢锁 + 800 ms 超时），配对/重连前用 `closeSession=false`。

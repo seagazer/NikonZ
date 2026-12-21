@@ -26,7 +26,7 @@
 - **现象**: 相机 Wi‑Fi 通常无互联网；部分 Android ROM 会弹“无互联网”提示、自动把默认路由留在蜂窝，甚至在信号弱时自动切回移动数据。App 已把扫描探测与 PTP/IP socket 绑定 Wi‑Fi 源地址并提示用户保持连接，但无法阻止系统自动切网。
 - **已排除**: 代码未申请定位权限；NSD 失败不影响子网扫描；模拟器上通过绑定源地址已能连接主机 mock。
 - **影响**: 真机若系统强行切回移动数据，可能表现为连接超时/传输中断；需要用户关闭“自动切换移动数据/WLAN 助理”或真机适配（如 `ConnectivityManager.bindProcessToNetwork` / 申请 Wi‑Fi 网络）。
-- **下一步**: 在真机按 `real-camera-checklist.md` 记录提示与切网行为；若普遍发生，考虑对当前 Wi‑Fi `Network` 做 `bindProcessToNetwork`/`bindSocket` 并在引导中给出厂商设置路径。
+- **下一步**: ADR-012 已把命令/事件/扫描 socket 改为优先由相机 Wi‑Fi `Network.getSocketFactory()` 创建（仅无 Wi‑Fi 网络工厂时退回源地址绑定）；在真机按 `real-camera-checklist.md` 记录提示与切网行为；若仍出现系统切网，再评估申请 Wi‑Fi `Network` 并 `bindProcessToNetwork` 及厂商设置路径。
 
 ## P5 直读文件名为占位规则
 
@@ -44,8 +44,9 @@
 
 ## P7 Nikon Z6II 相机 Wi‑Fi AP 真机全流程复测未完成
 
-- **现象**: 用户手机（Xiaomi 14 Pro，USB 连 Mac）此前连真实相机 AP `NIKON_Z_6_2_95782` 后打开旧 APK（21:34 构建，纠正前版本）提示「连接未完成」。已查明手机 Wi‑Fi 建链正常（RSSI -29、2.4 GHz、连接结果=1）；旧 APK 无诊断日志、已被覆盖，无法回溯当时子错误文案。
-- **已排除**: 手机 Wi‑Fi 链路故障；手机↔Mac 同网段 TCP 15740 不通（Mac 防火墙已允许 Python，真机实测握手/OpenSession 成功）；新 APK 的扫描、源地址绑定、650ms 事件通道等待与 OpenSession 在真机上工作（`logs/real-phone-logcat-2203.txt`）。
-- **已修复（待真机确认）**: ADR-011——主路径列表优先（不在首连先发 `0x952B`）、固定 650ms 事件通道等待、握手链路错误重试一次、增加 `NikonSt` logcat 诊断日志；新 APK（22:02，`b9ae909e…`）已通过 adb 安装到手机。
-- **影响**: 尚未在真实 Z6II 上验证完整「连接→列表→缩略图→下载」；若新问题来自 Z6II 的返回码/分块上限/系统无互联网切网，仍需按日志适配。
-- **下一步**: ① 解锁手机，在 Mac 运行默认 mock（22:05 起已运行在 `0.0.0.0:15740`，`HUAWEI-AP` 下 App 应自动发现 `192.168.10.59`）验证完整 UI 连接；② 相机进入 连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接，手机切到 `NIKON_Z_6_2_95782`，打开 App；③ 若仍失败，执行 `adb logcat -d -s NikonSt:I` 并据 `connect start` / `ptp:` / `connect failed` 行定位阶段（扫描未命中 / InitCommand 无 Ack / 事件通道 / OpenSession / 列表 / 配对弹窗）；④ 成功后关闭本项并在 `real-camera-checklist.md` 记录吞吐。
+- **现象**: 22:02 构建（`b9ae909e…`）在 Xiaomi 14 Pro 上连接真实 Z6II 相机 AP `NIKON_Z_6_2_95782` 仍失败：手机已获 `192.168.1.2/24`（网关 `192.168.1.1`），App 扫描命中后真实命令 socket TCP 已连到 `192.168.1.1:15740`，但相机约 5 秒内未回复 `InitCommandAck`，随后相机显示「无法连接」并退出 Wi‑Fi（AP 消失 → socket `ECONNABORTED` → 重试 `bind failed: EADDRNOTAVAIL`）。记录见 `doc/validation/logs/real-z6ii-ap-failure-2212.txt`。
+- **已排除**: 手机 Wi‑Fi 建链/DHCP（192.168.1.2/24、gw 192.168.1.1，validation failed 属相机 AP 无互联网的正常现象）；`InitCommandRequest` 字段（GUID 16B + UTF-16LE 主机名 + NUL + `0x00010000`，与 libgphoto2/ZENCHE/N-link 一致）；650 ms 事件通道等待（尚未到事件通道阶段）。
+- **最可能原因（ADR-012 已修，待真机确认）**: 扫描 `scanFirstSubnet` 命中前先对 `192.168.1.1:15740` 做了一次**裸 TCP 探测**（建链后立即关闭），占用 Z6II 同时只允许一个的 PTP/IP 客户端槽位，导致 23 ms 后真实连接的 `InitCommandRequest` 未被处理；同时 App 只绑定了源 IP `192.168.1.2`，未把 socket 绑定到相机 Wi‑Fi `Network`（无互联网相机 AP 下蜂窝可能仍是默认路由）。
+- **已修复（待真机确认）**: ADR-012——相机 AP 主路径改为直接对 Wi‑Fi 网关发起真实 PTP/IP 握手（不再裸探测；仅网关 TCP 未建立时回退 mDNS/扫描）；命令/事件/扫描 socket 优先由匹配 Wi‑Fi `Network.getSocketFactory()` 创建；事件通道 InitEventAck 后立即 Probe 并等 Pong（≤1.5 s，容错），之后 `soTimeout=0`；新增 `[wifi …]` / `ap direct` / `wifiNetworkBound` / `发送 InitCommandRequest` / `initPong` 日志。新 APK 22:27 构建（`d2198d7b…`，63,265,695 字节），22:28 已通过 adb 安装到手机；35/35 单测、lint 0 errors、模拟器主路径冒烟通过（`logs/final-apk-smoke-adr012.txt`）。
+- **影响**: 尚未在真实 Z6II 上验证完整「连接→列表→缩略图→下载」；若新构建生效，应能看到 `InitCommandAck` 及后续列表；若仍无 Ack，需考虑 Z6II AP 对主机名/初始化的额外要求，或改用 Z6II「连接到 PC」+ 手机热点兼容路径（本 App 已实现直读 + 4 位/确认配对）。
+- **下一步**: ① 解锁手机，相机进入 连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接（保持显示 SSID 的画面）；② 手机连 `NIKON_Z_6_2_95782` 后打开/回到 NikonST；③ `adb logcat -d -s NikonSt:I` 应依次出现 `scan subnets=wlan0:192.168.1.2/24 [wifi … gw=192.168.1.1 validated=false]` → `ap direct 192.168.1.1:15740 local=192.168.1.2` → `命令通道已连接 … (wifiNetworkBound=true)` → `发送 InitCommandRequest 主机名=…` → `InitCommandAck …` → `事件通道已建立 (initPong=…)` → `OpenSession -> 0x2001` → `GetObjectPropList`；若仍失败，据新日志行定位并抓取 SnapBridge AP 模式初始化包对照；④ 成功后关闭本项并在 `real-camera-checklist.md` 记录吞吐。

@@ -12,6 +12,7 @@ import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.discovery.LocalSubnet
 import com.nikonst.app.discovery.SubnetMath
+import com.nikonst.app.discovery.WifiNetworks
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
@@ -206,15 +207,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         autoConnectKey = null
         _discovery.value = DiscoveryUiState(scanning = true, status = "正在检测本机网络接口…")
         scanJob = viewModelScope.launch {
-            val subnets = withContext(Dispatchers.Default) { discoveryClient.localSubnets() }
-            Log.i("NikonSt", "scan subnets=" + subnets.joinToString { "${it.iface}:${it.localIp}/${it.prefixLength}" })
-            _discovery.update { it.copy(subnets = subnets) }
-            if (subnets.isEmpty()) {
-                _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或手动输入相机 IP") }
-            }
-            val mdns = runCatching { discoveryClient.startMdns { endpoint -> onDiscovered(endpoint, autoConnect) } }.getOrNull()
-            mdnsClose = mdns
+            var mdns: Closeable? = null
             try {
+                val subnets = withContext(Dispatchers.Default) { discoveryClient.localSubnets() }
+                val wifi = runCatching { WifiNetworks.describe(getApplication()) }.getOrDefault("")
+                Log.i(
+                    "NikonSt",
+                    "scan subnets=" + subnets.joinToString { "${it.iface}:${it.localIp}/${it.prefixLength}" } +
+                        if (wifi.isNotBlank()) " [$wifi]" else "",
+                )
+                _discovery.update { it.copy(subnets = subnets) }
+                if (subnets.isEmpty()) {
+                    _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或手动输入相机 IP") }
+                }
+                // Camera Wi-Fi AP primary path: dial the camera's Wi-Fi gateway with the real PTP/IP handshake.
+                // A bare TCP probe (as subnet scanning does) can hold a Nikon body's single PTP/IP client slot, after
+                // which the real InitCommandRequest is ignored and the camera leaves Wi-Fi mode after ~5 seconds.
+                val apEndpoint = if (subnets.isNotEmpty()) {
+                    runCatching { WifiNetworks.cameraApEndpoint(getApplication()) }.getOrNull()
+                } else null
+                if (apEndpoint != null && autoConnect) {
+                    Log.i("NikonSt", "ap direct ${apEndpoint.host}:${apEndpoint.port} local=${apEndpoint.localAddress ?: "-"}")
+                    _discovery.update { it.copy(status = "检测到相机 Wi-Fi，正在直接连接 ${apEndpoint.addressLabel}…") }
+                    pendingNavigateOnConnect = true
+                    session.connect(apEndpoint, manualPairing = false)
+                    val result = session.state.value
+                    if (result is CameraState.Connected || result is CameraState.PairingRequired) {
+                        _discovery.update { it.copy(scanning = false, found = listOf(apEndpoint), status = "已连接相机") }
+                        return@launch
+                    }
+                    val failureText = (result as? CameraState.Failed)?.message.orEmpty()
+                    if (!looksLikeNoPtpService(failureText)) {
+                        _discovery.update { it.copy(scanning = false, status = failureText.ifBlank { "连接相机失败" }) }
+                        return@launch
+                    }
+                    Log.i("NikonSt", "ap gateway has no PTP service ($failureText); falling back to mDNS/scan")
+                    _discovery.update { it.copy(status = "正在搜索相机…") }
+                }
+                mdns = runCatching { discoveryClient.startMdns { endpoint -> onDiscovered(endpoint, autoConnect) } }.getOrNull()
+                mdnsClose = mdns
                 if (subnets.isNotEmpty()) {
                     val hit = discoveryClient.scanFirstSubnet(subnets, progress = { msg ->
                         _discovery.update { it.copy(status = msg) }
@@ -239,6 +270,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** The gateway had no reachable PTP/IP service (TCP never connected), so mDNS/subnet scan can follow safely. */
+    private fun looksLikeNoPtpService(message: String): Boolean =
+        listOf("ECONNREFUSED", "Connection refused", "failed to connect to", "ETIMEDOUT").any {
+            message.contains(it, ignoreCase = true)
+        }
 
     private fun CameraState.isPairingFlow(): Boolean = this is CameraState.PairingRequired || this is CameraState.PairingConfirming
 

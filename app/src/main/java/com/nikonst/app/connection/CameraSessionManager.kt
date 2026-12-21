@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
+import javax.net.SocketFactory
 
 /**
  * Owns the single camera session: PTP/IP handshake -> host pairing -> media listing, plus reconnect and
@@ -48,6 +49,7 @@ class CameraSessionManager(
     private val scope: CoroutineScope,
     private val prefs: AppPreferences,
     private val log: (String) -> Unit = {},
+    private val socketFactoryFor: (host: String, localAddress: String?) -> SocketFactory? = { _, _ -> null },
 ) : TransferCamera {
     companion object {
         private const val HOST_REG_SETTLE_MS = 8_500L
@@ -205,11 +207,19 @@ class CameraSessionManager(
             hint = "请确认手机仍连接相机 Wi-Fi（勿自动切回移动数据），且相机停留在 Wi-Fi 连接等待画面。",
             retryable = true,
         )
-        is PtpLinkException -> CameraState.Failed(
-            message = "无法连接相机：${e.message}",
-            hint = "请确认手机已连接相机 Wi-Fi，且相机 IP 可达（常见 192.168.1.1:15740）后重试。",
-            retryable = true,
-        )
+        is PtpLinkException -> {
+            val detail = e.message.orEmpty()
+            val dropped = listOf("abort", "closed", "reset", "中断", "关闭").any { detail.contains(it, ignoreCase = true) }
+            CameraState.Failed(
+                message = if (detail.startsWith("无法连接相机")) detail else "无法连接相机：$detail",
+                hint = if (dropped) {
+                    "相机可能已退出 Wi-Fi 模式：请在相机上重新进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接，保持显示 SSID 的画面后再点重试。"
+                } else {
+                    "请确认手机已连接相机 Wi-Fi，且相机 IP 可达（常见 192.168.1.1:15740）后重试。"
+                },
+                retryable = true,
+            )
+        }
         else -> CameraState.Failed(
             message = "连接失败：${e.message ?: e.javaClass.simpleName}",
             hint = "请检查手机与相机 Wi-Fi 的连接状态后重试。",
@@ -225,6 +235,7 @@ class CameraSessionManager(
         var lastError: Throwable? = null
         for (attempt in 0 until 2) {
             val local = endpoint.localAddress?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
+            val wifiSocketFactory = runCatching { socketFactoryFor(endpoint.host, endpoint.localAddress) }.getOrNull()
             lateinit var created: PtpIpConnection
             created = PtpIpConnection(
                 host = endpoint.host,
@@ -237,6 +248,7 @@ class CameraSessionManager(
                 eventSettleMs = 650L,
                 connectTimeoutMs = connectTimeoutMs,
                 handshakeTimeoutMs = handshakeTimeoutMs,
+                socketFactory = wifiSocketFactory,
                 log = { msg -> log("ptp: $msg") },
                 onEvent = { event -> if (event.code == 0x4008) pairingLatch?.complete(Unit) },
                 onLinkLost = { error -> handleLinkLost(created, error) },

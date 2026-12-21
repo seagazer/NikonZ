@@ -10,10 +10,12 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
+import java.net.Socket
 import java.security.SecureRandom
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 class ProtocolIntegrationTest {
 
@@ -262,6 +264,44 @@ class ProtocolIntegrationTest {
             assertTrue(isJpeg(thumb!!))
         } finally {
             t1.close()
+            mock.close()
+        }
+    }
+
+    @Test
+    fun networkBoundSocketFactory_isUsedForBothChannels_andHandshakeProbeGetsPong() {
+        val mock = MockNikonCamera().apply {
+            addJpeg(1, 80_000, "20261220T103000")
+            start()
+        }
+        val created = CopyOnWriteArrayList<Socket>()
+        val factory = object : SocketFactory() {
+            override fun createSocket(): Socket = Socket().also { created.add(it) }
+            override fun createSocket(host: String?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(host: String?, port: Int, localHost: java.net.InetAddress?, localPort: Int): Socket =
+                throw UnsupportedOperationException()
+            override fun createSocket(host: java.net.InetAddress?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(address: java.net.InetAddress?, port: Int, localAddress: java.net.InetAddress?, localPort: Int): Socket =
+                throw UnsupportedOperationException()
+        }
+        val logs = CopyOnWriteArrayList<String>()
+        val transport = PtpIpConnection(
+            host = "127.0.0.1", port = mock.port,
+            guid = guid(9), hostName = "NikonST-Test",
+            eventSettleMs = 0, connectTimeoutMs = 3000, handshakeTimeoutMs = 5000, readTimeoutMs = 5000,
+            heartbeatsEnabled = false, socketFactory = factory,
+            log = { logs.add(it) },
+        )
+        try {
+            transport.open()
+            val listing = NikonCameraClient(transport).listMedia()
+            assertEquals(AccessMode.STANDARD, listing.mode)
+            assertEquals(1, listing.items.size)
+            assertEquals(2, created.size)
+            assertTrue(logs.any { it.contains("wifiNetworkBound=true") })
+            assertTrue(logs.any { it.contains("initPong=true") })
+        } finally {
+            transport.close()
             mock.close()
         }
     }

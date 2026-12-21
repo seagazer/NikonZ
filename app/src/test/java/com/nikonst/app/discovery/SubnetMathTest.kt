@@ -62,4 +62,34 @@ class SubnetMathTest {
         val sorted = listOf("eth0", "wlan0", "ap0", "swlan0", "usb0").sortedBy { SubnetMath.interfacePriority(it) }
         assertEquals(listOf("ap0", "swlan0", "wlan0", "eth0", "usb0"), sorted)
     }
+
+    @Test
+    fun cameraApGateway_prefersInSubnetGatewayElseNikonDefault() {
+        assertEquals("192.168.1.1", SubnetMath.cameraApGateway("192.168.1.2", 24, "192.168.1.1"))
+        assertEquals("192.168.1.1", SubnetMath.cameraApGateway("192.168.1.2", 24, null))
+        assertEquals("192.168.10.1", SubnetMath.cameraApGateway("192.168.10.212", 24, "192.168.10.1"))
+        // A gateway outside our subnet is ignored; non-192.168.1.x leases have no convention fallback.
+        assertEquals("192.168.1.1", SubnetMath.cameraApGateway("192.168.1.50", 24, "10.0.0.1"))
+        assertNull(SubnetMath.cameraApGateway("192.168.50.20", 24, null))
+        assertNull(SubnetMath.cameraApGateway("192.168.50.20", 24, "192.168.50.20"))
+        // Self-gateway on a 192.168.1.x lease still falls back to the Nikon convention.
+        assertEquals("192.168.1.1", SubnetMath.cameraApGateway("192.168.1.2", 24, "192.168.1.2"))
+    }
+
+    @Test
+    fun cameraApDetection_matchesNikonSsidOrUnvalidatedWifi() {
+        assertTrue(SubnetMath.looksLikeCameraAp("NIKON_Z_6_2_95782", validated = true))
+        assertTrue(SubnetMath.looksLikeCameraAp("nikon z 50", validated = true))
+        assertTrue(SubnetMath.looksLikeCameraAp("SomeCameraAP", validated = false))
+        assertFalse(SubnetMath.looksLikeCameraAp("HUAWEI-AP", validated = true))
+        assertFalse(SubnetMath.looksLikeCameraAp(null, validated = true))
+    }
+
+    @Test
+    fun inSameSubnet_respectsPrefix() {
+        assertTrue(SubnetMath.inSameSubnet("192.168.10.59", "192.168.10.212", 24))
+        assertFalse(SubnetMath.inSameSubnet("192.168.1.1", "192.168.10.212", 24))
+        assertTrue(SubnetMath.inSameSubnet("10.0.2.15", "10.0.2.2", 16))
+        assertFalse(SubnetMath.inSameSubnet("not-an-ip", "192.168.1.1", 24))
+    }
 }

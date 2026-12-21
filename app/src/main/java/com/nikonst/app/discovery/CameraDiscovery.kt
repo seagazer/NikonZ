@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.SocketFactory
 
 data class LocalSubnet(val iface: String, val localIp: String, val prefixLength: Int) {
     val cidr: String get() = "${SubnetMath.networkBase(localIp, prefixLength)}/$prefixLength"
@@ -106,6 +107,32 @@ object SubnetMath {
         }
         return null
     }
+
+    fun inSameSubnet(a: String, b: String, prefixLength: Int): Boolean {
+        val av = parseIp(a) ?: return false
+        val bv = parseIp(b) ?: return false
+        val p = prefixLength.coerceIn(1, 32)
+        return (av and mask(p)) == (bv and mask(p))
+    }
+
+    /**
+     * Where a camera Wi-Fi AP is expected to answer: its DHCP gateway when it sits in our subnet, otherwise the
+     * Nikon AP convention 192.168.1.1 for phones that got a 192.168.1.x lease without a default route.
+     */
+    fun cameraApGateway(localIp: String, prefixLength: Int, gateway: String?): String? {
+        if (gateway != null && parseIp(gateway) != null && gateway != localIp && inSameSubnet(localIp, gateway, prefixLength)) {
+            return gateway
+        }
+        if (localIp.startsWith("192.168.1.")) return "192.168.1.1"
+        return null
+    }
+
+    /**
+     * Camera access points normally have no internet (not validated) and Nikon's SSID starts with "NIKON".
+     * Only such links are tried directly at their gateway without a TCP probe.
+     */
+    fun looksLikeCameraAp(ssid: String?, validated: Boolean): Boolean =
+        (ssid != null && ssid.startsWith("NIKON", ignoreCase = true)) || !validated
 }
 
 /**
@@ -208,11 +235,12 @@ class CameraDiscovery(context: Context) {
             for (subnet in subnets) {
                 val hosts = SubnetMath.candidateHosts(subnet)
                 progress("正在扫描 ${subnet.iface} · ${subnet.cidr}")
+                val factory = runCatching { WifiNetworks.socketFactoryForLocalAddress(appContext, subnet.localIp) }.getOrNull()
                 for (host in hosts) {
                     submitted++
                     completion.submit {
                         if (!isActive()) return@submit null
-                        if (probe(host, 15740, subnet.localIp)) {
+                        if (probe(host, 15740, subnet.localIp, factory)) {
                             CameraEndpoint(host = host, port = 15740, localAddress = subnet.localIp, source = "scan")
                         } else null
                     }
@@ -231,11 +259,16 @@ class CameraDiscovery(context: Context) {
         }
     }
 
-    private fun probe(host: String, port: Int, localIp: String): Boolean {
-        val socket = Socket()
+    private fun probe(host: String, port: Int, localIp: String, socketFactory: SocketFactory?): Boolean {
+        val socket = try {
+            socketFactory?.createSocket() ?: Socket()
+        } catch (_: Exception) {
+            return false
+        }
         return try {
             socket.tcpNoDelay = true
-            socket.bind(InetSocketAddress(InetAddress.getByName(localIp), 0))
+            // A network-bound socket already leaves through the camera Wi-Fi; only plain sockets need a source bind.
+            if (socketFactory == null) socket.bind(InetSocketAddress(InetAddress.getByName(localIp), 0))
             socket.connect(InetSocketAddress(host, port), 250)
             true
         } catch (_: Exception) {
