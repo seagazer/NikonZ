@@ -118,7 +118,7 @@ class ThumbnailStore(private val context: Context) {
         fun decodeSampled(open: () -> InputStream?, maxDim: Int, orientation: Int = 1): ImageBitmap? {
             return runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+                (open() ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxDim)
@@ -127,6 +127,72 @@ class ThumbnailStore(private val context: Context) {
                 val bmp: Bitmap = open()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
                 finishDecode(bmp, maxDim, orientation)
             }.getOrNull()
+        }
+
+        /**
+         * Decodes at the highest practical resolution for zoomed viewing: full size when the heap budget allows,
+         * otherwise the largest power-of-two downsample that still beats [minLongSide]. EXIF [orientation] is
+         * applied. Returns null when the source cannot meaningfully beat [minLongSide] or memory is too tight.
+         */
+        fun decodeHighRes(bytes: ByteArray, orientation: Int = 1, minLongSide: Int): ImageBitmap? {
+            if (bytes.isEmpty()) return null
+            return runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                val sample = highResSampleSize(bounds.outWidth, bounds.outHeight, orientation, minLongSide) ?: return null
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp: Bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+                applyOrientation(bmp, orientation).asImageBitmap()
+            }.getOrNull()
+        }
+
+        /** Stream variant of [decodeHighRes]; [open] must return a fresh InputStream each call. */
+        fun decodeHighRes(open: () -> InputStream?, orientation: Int = 1, minLongSide: Int): ImageBitmap? {
+            return runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                (open() ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                val sample = highResSampleSize(bounds.outWidth, bounds.outHeight, orientation, minLongSide) ?: return null
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp: Bitmap = (open() ?: return null).use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+                applyOrientation(bmp, orientation).asImageBitmap()
+            }.getOrNull()
+        }
+
+        private fun highResSampleSize(w: Int, h: Int, orientation: Int, minLongSide: Int): Int? {
+            var sample = 1
+            val rotates = orientation in 2..8
+            val available = availableHeap()
+            while (sample <= 8) {
+                val sw = (w / sample).coerceAtLeast(1)
+                val sh = (h / sample).coerceAtLeast(1)
+                if (maxOf(sw, sh) <= minLongSide * 1.1f) return null
+                val pixels = sw.toLong() * sh
+                // Output bitmap plus the rotated copy created during orientation (if any) and some headroom.
+                val needed = pixels * 4L * (if (rotates) 2 else 1) + 16L * 1024 * 1024
+                if (needed <= available) return sample
+                sample *= 2
+            }
+            return null
+        }
+
+        private fun availableHeap(): Long {
+            val rt = Runtime.getRuntime()
+            val max = rt.maxMemory()
+            var used = rt.totalMemory() - rt.freeMemory()
+            if (max - used < max / 3) {
+                // Reclaim replaced viewer bitmaps before judging whether a full-size decode fits.
+                System.gc()
+                used = rt.totalMemory() - rt.freeMemory()
+            }
+            return (max - used).coerceAtLeast(0)
         }
 
         private fun sampleSize(width: Int, height: Int, maxDim: Int): Int {

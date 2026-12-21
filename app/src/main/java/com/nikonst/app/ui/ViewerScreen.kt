@@ -146,10 +146,13 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             val image = images[key]
             ZoomableImage(
                 itemKey = key,
-                bitmap = image?.bitmap ?: image?.thumb,
-                usingThumb = image?.bitmap == null && image?.thumb != null,
+                bitmap = image?.bitmap,
+                hdBitmap = image?.hdBitmap,
+                thumb = image?.thumb,
                 loading = image == null || image.loading,
                 progress = image?.progress,
+                upgrading = image?.upgrading == true,
+                upgradeProgress = image?.upgradeProgress,
                 error = image?.error,
                 description = "相机照片 ${media.fileName}",
                 onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
@@ -436,10 +439,13 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
             val image = images[key]
             ZoomableImage(
                 itemKey = key,
-                bitmap = image?.bitmap ?: image?.thumb,
-                usingThumb = image?.bitmap == null && image?.thumb != null,
+                bitmap = image?.bitmap,
+                hdBitmap = image?.hdBitmap,
+                thumb = image?.thumb,
                 loading = image == null || image.loading,
                 progress = image?.progress,
+                upgrading = image?.upgrading == true,
+                upgradeProgress = image?.upgradeProgress,
                 error = image?.error,
                 description = "本地照片 ${local.displayName}",
                 onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
@@ -588,9 +594,12 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
 private fun ZoomableImage(
     itemKey: String,
     bitmap: ImageBitmap?,
-    usingThumb: Boolean,
+    hdBitmap: ImageBitmap?,
+    thumb: ImageBitmap?,
     loading: Boolean,
     progress: Float?,
+    upgrading: Boolean,
+    upgradeProgress: Float?,
     error: String?,
     description: String,
     onZoomed: (Boolean) -> Unit,
@@ -614,18 +623,25 @@ private fun ZoomableImage(
         }
         scale = newScale
     }
+    val base = bitmap ?: thumb
+    // Use the full-resolution decode only once zooming would upscale the base bitmap, so the fitted view
+    // keeps the clean downsample and detail appears exactly when zoomed in.
+    val showHd = hdBitmap != null && bitmap != null && container.width > 0 && container.height > 0 && run {
+        val fit = minOf(container.width.toFloat() / bitmap.width, container.height.toFloat() / bitmap.height)
+        val baseLong = maxOf(bitmap.width, bitmap.height).toFloat()
+        baseLong * fit * scale > baseLong * 0.98f
+    }
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { container = it },
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
+        if (base != null) {
             Image(
-                bitmap = bitmap,
+                bitmap = if (showHd && hdBitmap != null) hdBitmap else base,
                 contentDescription = description,
                 contentScale = ContentScale.Fit,
-                alpha = if (loading) 0.55f else 1f,
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(itemKey, container) {
@@ -657,13 +673,34 @@ private fun ZoomableImage(
                         translationY = offset.y
                     },
             )
-            if (loading) {
-                LoadingBadge(progress, usingThumb)
-            } else if (error != null) {
-                RetryBadge(error, onRetry)
+            when {
+                loading -> ViewerStatusChip(
+                    text = if (progress != null) "正在加载原图 ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%" else "正在加载预览…",
+                    progress = progress,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                )
+                upgrading -> ViewerStatusChip(
+                    text = if (upgradeProgress != null) "正在加载原图 ${(upgradeProgress.coerceIn(0f, 1f) * 100).roundToInt()}%" else "正在加载原图…",
+                    progress = upgradeProgress,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                )
+                error != null && bitmap == null -> RetryBadge(
+                    message = error,
+                    onRetry = onRetry,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                )
             }
         } else if (loading) {
-            LoadingBadge(progress, usingThumb = false)
+            ViewerStatusChip(
+                text = if (progress != null) "正在加载原图 ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%" else "正在加载预览…",
+                progress = progress,
+            )
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -690,42 +727,42 @@ private fun ZoomableImage(
 }
 
 @Composable
-private fun LoadingBadge(progress: Float?, usingThumb: Boolean) {
+private fun ViewerStatusChip(text: String, progress: Float?, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
         color = Color.Black.copy(alpha = 0.62f),
         contentColor = Color.White,
     ) {
-        Column(
-            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (progress != null) {
                 CircularProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.White.copy(alpha = 0.2f),
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(36.dp),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text("正在加载高清预览 ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
             } else {
                 CircularProgressIndicator(
                     color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(32.dp),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(if (usingThumb) "正在加载高清预览…" else "正在加载…", style = MaterialTheme.typography.bodySmall)
             }
+            Spacer(Modifier.width(8.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun RetryBadge(message: String, onRetry: () -> Unit) {
+private fun RetryBadge(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         color = Color.Black.copy(alpha = 0.66f),
         contentColor = Color.White,
@@ -766,7 +803,7 @@ private fun PhotoInfoSheet(onDismiss: () -> Unit, rows: List<Pair<String, String
                         label,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(76.dp),
+                        modifier = Modifier.width(88.dp),
                     )
                     Text(
                         value,
@@ -794,7 +831,7 @@ private fun cameraInfoRows(media: CameraMedia, image: ViewerImage?, downloaded: 
     )
     rows.add("大小" to formatBytes(media.size))
     orientedDimensions(exif, media.width, media.height)?.let { rows.add("分辨率" to it) }
-    (formatExifDateTime(exif?.dateTimeOriginal) ?: formatDateTime(media.captureTimeMillis).takeIf { it != "时间未知" })
+    (formatExifDateTime(exif?.dateTimeOriginal, exif?.offsetTimeOriginal) ?: formatDateTime(media.captureTimeMillis).takeIf { it != "时间未知" })
         ?.let { rows.add("拍摄时间" to it) }
     appendExifRows(rows, exif)
     rows.add(
@@ -816,21 +853,34 @@ private fun localInfoRows(media: LocalMedia, image: ViewerImage?): List<Pair<Str
     )
     rows.add("大小" to formatBytes(media.size))
     orientedDimensions(exif, media.width, media.height)?.let { rows.add("分辨率" to it) }
-    (formatExifDateTime(exif?.dateTimeOriginal) ?: formatDateTime(media.dateMillis).takeIf { it != "时间未知" })
+    (formatExifDateTime(exif?.dateTimeOriginal, exif?.offsetTimeOriginal) ?: formatDateTime(media.dateMillis).takeIf { it != "时间未知" })
         ?.let { rows.add("拍摄时间" to it) }
     appendExifRows(rows, exif)
     rows.add("位置" to "Pictures/NikonST")
     return rows
 }
 
+/** Complete shooting details available from the file's EXIF (empty string rows are omitted). */
 private fun appendExifRows(rows: MutableList<Pair<String, String>>, exif: PhotoExif?) {
     if (exif == null) return
     exif.cameraLabel?.let { rows.add("相机" to it) }
+    exif.make?.takeIf { it != exif.cameraLabel }?.let { rows.add("厂商" to it) }
     exif.lens?.let { rows.add("镜头" to it) }
     formatExposureTime(exif.exposureTimeSeconds)?.let { rows.add("快门" to it) }
     formatAperture(exif.fNumber)?.let { rows.add("光圈" to it) }
     exif.iso?.let { rows.add("ISO" to "ISO $it") }
+    formatExposureBias(exif.exposureBias)?.let { rows.add("曝光补偿" to it) }
+    formatExposureProgram(exif.exposureProgram)?.let { rows.add("曝光程序" to it) }
+    formatMeteringMode(exif.meteringMode)?.let { rows.add("测光模式" to it) }
+    formatFlash(exif.flash)?.let { rows.add("闪光灯" to it) }
+    formatWhiteBalance(exif.whiteBalance)?.let { rows.add("白平衡" to it) }
     formatFocalLength(exif.focalLengthMm)?.let { rows.add("焦距" to it) }
+    exif.focalLength35mm?.let { rows.add("等效焦距" to "$it mm") }
+    formatColorSpace(exif.colorSpace)?.let { rows.add("色彩空间" to it) }
+    exif.bodySerial?.let { rows.add("机身序列号" to it) }
+    exif.lensSerial?.let { rows.add("镜头序列号" to it) }
+    exif.software?.let { rows.add("固件/软件" to it) }
+    formatGps(exif.gpsLatitude, exif.gpsLongitude, exif.gpsAltitude)?.let { rows.add("GPS 位置" to it) }
 }
 
 private fun orientedDimensions(exif: PhotoExif?, fallbackWidth: Int, fallbackHeight: Int): String? {
@@ -838,9 +888,16 @@ private fun orientedDimensions(exif: PhotoExif?, fallbackWidth: Int, fallbackHei
     val h = exif?.pixelHeight?.takeIf { it > 0 }
     if (w != null && h != null) {
         val swap = exif.orientation in 5..8
-        return if (swap) "$h × $w" else "$w × $h"
+        val ow = if (swap) h else w
+        val oh = if (swap) w else h
+        val mp = formatMegapixels(ow, oh)
+        return if (mp != null) "$ow × $oh · $mp" else "$ow × $oh"
     }
-    return if (fallbackWidth > 0 && fallbackHeight > 0) "$fallbackWidth × $fallbackHeight" else null
+    if (fallbackWidth > 0 && fallbackHeight > 0) {
+        val mp = formatMegapixels(fallbackWidth, fallbackHeight)
+        return if (mp != null) "$fallbackWidth × $fallbackHeight · $mp" else "$fallbackWidth × $fallbackHeight"
+    }
+    return null
 }
 
 @Composable

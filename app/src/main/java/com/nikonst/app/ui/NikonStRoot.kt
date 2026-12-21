@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.WifiTethering
@@ -156,9 +156,9 @@ private data class TabSpec(val tab: MainTab, val label: String, val icon: ImageV
 
 private val TABS = listOf(
     TabSpec(MainTab.CONNECT, "连接", Icons.Rounded.WifiTethering),
-    TabSpec(MainTab.CAMERA, "相机", Icons.Rounded.PhotoLibrary),
+    TabSpec(MainTab.CAMERA, "相机", Icons.Rounded.PhotoCamera),
     TabSpec(MainTab.TRANSFER, "传输", Icons.Rounded.SwapVert),
-    TabSpec(MainTab.LOCAL, "本地", Icons.Rounded.Collections),
+    TabSpec(MainTab.LOCAL, "本地", Icons.Rounded.PhotoLibrary),
 )
 
 @Composable

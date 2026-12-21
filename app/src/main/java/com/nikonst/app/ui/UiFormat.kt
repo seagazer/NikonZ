@@ -63,7 +63,100 @@ fun formatMemoryShort(millis: Long?): String {
 
 fun formatDimensions(width: Int, height: Int): String = if (width > 0 && height > 0) "$width × $height" else ""
 
-fun formatExifDateTime(raw: String?): String? = parsePtpDate(raw)?.let { formatDateTime(it) }
+fun formatMegapixels(width: Int, height: Int): String? {
+    if (width <= 0 || height <= 0) return null
+    val mp = width.toLong() * height / 1_000_000.0
+    return String.format(Locale.ROOT, "%.1f MP", mp)
+}
+
+fun formatExifDateTime(raw: String?, offset: String? = null): String? {
+    val text = raw?.trim()?.takeIf { it.length >= 19 }
+    if (text != null && text[4] == ':' && text[7] == ':' && text[10] == ' ' && text[13] == ':' && text[16] == ':') {
+        val date = "${text.substring(0, 4)}-${text.substring(5, 7)}-${text.substring(8, 10)}"
+        val time = text.substring(11, 19)
+        val tz = offset?.trim()?.takeIf { it.isNotEmpty() }
+        return if (tz != null) "$date $time ($tz)" else "$date $time"
+    }
+    return parsePtpDate(raw)?.let { formatDateTime(it) }
+}
+
+/** +0.3 EV, -1.0 EV, 0 EV … from EXIF ExposureBiasValue (already in EV). */
+fun formatExposureBias(ev: Double?): String? {
+    val v = ev?.takeIf { it.isFinite() } ?: return null
+    val rounded = (v * 10).roundToInt() / 10.0
+    if (abs(rounded) < 0.05) return "0 EV"
+    return String.format(Locale.ROOT, "%+.1f EV", rounded)
+}
+
+fun formatExposureProgram(value: Int?): String? = when (value) {
+    0 -> "未定义"
+    1 -> "手动（M）"
+    2 -> "程序自动（P）"
+    3 -> "光圈优先（A）"
+    4 -> "快门优先（S）"
+    5 -> "创意程序"
+    6 -> "运动程序"
+    7 -> "人像模式"
+    8 -> "风景模式"
+    else -> null
+}
+
+fun formatMeteringMode(value: Int?): String? = when (value) {
+    0 -> "未知"
+    1 -> "平均测光"
+    2 -> "中央重点测光"
+    3 -> "点测光"
+    4 -> "多点测光"
+    5 -> "矩阵测光"
+    6 -> "局部测光"
+    255 -> "其他"
+    else -> null
+}
+
+fun formatFlash(value: Int?): String? {
+    if (value == null) return null
+    val redEye = (value and 0x40) != 0
+    val fired = (value and 0x01) != 0
+    val base = when (value) {
+        0x00 -> "未闪光"
+        0x01 -> "已闪光"
+        0x05 -> "已闪光（未检测到反射光）"
+        0x07 -> "已闪光（检测到反射光）"
+        0x08 -> "强制，未闪光"
+        0x09 -> "强制闪光"
+        0x0D -> "强制闪光（未检测到反射光）"
+        0x0F -> "强制闪光（检测到反射光）"
+        0x10, 0x14 -> "已关闭"
+        0x18 -> "自动，未闪光"
+        0x19 -> "自动，已闪光"
+        0x1D -> "自动，已闪光（未检测到反射光）"
+        0x1F -> "自动，已闪光（检测到反射光）"
+        0x20 -> "无闪光灯"
+        else -> if (fired) "已闪光" else "未闪光"
+    }
+    return if (redEye && value !in 0x20..0x3F) "防红眼 · $base" else base
+}
+
+fun formatWhiteBalance(value: Int?): String? = when (value) {
+    0 -> "自动"
+    1 -> "手动"
+    else -> null
+}
+
+fun formatColorSpace(value: Int?): String? = when (value) {
+    1 -> "sRGB"
+    2 -> "Adobe RGB"
+    0xFFFF -> "未校准"
+    else -> null
+}
+
+fun formatGps(lat: Double?, lon: Double?, alt: Double?): String? {
+    if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite()) return null
+    val ns = if (lat >= 0) "N" else "S"
+    val ew = if (lon >= 0) "E" else "W"
+    val base = String.format(Locale.ROOT, "%.5f°%s, %.5f°%s", abs(lat), ns, abs(lon), ew)
+    return if (alt != null && alt.isFinite()) String.format(Locale.ROOT, "%s · 海拔 %.0f m", base, alt) else base
+}
 
 /** 1/250 s, 0.8 s, 2 s … from EXIF ExposureTime seconds. */
 fun formatExposureTime(seconds: Double?): String? {

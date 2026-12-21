@@ -6,6 +6,13 @@ package com.nikonst.app.protocol
  */
 object DirectPreviewParser {
     const val HEAD_BYTES = 256 * 1024
+
+    /**
+     * Larger head used when locating full-size embedded previews: Z-series NEFs keep the IFDs that point at the
+     * 1620 px and full-resolution JPEG previews (SubIFD 0x014A) around 289 KB into the file, past [HEAD_BYTES].
+     */
+    const val PREVIEW_HEAD_BYTES = 512 * 1024
+
     const val MAX_EMBEDDED_BYTES = 6 * 1024 * 1024
     const val GRID_MIN_BYTES = 8 * 1024L
     const val GRID_MAX_BYTES = 400 * 1024L
@@ -50,6 +57,16 @@ object DirectPreviewParser {
 
     fun pickLargestJpeg(ranges: List<LongRange>, fileSize: Long): LongRange? =
         ranges.filter { it.last < fileSize && it.length() in 1..MAX_EMBEDDED_BYTES }.maxByOrNull { it.length() }
+
+    /**
+     * Picks the mid-size embedded preview of a RAW file for instant display: a clearly smaller JPEG than the
+     * largest embedded preview (e.g. Z6II NEF 1620×1080 next to its 6048×4024 preview), larger than a grid thumb.
+     */
+    fun pickRawFastPreview(ranges: List<LongRange>, fileSize: Long): LongRange? {
+        val eligible = ranges.filter { it.last < fileSize && it.length() in 1..MAX_EMBEDDED_BYTES }
+        val fullLen = eligible.maxByOrNull { it.length() }?.length() ?: return null
+        return eligible.filter { it.length() > GRID_MAX_BYTES && it.length() * 2 <= fullLen }.maxByOrNull { it.length() }
+    }
 
     private fun LongRange.length(): Long = last - first + 1
 

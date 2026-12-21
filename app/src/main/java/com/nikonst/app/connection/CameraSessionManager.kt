@@ -23,6 +23,7 @@ import com.nikonst.app.protocol.PtpTimeoutException
 import com.nikonst.app.protocol.ViewerImageData
 import com.nikonst.app.protocol.extractJpeg
 import com.nikonst.app.protocol.isJpeg
+import com.nikonst.app.protocol.jpegDimensions
 import com.nikonst.app.transfer.TransferCamera
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -67,6 +68,9 @@ class CameraSessionManager(
         private const val AUTO_RECONNECT_BUDGET_MS = 20_000L
         private const val TRANSFER_RECONNECT_BUDGET_MS = 25_000L
         private const val MAX_VIEWER_BYTES = 48L * 1024 * 1024
+        private const val VIEWER_CHUNK_BYTES = 1024 * 1024
+        private const val FAST_JPEG_HEAD_BYTES = 256 * 1024
+        private const val MAX_FAST_PREVIEW_BYTES = 3L * 1024 * 1024
     }
 
     private val _state = MutableStateFlow<CameraState>(CameraState.Idle)
@@ -664,17 +668,61 @@ class CameraSessionManager(
     }
 
     /**
-     * Loads a sharp in-app preview: the full original JPEG (chunked like downloads) for photos, the largest embedded
-     * JPEG for RAW files, plus EXIF for orientation and the info sheet. Falls back to the camera's large thumbnail.
+     * Loads a fast, sharp preview for the viewer without downloading the whole original:
+     * JPEG -> the largest MPF embedded preview (e.g. Z6II 1620×1080, ~0.7 MB); RAW -> the mid-size embedded
+     * JPEG (~1620 px) found via the larger preview head. Returns null when the object has no such embedded
+     * preview (the caller then falls back to [fetchViewerFull]). [shouldContinue] is polled between network
+     * requests so a superseded page can stop early.
      */
-    suspend fun fetchViewerImage(media: CameraMedia, onProgress: (Float) -> Unit = {}): ViewerImageData? = withContext(Dispatchers.IO) {
+    suspend fun fetchViewerPreview(media: CameraMedia, shouldContinue: () -> Boolean = { true }): ViewerImageData? = withContext(Dispatchers.IO) {
         val client = activeClient ?: return@withContext null
         try {
+            val data = when (media.kind) {
+                MediaKind.PHOTO -> jpegFastPreview(client, media, shouldContinue)
+                MediaKind.RAW -> rawEmbeddedPreview(client, media, onProgress = {}, fastOnly = true)
+                else -> null
+            }
+            if (shouldContinue()) data else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Loads the full-fidelity viewer image: the complete original JPEG for photos (chunked, with progress),
+     * the largest embedded JPEG (full-size preview) for RAW, else the camera's large thumbnail.
+     * [chunkBytes] keeps viewer fetches small enough to abort promptly when the user swipes away;
+     * [shouldContinue] is checked before each chunk.
+     */
+    suspend fun fetchViewerFull(
+        media: CameraMedia,
+        onProgress: (Float) -> Unit = {},
+        shouldContinue: () -> Boolean = { true },
+        chunkBytes: Int = VIEWER_CHUNK_BYTES,
+    ): ViewerImageData? = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext null
+        if (!shouldContinue()) return@withContext null
+        try {
             when (media.kind) {
-                MediaKind.PHOTO -> fetchFullPhoto(client, media, onProgress)?.let { bytes ->
-                    ViewerImageData(bytes, ExifReader.read(bytes), fullResolution = true)
-                } ?: previewFallback(client, media)
-                MediaKind.RAW -> rawEmbeddedPreview(client, media, onProgress) ?: previewFallback(client, media)
+                MediaKind.PHOTO -> {
+                    val bytes = fetchFullPhoto(client, media, onProgress, chunkBytes, shouldContinue)
+                    when {
+                        bytes != null -> ViewerImageData(bytes, ExifReader.read(bytes), fullResolution = true)
+                        // Superseded by a swipe: stop without extra fallback requests.
+                        !shouldContinue() -> null
+                        else -> previewFallback(client, media)
+                    }
+                }
+                MediaKind.RAW -> {
+                    val data = rawEmbeddedPreview(client, media, onProgress, fastOnly = false)
+                    when {
+                        data != null -> data
+                        !shouldContinue() -> null
+                        else -> previewFallback(client, media)
+                    }
+                }
                 else -> previewFallback(client, media)
             }
         } catch (e: CancellationException) {
@@ -682,6 +730,34 @@ class CameraSessionManager(
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Fast JPEG preview: reads the header prefix, parses the MPF APP2 table (Nikon JPEGs embed a ~1620 px
+     * secondary JPEG near the end of the file) and range-reads only that embedded JPEG. A small file covered
+     * entirely by the prefix is returned as the full original.
+     */
+    private fun jpegFastPreview(client: NikonCameraClient, media: CameraMedia, shouldContinue: () -> Boolean): ViewerImageData? {
+        val size = media.size
+        val headLen = if (size > 0) minOf(FAST_JPEG_HEAD_BYTES.toLong(), size).toInt() else FAST_JPEG_HEAD_BYTES
+        if (headLen < 16) return null
+        val head = client.readPreviewHead(media, headLen) ?: return null
+        if (!shouldContinue()) return null
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
+        val pick = DirectPreviewParser.pickLargestJpeg(ranges, if (size > 0) size else Long.MAX_VALUE) ?: return null
+        val len = pick.last - pick.first + 1
+        val wholeFile = pick.first == 0L && (size <= 0 || len >= size)
+        if (!wholeFile && len > MAX_FAST_PREVIEW_BYTES) return null
+        val bytes = if (pick.last < head.size) {
+            head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+        } else {
+            client.readRange(media, pick.first, len.toInt(), 15_000) ?: return null
+        }
+        val jpeg = extractJpeg(bytes) ?: bytes.takeIf { isJpeg(it) } ?: return null
+        val mainExif = ExifReader.read(head)
+        val embeddedExif = runCatching { ExifReader.read(jpeg) }.getOrNull()
+        val exif = if (mainExif != PhotoExif()) mainExif.withFallback(embeddedExif) else embeddedExif ?: PhotoExif()
+        return ViewerImageData(jpeg, exif, fullResolution = wholeFile)
     }
 
     private fun previewFallback(client: NikonCameraClient, media: CameraMedia): ViewerImageData? {
@@ -693,7 +769,13 @@ class CameraSessionManager(
         return ViewerImageData(bytes, exif, fullResolution = false)
     }
 
-    private suspend fun fetchFullPhoto(client: NikonCameraClient, media: CameraMedia, onProgress: (Float) -> Unit): ByteArray? {
+    private suspend fun fetchFullPhoto(
+        client: NikonCameraClient,
+        media: CameraMedia,
+        onProgress: (Float) -> Unit,
+        chunkBytes: Int,
+        shouldContinue: () -> Boolean,
+    ): ByteArray? {
         val size = media.size
         if (size <= 0 || size > MAX_VIEWER_BYTES) return null
         val total = size.toInt()
@@ -729,9 +811,11 @@ class CameraSessionManager(
             return false
         }
 
+        val step = chunkBytes.coerceIn(64 * 1024, 8 * 1024 * 1024)
         while (written < total) {
             currentCoroutineContext().ensureActive()
-            val length = minOf(8 * 1024 * 1024, total - written)
+            if (!shouldContinue()) return null
+            val length = minOf(step, total - written)
             if (!readChunk(length)) {
                 if (!useEx && client.mode == AccessMode.STANDARD) {
                     useEx = true
@@ -744,51 +828,45 @@ class CameraSessionManager(
         return if (written == total) out else null
     }
 
-    private suspend fun rawEmbeddedPreview(client: NikonCameraClient, media: CameraMedia, onProgress: (Float) -> Unit): ViewerImageData? {
+    /**
+     * Extracts an embedded JPEG preview from a RAW file. [fastOnly] picks the mid-size preview (clearly smaller
+     * than the largest embedded preview, e.g. Z6II 1620×1080) for instant display; otherwise the largest
+     * embedded preview (e.g. Z6II 6048×4024) is read. Progress is 0..1 while the preview range streams in.
+     */
+    private fun rawEmbeddedPreview(
+        client: NikonCameraClient,
+        media: CameraMedia,
+        onProgress: (Float) -> Unit,
+        fastOnly: Boolean,
+    ): ViewerImageData? {
         val size = media.size.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val headLen = minOf(DirectPreviewParser.HEAD_BYTES.toLong(), size).toInt()
-        val head = client.readRange(media, 0, headLen) ?: return null
-        onProgress(0.1f)
+        val head = client.readPreviewHead(media, DirectPreviewParser.PREVIEW_HEAD_BYTES) ?: return null
         val rawExif = ExifReader.read(head)
         val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
-        val pick = DirectPreviewParser.pickLargestJpeg(ranges, if (media.size > 0) media.size else Long.MAX_VALUE)
-        if (pick != null) {
-            val len = pick.last - pick.first + 1
-            if (len in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES.toLong()) {
-                val raw = if (pick.last < head.size) {
-                    head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
-                } else {
-                    client.readRange(media, pick.first, len.toInt(), 20_000)
-                }
-                val jpeg = raw?.let { extractJpeg(it) ?: it.takeIf { b -> isJpeg(b) } }
-                if (jpeg != null) {
-                    val jpegHasExif = ExifReader.hasExif(jpeg)
-                    val jpegExif = if (jpegHasExif) ExifReader.read(jpeg) else PhotoExif()
-                    onProgress(1f)
-                    return ViewerImageData(jpeg, mergeExif(jpegExif.takeIf { jpegHasExif }, rawExif), fullResolution = false)
-                }
-            }
+        val pick = if (fastOnly) {
+            DirectPreviewParser.pickRawFastPreview(ranges, size)
+        } else {
+            DirectPreviewParser.pickLargestJpeg(ranges, size)
+        } ?: return null
+        val len = pick.last - pick.first + 1
+        val bytes = if (pick.last < head.size) {
+            head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+        } else {
+            client.readRangeWithProgress(media, pick.first, len.toInt(), 25_000, onProgress) ?: return null
         }
-        return null
+        val jpeg = extractJpeg(bytes) ?: bytes.takeIf { b -> isJpeg(b) } ?: return null
+        if (!fastOnly) onProgress(1f)
+        val jpegHasExif = ExifReader.hasExif(jpeg)
+        val jpegExif = if (jpegHasExif) ExifReader.read(jpeg).takeIf { it != PhotoExif() } else null
+        var exif = jpegExif?.withFallback(rawExif) ?: rawExif
+        if (!fastOnly && exif.pixelWidth == null) {
+            // NEF ExifIFD omits PixelX/YDimension: take the full-size embedded preview's actual dimensions.
+            jpegDimensions(jpeg)?.let { (w, h) -> exif = exif.copy(pixelWidth = w, pixelHeight = h) }
+        }
+        return ViewerImageData(jpeg, exif, fullResolution = !fastOnly)
     }
 
-    private fun mergeExif(primary: PhotoExif?, fallback: PhotoExif?): PhotoExif {
-        if (primary == null) return fallback ?: PhotoExif()
-        if (fallback == null) return primary
-        return PhotoExif(
-            orientation = primary.orientation,
-            make = primary.make ?: fallback.make,
-            model = primary.model ?: fallback.model,
-            lens = primary.lens ?: fallback.lens,
-            dateTimeOriginal = primary.dateTimeOriginal ?: fallback.dateTimeOriginal,
-            exposureTimeSeconds = primary.exposureTimeSeconds ?: fallback.exposureTimeSeconds,
-            fNumber = primary.fNumber ?: fallback.fNumber,
-            iso = primary.iso ?: fallback.iso,
-            focalLengthMm = primary.focalLengthMm ?: fallback.focalLengthMm,
-            pixelWidth = primary.pixelWidth ?: fallback.pixelWidth,
-            pixelHeight = primary.pixelHeight ?: fallback.pixelHeight,
-        )
-    }
+    private fun LongRange.length(): Long = last - first + 1
 
     // ---------------------------------------------------------------- TransferCamera
 

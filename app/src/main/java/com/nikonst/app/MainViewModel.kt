@@ -73,15 +73,25 @@ data class LocalViewerState(
     val current: LocalMedia get() = items[index]
 }
 
-/** In-app viewer image state for one item; [bitmap] is the sharp decode, [thumb] the cached grid placeholder. */
+/**
+ * In-app viewer image state for one item. [bitmap] is the base display decode (fast embedded preview or full
+ * image, ≤2560 px), [hdBitmap] the full-resolution decode used while zoomed (visible page only), [thumb] the
+ * cached grid placeholder. [loading] is true until the first sharp image is available (placeholder shown);
+ * [upgrading] is true while the full original is fetched/decoded in the background; [settled] marks that no
+ * further stage will run for this item.
+ */
 data class ViewerImage(
     val bitmap: ImageBitmap? = null,
+    val hdBitmap: ImageBitmap? = null,
     val thumb: ImageBitmap? = null,
     val loading: Boolean = true,
     val progress: Float? = null,
     val error: String? = null,
     val exif: PhotoExif? = null,
     val fullResolution: Boolean = false,
+    val upgrading: Boolean = false,
+    val upgradeProgress: Float? = null,
+    val settled: Boolean = false,
 )
 
 sealed interface ViewerState {
@@ -181,6 +191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val VIEWER_MAX_DIM = 2560
         private const val MAX_VIEWER_IMAGES = 3
+        private const val UPGRADE_DWELL_MS = 400L
     }
 
     init {
@@ -691,7 +702,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cur = _viewer.value ?: return
         _viewerImages.update { map ->
             val old = map[key] ?: return@update map
-            map + (key to old.copy(loading = true, progress = null, error = null))
+            map + (key to ViewerImage(thumb = old.thumb, loading = true))
         }
         when (cur) {
             is ViewerState.Camera -> focusCameraViewer(cur.state.cameraKey, cur.state.items, cur.state.index)
@@ -720,9 +731,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun focusViewer(wanted: List<ViewerTarget>) {
         synchronized(viewerImageLock) {
             viewerWanted = wanted
-            // Seed placeholders with whatever thumbnails the grids already hold.
+            val primaryKey = wanted.firstOrNull()?.key
+            // Seed placeholders with whatever thumbnails the grids already hold; clear stale errors so reopening retries.
             for (t in wanted) {
-                if (_viewerImages.value[t.key] == null) {
+                val existing = _viewerImages.value[t.key]
+                if (existing == null) {
                     val thumb = when {
                         t.local != null -> _localThumbs.value[t.local.id] ?: thumbnails.getLocal("localthumb|${t.local.id}")
                         t.cameraKey != null && t.camera != null -> {
@@ -732,7 +745,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         else -> null
                     }
                     putViewerImage(t.key, ViewerImage(thumb = thumb, loading = true))
+                } else if (existing.error != null) {
+                    putViewerImage(t.key, ViewerImage(thumb = existing.thumb, loading = true))
                 }
+            }
+            // Keep the full-resolution bitmap for the visible page only.
+            _viewerImages.update { map ->
+                map.mapValues { (k, v) -> if (k != primaryKey && v.hdBitmap != null) v.copy(hdBitmap = null) else v }
             }
             if (viewerWorker?.isActive != true) {
                 viewerWorker = viewModelScope.launch { drainViewerQueue() }
@@ -740,22 +759,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun viewerStillWants(key: String): Boolean =
+        _viewer.value != null && synchronized(viewerImageLock) { viewerWanted.any { it.key == key } }
+
+    private fun viewerIsPrimary(key: String): Boolean =
+        _viewer.value != null && synchronized(viewerImageLock) { viewerWanted.firstOrNull()?.key == key }
+
+    private sealed interface ViewerWork {
+        val target: ViewerTarget
+        data class Preview(override val target: ViewerTarget) : ViewerWork
+        data class Upgrade(override val target: ViewerTarget) : ViewerWork
+    }
+
+    /** Wanted pages needing a first sharp image come first; the visible page's full/HD upgrade comes after. */
+    private fun nextViewerWork(): ViewerWork? {
+        if (_viewer.value == null) return null
+        val wanted = viewerWanted
+        if (wanted.isEmpty()) return null
+        val images = _viewerImages.value
+        val transferring = transfer.snapshot.value.isTransferring
+        for ((index, t) in wanted.withIndex()) {
+            if (index > 0 && transferring) break
+            val st = images[t.key]
+            if (st == null || st.loading) return ViewerWork.Preview(t)
+        }
+        val primary = wanted.first()
+        val st = images[primary.key]
+        if (st != null && st.bitmap != null && !st.loading && !st.settled) return ViewerWork.Upgrade(primary)
+        return null
+    }
+
     private suspend fun drainViewerQueue() {
         try {
             while (currentCoroutineContext().isActive && _viewer.value != null) {
-                val next = synchronized(viewerImageLock) {
-                    val transferring = transfer.snapshot.value.isTransferring
-                    val candidate = viewerWanted.withIndex().firstOrNull { (i, t) ->
-                        (i == 0 || !transferring) && run {
-                            val st = _viewerImages.value[t.key]
-                            st == null || st.loading
-                        }
-                    }?.value
-                    if (candidate == null) viewerWorker = null
-                    candidate
+                val work = synchronized(viewerImageLock) {
+                    val chosen = nextViewerWork()
+                    if (chosen == null) viewerWorker = null
+                    chosen
                 } ?: break
-                if (_viewerImages.value[next.key] == null) putViewerImage(next.key, ViewerImage(loading = true))
-                loadViewerTarget(next)
+                try {
+                    when (work) {
+                        is ViewerWork.Preview -> loadViewerPreview(work.target)
+                        is ViewerWork.Upgrade -> loadViewerUpgrade(work.target)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    updateViewerState(work.target.key) {
+                        if (it.loading) it.copy(loading = false, error = e.message ?: "加载失败", settled = true) else it
+                    }
+                }
             }
         } finally {
             val job = currentCoroutineContext()[Job]
@@ -779,64 +832,225 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadViewerTarget(target: ViewerTarget) {
-        try {
-            val local = target.local
-            if (local != null) {
-                val res = gallery.loadFullImage(local.uri, isRaw = local.isRaw, isVideo = local.isVideo, maxDim = VIEWER_MAX_DIM)
-                val thumb = _viewerImages.value[target.key]?.thumb
-                if (res != null) {
-                    putViewerImage(
-                        target.key,
-                        ViewerImage(bitmap = res.bitmap, thumb = thumb, loading = false, exif = res.exif, fullResolution = !local.isRaw && !local.isVideo),
-                    )
-                } else {
-                    putViewerImage(target.key, ViewerImage(thumb = thumb, loading = false, error = "无法读取该文件"))
-                }
-                return
-            }
-            val media = target.camera ?: return
-            val cameraKey = target.cameraKey
-            // Prefer an already-downloaded local copy: instant, full resolution and no extra Wi-Fi traffic.
-            val localCopy = if (cameraKey != null) localCopyOf(media) else null
-            if (localCopy != null) {
-                val res = gallery.loadFullImage(localCopy.uri, isRaw = localCopy.isRaw, isVideo = localCopy.isVideo, maxDim = VIEWER_MAX_DIM)
-                if (res != null) {
-                    val thumb = _viewerImages.value[target.key]?.thumb
-                    putViewerImage(
-                        target.key,
-                        ViewerImage(bitmap = res.bitmap, thumb = thumb, loading = false, exif = res.exif, fullResolution = !localCopy.isRaw && !localCopy.isVideo),
-                    )
-                    return
-                }
-            }
-            while (currentCoroutineContext().isActive && transfer.snapshot.value.isTransferring) delay(250)
-            val data = session.fetchViewerImage(media) { progress ->
-                val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
-                if (cur.loading) putViewerImage(target.key, cur.copy(progress = progress))
-            }
-            val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
-            if (data == null) {
-                putViewerImage(target.key, cur.copy(loading = false, error = "无法加载高清预览"))
-                return
-            }
-            val bmp = withContext(Dispatchers.Default) {
-                ThumbnailStore.decodeSampled(data.bytes, VIEWER_MAX_DIM, data.exif.orientation)
-            }
-            if (bmp != null) {
-                putViewerImage(
-                    target.key,
-                    ViewerImage(bitmap = bmp, thumb = cur.thumb, loading = false, exif = data.exif, fullResolution = data.fullResolution),
-                )
-            } else {
-                putViewerImage(target.key, cur.copy(loading = false, error = "无法解码该图片"))
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
-            putViewerImage(target.key, cur.copy(loading = false, error = e.message ?: "加载失败"))
+    private fun updateViewerState(key: String, transform: (ViewerImage) -> ViewerImage) {
+        _viewerImages.update { map ->
+            val cur = map[key] ?: return@update map
+            map + (key to transform(cur))
         }
+    }
+
+    private fun markViewerError(key: String, message: String) {
+        updateViewerState(key) {
+            it.copy(loading = false, progress = null, error = message, upgrading = false, upgradeProgress = null, settled = true)
+        }
+    }
+
+    private fun markViewerSettled(key: String) {
+        updateViewerState(key) {
+            if (it.settled && !it.upgrading) it else it.copy(settled = true, upgrading = false, upgradeProgress = null)
+        }
+    }
+
+    private suspend fun waitTransferIdle(stillWanted: () -> Boolean): Boolean {
+        while (transfer.snapshot.value.isTransferring) {
+            if (!stillWanted()) return false
+            delay(250)
+        }
+        return stillWanted()
+    }
+
+    /**
+     * First sharp image for a page. Local copies decode synchronously (≤2560 px). Camera photos try a fast
+     * embedded preview (MPF 1620 px JPEG / NEF mid-size preview) first; only when none exists does the full image
+     * load directly with placeholder progress.
+     */
+    private suspend fun loadViewerPreview(target: ViewerTarget) {
+        val key = target.key
+        val local = target.local ?: target.camera?.let { media -> if (target.cameraKey != null) localCopyOf(media) else null }
+        if (local != null) {
+            loadLocalPreview(key, local)
+            return
+        }
+        val media = target.camera ?: run { markViewerError(key, "无法加载该文件"); return }
+        if (!waitTransferIdle { viewerStillWants(key) }) return
+        val preview = session.fetchViewerPreview(media) { viewerStillWants(key) }
+        if (preview != null) {
+            val bmp = withContext(Dispatchers.Default) { ThumbnailStore.decodeSampled(preview.bytes, VIEWER_MAX_DIM, preview.exif.orientation) }
+            if (bmp == null) {
+                if (viewerStillWants(key)) markViewerError(key, "无法解码该图片")
+                return
+            }
+            if (!viewerStillWants(key)) return
+            updateViewerState(key) {
+                it.copy(
+                    bitmap = bmp,
+                    loading = false,
+                    progress = null,
+                    error = null,
+                    exif = preview.exif,
+                    fullResolution = preview.fullResolution,
+                    upgrading = false,
+                    upgradeProgress = null,
+                    settled = preview.fullResolution,
+                )
+            }
+            if (preview.fullResolution && viewerIsPrimary(key)) decodeAndAttachHdFromBytes(key, preview.bytes, preview.exif)
+            return
+        }
+        if (!viewerStillWants(key)) return
+        if (!waitTransferIdle { viewerStillWants(key) }) return
+        val data = session.fetchViewerFull(
+            media = media,
+            onProgress = { p -> updateViewerState(key) { if (it.loading) it.copy(progress = p) else it } },
+            shouldContinue = { viewerStillWants(key) },
+        )
+        if (data == null) {
+            if (viewerStillWants(key)) markViewerError(key, "无法加载高清预览")
+            return
+        }
+        val bmp = withContext(Dispatchers.Default) { ThumbnailStore.decodeSampled(data.bytes, VIEWER_MAX_DIM, data.exif.orientation) }
+        if (bmp == null) {
+            if (viewerStillWants(key)) markViewerError(key, "无法解码该图片")
+            return
+        }
+        if (!viewerStillWants(key)) return
+        updateViewerState(key) {
+            it.copy(
+                bitmap = bmp,
+                loading = false,
+                progress = null,
+                error = null,
+                exif = data.exif,
+                fullResolution = data.fullResolution,
+                upgrading = false,
+                upgradeProgress = null,
+                settled = true,
+            )
+        }
+        if (data.fullResolution && viewerIsPrimary(key)) decodeAndAttachHdFromBytes(key, data.bytes, data.exif)
+    }
+
+    private suspend fun loadLocalPreview(key: String, local: LocalMedia) {
+        val res = gallery.loadFullImage(local.uri, isRaw = local.isRaw, isVideo = local.isVideo, maxDim = VIEWER_MAX_DIM)
+        if (res == null) {
+            if (viewerStillWants(key)) markViewerError(key, "无法读取该文件")
+            return
+        }
+        if (!viewerStillWants(key)) return
+        updateViewerState(key) {
+            it.copy(
+                bitmap = res.bitmap,
+                loading = false,
+                progress = null,
+                error = null,
+                exif = res.exif,
+                fullResolution = !local.isVideo,
+                upgrading = false,
+                upgradeProgress = null,
+                settled = local.isVideo,
+            )
+        }
+    }
+
+    /**
+     * Background upgrade for the visible page: decode the full-resolution bitmap for zoomed viewing (local
+     * copies, already-downloaded camera items) or fetch the full original from the camera (10+ MB JPEG for
+     * photos; the full-size embedded preview for RAW) and hand the bytes to the HD decoder. The fast preview
+     * stays on screen throughout; [ViewerImage.upgrading]/[ViewerImage.upgradeProgress] drive a small chip.
+     */
+    private suspend fun loadViewerUpgrade(target: ViewerTarget) {
+        val key = target.key
+        val local = target.local ?: target.camera?.let { media -> if (target.cameraKey != null) localCopyOf(media) else null }
+        if (local != null) {
+            upgradeLocalViewer(key, local)
+            return
+        }
+        val media = target.camera ?: run { markViewerSettled(key); return }
+        if (!viewerIsPrimary(key)) return
+        // Let quick swipes through the album skip the expensive full-original fetch.
+        delay(UPGRADE_DWELL_MS)
+        if (!viewerIsPrimary(key)) return
+        val st = _viewerImages.value[key] ?: return
+        if (st.bitmap == null || st.loading || st.settled) return
+        updateViewerState(key) { it.copy(upgrading = true, upgradeProgress = 0f) }
+        if (!waitTransferIdle { viewerIsPrimary(key) }) {
+            updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null) }
+            return
+        }
+        var lastProgress = -1f
+        val full = session.fetchViewerFull(
+            media = media,
+            onProgress = { p ->
+                if (p - lastProgress >= 0.02f || p >= 1f) {
+                    lastProgress = p
+                    updateViewerState(key) { if (it.upgrading) it.copy(upgradeProgress = p) else it }
+                }
+            },
+            shouldContinue = { viewerIsPrimary(key) },
+        )
+        if (full == null) {
+            if (!viewerIsPrimary(key)) {
+                // Superseded by a swipe: leave unsettled so returning to this page tries again.
+                updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null) }
+            } else {
+                // Keep the sharp preview on screen; stop retrying the original for this page.
+                updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null, settled = true) }
+            }
+            return
+        }
+        if (!viewerIsPrimary(key)) {
+            updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null) }
+            return
+        }
+        if (!full.fullResolution) {
+            // Only the camera's small fallback thumbnail came back; never replace the sharp preview with it.
+            updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null, settled = true) }
+            return
+        }
+        val bmp = withContext(Dispatchers.Default) { ThumbnailStore.decodeSampled(full.bytes, VIEWER_MAX_DIM, full.exif.orientation) }
+        if (bmp == null) {
+            updateViewerState(key) { it.copy(upgrading = false, upgradeProgress = null, settled = true) }
+            return
+        }
+        updateViewerState(key) {
+            it.copy(
+                bitmap = bmp,
+                loading = false,
+                progress = null,
+                error = null,
+                exif = full.exif,
+                fullResolution = true,
+                upgrading = false,
+                upgradeProgress = null,
+                settled = false,
+            )
+        }
+        if (viewerIsPrimary(key)) decodeAndAttachHdFromBytes(key, full.bytes, full.exif)
+        markViewerSettled(key)
+    }
+
+    private suspend fun upgradeLocalViewer(key: String, local: LocalMedia) {
+        if (local.isVideo) {
+            markViewerSettled(key)
+            return
+        }
+        val st = _viewerImages.value[key] ?: return
+        val minLong = maxOf(st.bitmap?.width ?: 0, st.bitmap?.height ?: 0)
+        val hd = gallery.loadHdImage(local.uri, isRaw = local.isRaw, orientation = st.exif?.orientation ?: 1, minLongSide = minLong)
+        if (!viewerStillWants(key)) return
+        if (hd != null) updateViewerState(key) { it.copy(hdBitmap = hd) }
+        markViewerSettled(key)
+    }
+
+    private suspend fun decodeAndAttachHdFromBytes(key: String, bytes: ByteArray, exif: PhotoExif?) {
+        val cur = _viewerImages.value[key] ?: return
+        val baseLong = maxOf(cur.bitmap?.width ?: 0, cur.bitmap?.height ?: 0)
+        if (baseLong <= 0) return
+        val hd = withContext(Dispatchers.Default) {
+            ThumbnailStore.decodeHighRes(bytes, exif?.orientation ?: 1, minLongSide = baseLong)
+        } ?: return
+        if (!viewerIsPrimary(key)) return
+        updateViewerState(key) { it.copy(hdBitmap = hd) }
     }
 
     fun openLocalCopyOf(media: CameraMedia) {
@@ -865,6 +1079,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeViewer() {
         _viewer.value = null
         synchronized(viewerImageLock) { viewerWanted = emptyList() }
+        _viewerImages.update { map ->
+            if (map.values.none { it.hdBitmap != null }) map
+            else map.mapValues { (_, v) -> if (v.hdBitmap != null) v.copy(hdBitmap = null) else v }
+        }
     }
 
     // ---------------------------------------------------------------- settings

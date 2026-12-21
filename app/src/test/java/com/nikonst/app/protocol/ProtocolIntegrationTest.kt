@@ -306,6 +306,55 @@ class ProtocolIntegrationTest {
         }
     }
 
+    /**
+     * Viewer preview primitives: reading a 512 KB preview head and range-reading an embedded JPEG at an
+     * arbitrary offset with progress (as used for MPF 1620 px JPEG / NEF embedded previews).
+     */
+    @Test
+    fun standardMode_previewHeadAndRangedEmbeddedPreviewReads() {
+        val embedded = MockNikonCamera.fakeJpeg(120_000, "embedded-1620")
+        val headBytes = 512 * 1024
+        val data = ByteArray(600_000)
+        for (i in 0 until headBytes) data[i] = (i % 251).toByte()
+        System.arraycopy(embedded, 0, data, 450_000, embedded.size)
+        val mock = MockNikonCamera().apply {
+            addJpeg(1, 180_000, "20261220T103000")
+            objects.add(
+                MockNikonCamera.Obj(
+                    handle = 0x29000099L,
+                    formatCode = PtpFormat.JPEG,
+                    fileName = "DSC_0099.JPG",
+                    data = data,
+                    captureDate = "20261220T123000",
+                    thumb = MockNikonCamera.fakeJpeg(9000, "t99"),
+                    largeThumb = MockNikonCamera.fakeJpeg(40_000, "l99"),
+                )
+            )
+            start()
+        }
+        val (transport, client) = openClient(mock.port, guid(9))
+        try {
+            val listing = client.listMedia()
+            val media = listing.items.first { it.handle == 0x29000099L }
+            val head = client.readPreviewHead(media, headBytes)
+            assertNotNull(head)
+            assertEquals(headBytes, head!!.size)
+            assertArrayEquals(data.copyOfRange(0, headBytes), head)
+            val progress = ArrayList<Float>()
+            val range = client.readRangeWithProgress(media, 450_000, embedded.size, 5000) { progress.add(it) }
+            assertNotNull(range)
+            assertArrayEquals(embedded, range)
+            assertTrue(progress.isNotEmpty())
+            assertEquals(1f, progress.last())
+            // A later 256 KB head request is served from the cached 512 KB prefix.
+            val smaller = client.readPreviewHead(media, 256 * 1024)
+            assertEquals(headBytes, smaller!!.size)
+        } finally {
+            transport.close()
+            mock.close()
+        }
+    }
+
     @Test
     fun pairingEventWait_helper() {
         // Latch pattern used by the session manager: wait for 0x4008 with timeout.

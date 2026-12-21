@@ -259,6 +259,102 @@ class PtpDatasetsTest {
         assertFalse(isJpeg(wrapped))
     }
 
+    @Test
+    fun jpegDimensions_readsSofMarker() {
+        // SOI, SOF0 (len 0x11), precision 8, height 4024 (0x0FB8), width 6048 (0x17A0)
+        val sof = byteArrayOf(
+            0xFF.toByte(), 0xD8.toByte(),
+            0xFF.toByte(), 0xC0.toByte(), 0x00, 0x11, 0x08, 0x0F, 0xB8.toByte(), 0x17, 0xA0.toByte(), 0x03, 0x01,
+        )
+        assertEquals(6048 to 4024, jpegDimensions(sof))
+        assertNull(jpegDimensions(MockNikonCamera.fakeJpeg(500, "no-sof")))
+        assertNull(jpegDimensions(byteArrayOf(1, 2, 3)))
+    }
+
+    /**
+     * Real Z6II JPEG layout: SOI + APP2 MPF table (+ SOS) followed by a 640×424 grid preview and a ~1620×1080
+     * preview near the tail, both outside the 256 KB head slice.
+     */
+    @Test
+    fun embeddedPreview_nikonJpegMpf_picks1620PreviewAnd640Grid() {
+        val small = MockNikonCamera.fakeJpeg(12_000, "p640")
+        val large = MockNikonCamera.fakeJpeg(500_000, "p1620")
+        val file = buildMpfJpeg(800_000, listOf(70_000 to small, 160_000 to large))
+        val head = file.copyOf(64 * 1024)
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
+        assertTrue("640 range missing: $ranges", ranges.any { it.first == 70_000L && it.last == 81_999L })
+        assertTrue("1620 range missing: $ranges", ranges.any { it.first == 160_000L && it.last == 659_999L })
+        assertEquals(160_000L..659_999L, DirectPreviewParser.pickLargestJpeg(ranges, file.size.toLong()))
+        assertEquals(70_000L..81_999L, DirectPreviewParser.pickGridJpeg(ranges, file.size.toLong()))
+        val pick = DirectPreviewParser.pickLargestJpeg(ranges, file.size.toLong())!!
+        assertArrayEquals(large, file.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt()))
+    }
+
+    /**
+     * Real Z6II NEF layout: the 1620 px and 6048 px preview IFDs live in SubIFDs at ~289 KB, past the 256 KB
+     * thumbnail head; the 512 KB preview head exposes them so the full-size preview can be picked.
+     */
+    @Test
+    fun embeddedPreview_nefSubIfdsBeyond256Kb_requirePreviewHead() {
+        val head = ByteArray(DirectPreviewParser.PREVIEW_HEAD_BYTES)
+        head[0] = 'I'.code.toByte(); head[1] = 'I'.code.toByte(); head[2] = 42; head[3] = 0
+        Le.put32(head, 4, 8)
+        Le.put16(head, 8, 1)
+        putEntry(head, 10, 0x014A, 4, 3, 64L)
+        Le.put32(head, 22, 0)
+        Le.put32(head, 64, 290_000)
+        Le.put32(head, 68, 290_120)
+        Le.put32(head, 72, 290_240)
+        fun subIfd(at: Int, offset: Long, length: Long) {
+            Le.put16(head, at, 2)
+            putEntry(head, at + 2, 0x0201, 4, 1, offset)
+            putEntry(head, at + 14, 0x0202, 4, 1, length)
+            Le.put32(head, at + 26, 0)
+        }
+        subIfd(290_000, 1_200_000, 3_000_000) // full-size preview (e.g. 6048×4024)
+        subIfd(290_120, 400_000, 700_000) // mid preview (e.g. 1620×1080)
+        subIfd(290_240, 3_800_000, 130_000) // small preview
+
+        assertTrue(DirectPreviewParser.findEmbeddedJpegs(head.copyOf(DirectPreviewParser.HEAD_BYTES)).isEmpty())
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
+        assertTrue("full range missing: $ranges", ranges.any { it.first == 1_200_000L && it.last == 4_199_999L })
+        val fileSize = 10_000_000L
+        assertEquals(1_200_000L..4_199_999L, DirectPreviewParser.pickLargestJpeg(ranges, fileSize))
+        assertEquals(400_000L..1_099_999L, DirectPreviewParser.pickRawFastPreview(ranges, fileSize))
+    }
+
+    private fun buildMpfJpeg(total: Int, previews: List<Pair<Int, ByteArray>>): ByteArray {
+        val d = ByteArray(total)
+        d[0] = 0xFF.toByte(); d[1] = 0xD8.toByte()
+        d[2] = 0xFF.toByte(); d[3] = 0xE2.toByte()
+        val mpf = 6 // "MPF\0" at 6..9, TIFF header (MPF base) at 10
+        System.arraycopy("MPF\u0000".toByteArray(StandardCharsets.US_ASCII), 0, d, mpf, 4)
+        val base = mpf + 4
+        d[base] = 'I'.code.toByte(); d[base + 1] = 'I'.code.toByte(); d[base + 2] = 42; d[base + 3] = 0
+        Le.put32(d, base + 4, 8)
+        val ifd = base + 8
+        val count = previews.size + 1
+        Le.put16(d, ifd, 2)
+        putEntry(d, ifd + 2, 0xB001, 4, 1, count.toLong())
+        putEntry(d, ifd + 14, 0xB002, 7, count * 16L, 64L)
+        Le.put32(d, ifd + 26, 0)
+        val mpEntry = base + 64
+        // image 0: main image (offset 0 -> ignored by the parser)
+        Le.put32(d, mpEntry + 4, total.toLong())
+        previews.forEachIndexed { i, (offset, bytes) ->
+            val e = mpEntry + (i + 1) * 16
+            Le.put32(d, e + 4, bytes.size.toLong())
+            Le.put32(d, e + 8, (offset - base).toLong())
+            System.arraycopy(bytes, 0, d, offset, bytes.size)
+        }
+        val payload = 4 + 64 + count * 16
+        Le.put16(d, 4, payload + 2)
+        // Main JPEG scan starts right after the APP2 segment but has no EOI inside the head slice.
+        val sos = 6 + payload
+        d[sos] = 0xFF.toByte(); d[sos + 1] = 0xDA.toByte(); Le.put16(d, sos + 2, 8)
+        return d
+    }
+
     private fun putEntry(d: ByteArray, at: Int, tag: Int, type: Int, count: Long, value: Long) {
         Le.put16(d, at, tag); Le.put16(d, at + 2, type); Le.put32(d, at + 4, count); Le.put32(d, at + 8, value)
     }

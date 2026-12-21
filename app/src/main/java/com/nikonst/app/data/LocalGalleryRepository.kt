@@ -16,6 +16,7 @@ import com.nikonst.app.protocol.DirectPreviewParser
 import com.nikonst.app.protocol.ExifReader
 import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.protocol.extractJpeg
+import com.nikonst.app.protocol.jpegDimensions
 import com.nikonst.app.transfer.DownloadSink
 import com.nikonst.app.transfer.DownloadSinkFactory
 import com.nikonst.app.transfer.PublishedFile
@@ -212,7 +213,8 @@ class LocalGalleryRepository(private val context: Context) {
             return@withContext frame?.let { LocalImagePreview(it, null) }
         }
         if (isRaw) {
-            val head = readStream(uri, 0, DirectPreviewParser.HEAD_BYTES)
+            // 512 KB head: Z-series NEFs keep the IFDs pointing at the 1620 px / full-size previews at ~289 KB.
+            val head = readStream(uri, 0, DirectPreviewParser.PREVIEW_HEAD_BYTES)
             val rawExif = head?.let { ExifReader.read(it) }
             if (head != null) {
                 val pick = DirectPreviewParser.pickLargestJpeg(DirectPreviewParser.findEmbeddedJpegs(head), Long.MAX_VALUE)
@@ -225,11 +227,16 @@ class LocalGalleryRepository(private val context: Context) {
                     } else null
                     val jpeg = bytes?.let { extractJpeg(it) ?: it.takeIf { b -> isJpegBytes(b) } }
                     if (jpeg != null) {
-                        val jpegHasExif = ExifReader.hasExif(jpeg)
-                        val jpegExif = if (jpegHasExif) ExifReader.read(jpeg) else PhotoExif()
-                        val orientation = if (jpegHasExif) jpegExif.orientation else (rawExif?.orientation ?: 1)
+                        val jpegExif = if (ExifReader.hasExif(jpeg)) ExifReader.read(jpeg).takeIf { it != PhotoExif() } else null
+                        val orientation = if (jpegExif != null) jpegExif.orientation else (rawExif?.orientation ?: 1)
                         val bmp = ThumbnailStore.decodeSampled(jpeg, maxDim, orientation)
-                        if (bmp != null) return@withContext LocalImagePreview(bmp, mergeExif(jpegExif.takeIf { jpegHasExif }, rawExif))
+                        if (bmp != null) {
+                            var exif = jpegExif?.withFallback(rawExif) ?: rawExif
+                            if (exif?.pixelWidth == null) {
+                                jpegDimensions(jpeg)?.let { (w, h) -> exif = (exif ?: PhotoExif()).copy(pixelWidth = w, pixelHeight = h) }
+                            }
+                            return@withContext LocalImagePreview(bmp, exif)
+                        }
                     }
                 }
             }
@@ -242,29 +249,34 @@ class LocalGalleryRepository(private val context: Context) {
         decoded?.let { LocalImagePreview(it, exif) }
     }
 
+    /**
+     * Full-fidelity decode for zoomed viewing: decodes the original at full resolution when the heap budget
+     * allows (largest practical size otherwise), EXIF orientation applied. RAW uses the largest embedded JPEG.
+     * Returns null when the source cannot meaningfully beat [minLongSide] or memory is tight.
+     */
+    suspend fun loadHdImage(uri: Uri, isRaw: Boolean, orientation: Int, minLongSide: Int): ImageBitmap? {
+        if (isRaw) {
+            val head = withContext(Dispatchers.IO) { readStream(uri, 0, DirectPreviewParser.PREVIEW_HEAD_BYTES) } ?: return null
+            val pick = DirectPreviewParser.pickLargestJpeg(DirectPreviewParser.findEmbeddedJpegs(head), Long.MAX_VALUE) ?: return null
+            val len = pick.last - pick.first + 1
+            if (len <= 0 || len > DirectPreviewParser.MAX_EMBEDDED_BYTES) return null
+            val bytes = withContext(Dispatchers.IO) {
+                if (pick.last < head.size) head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+                else readStream(uri, pick.first, len.toInt())
+            } ?: return null
+            val jpeg = extractJpeg(bytes) ?: bytes.takeIf { b -> isJpegBytes(b) } ?: return null
+            return withContext(Dispatchers.Default) { ThumbnailStore.decodeHighRes(jpeg, orientation, minLongSide) }
+        }
+        return withContext(Dispatchers.Default) {
+            ThumbnailStore.decodeHighRes({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, orientation, minLongSide)
+        }
+    }
+
     private fun embeddedOrientation(jpeg: ByteArray, nefHead: ByteArray): Int =
         if (ExifReader.hasExif(jpeg)) ExifReader.orientation(jpeg) else ExifReader.orientation(nefHead)
 
     private fun isJpegBytes(bytes: ByteArray): Boolean =
         bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xFF) == 0xD8
-
-    private fun mergeExif(primary: PhotoExif?, fallback: PhotoExif?): PhotoExif? {
-        if (primary == null) return fallback
-        if (fallback == null) return primary
-        return PhotoExif(
-            orientation = primary.orientation,
-            make = primary.make ?: fallback.make,
-            model = primary.model ?: fallback.model,
-            lens = primary.lens ?: fallback.lens,
-            dateTimeOriginal = primary.dateTimeOriginal ?: fallback.dateTimeOriginal,
-            exposureTimeSeconds = primary.exposureTimeSeconds ?: fallback.exposureTimeSeconds,
-            fNumber = primary.fNumber ?: fallback.fNumber,
-            iso = primary.iso ?: fallback.iso,
-            focalLengthMm = primary.focalLengthMm ?: fallback.focalLengthMm,
-            pixelWidth = primary.pixelWidth ?: fallback.pixelWidth,
-            pixelHeight = primary.pixelHeight ?: fallback.pixelHeight,
-        )
-    }
 
     private fun readStream(uri: Uri, offset: Long, length: Int): ByteArray? {
         val input = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return null

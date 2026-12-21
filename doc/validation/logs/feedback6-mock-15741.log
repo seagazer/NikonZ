@@ -1,0 +1,85 @@
+[23:55:45] Mock Nikon camera listening on 0.0.0.0:15741 mode=standard pairing=off code=4821 (camera Wi-Fi AP style)
+[23:56:43] InitCommand from 'NikonSpeed-sdkgphone16k' guid=c7ee48bd3403… -> conn=101 paired=True
+[23:56:43] Event channel established conn=101
+[23:56:43]   op OpenSession tx=0 params=['0x5243dfab'] conn=101
+[23:56:43]   op GetDeviceInfo tx=1 params=[] conn=101
+[23:56:43]   op GetStorageIDs tx=2 params=[] conn=101
+[23:56:43]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=101
+[23:56:43]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=101
+[23:56:43]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=101
+[23:56:44]   op NikonGetLargeThumb tx=6 params=['0x290003ed'] conn=101
+[23:56:44]   op NikonGetLargeThumb tx=7 params=['0x290003e9'] conn=101
+[23:56:44]   op GetPartialObject tx=8 params=['0x290003ed', '0x0', '0x8000'] conn=101
+[23:56:44]   op GetPartialObject tx=9 params=['0x290003e9', '0x0', '0x8000'] conn=101
+[23:56:44]   op NikonGetLargeThumb tx=10 params=['0x290003ea'] conn=101
+[23:56:44]   op NikonGetLargeThumb tx=11 params=['0x90003ec'] conn=101
+[23:56:44]   op GetPartialObject tx=12 params=['0x290003ea', '0x0', '0x8000'] conn=101
+[23:56:44]   op GetPartialObject tx=13 params=['0x90003ec', '0x0', '0x8000'] conn=101
+[23:57:04]   op GetPartialObject tx=14 params=['0x290003e9', '0x0', '0x40000'] conn=101
+[23:57:04]   op GetPartialObject tx=15 params=['0x290003e9', '0x9ec200', '0xa0c20'] conn=101
+[23:57:04]   op GetPartialObject tx=16 params=['0x290003ea', '0x0', '0x40000'] conn=101
+[23:57:04]   op GetPartialObject tx=17 params=['0x290003ea', '0xa02e00', '0xb8301'] conn=101
+[23:57:05]   op GetPartialObject tx=18 params=['0x290003e9', '0x0', '0x100000'] conn=101
+[23:57:05]   op GetPartialObject tx=19 params=['0x290003e9', '0x100000', '0x100000'] conn=101
+[23:57:06]   op GetPartialObject tx=20 params=['0x290003e9', '0x200000', '0x100000'] conn=101
+[23:57:06]   op GetPartialObject tx=21 params=['0x290003e9', '0x300000', '0x100000'] conn=101
+[23:57:07]   op GetPartialObject tx=22 params=['0x290003e9', '0x400000', '0x100000'] conn=101
+[23:57:07]   op GetPartialObject tx=23 params=['0x290003e9', '0x500000', '0x100000'] conn=101
+[23:57:08]   op GetPartialObject tx=24 params=['0x290003e9', '0x600000', '0x100000'] conn=101
+[23:57:09]   op GetPartialObject tx=25 params=['0x290003e9', '0x700000', '0x100000'] conn=101
+[23:57:09]   op GetPartialObject tx=26 params=['0x290003e9', '0x800000', '0x100000'] conn=101
+[23:57:10]   op GetPartialObject tx=27 params=['0x290003e9', '0x900000', '0x100000'] conn=101
+[23:57:10]   op GetPartialObject tx=28 params=['0x290003e9', '0xa00000', '0x8ce20'] conn=101
+[23:58:31]   op GetPartialObject tx=29 params=['0x90003ec', '0x0', '0x80000'] conn=101
+[23:58:31]   op GetPartialObject tx=30 params=['0x90003ec', '0x46e00', '0xeb6c7'] conn=101
+[23:58:32]   op GetPartialObject tx=31 params=['0x290003ea', '0x0', '0x100000'] conn=101
+[23:58:33]   op GetPartialObject tx=32 params=['0x290003ea', '0x100000', '0x100000'] conn=101
+[23:58:33]   op GetPartialObject tx=33 params=['0x290003ea', '0x200000', '0x100000'] conn=101
+[23:58:34]   op GetPartialObject tx=34 params=['0x290003ea', '0x300000', '0x100000'] conn=101
+[23:58:34]   op GetPartialObject tx=35 params=['0x290003ea', '0x400000', '0x100000'] conn=101
+[23:58:35]   op GetPartialObject tx=36 params=['0x290003ea', '0x500000', '0x100000'] conn=101
+[23:58:35]   op GetPartialObject tx=37 params=['0x290003ea', '0x600000', '0x100000'] conn=101
+[23:58:36]   op GetPartialObject tx=38 params=['0x290003ea', '0x700000', '0x100000'] conn=101
+[23:58:36]   op GetPartialObject tx=39 params=['0x290003ea', '0x800000', '0x100000'] conn=101
+[23:58:37]   op GetPartialObject tx=40 params=['0x290003ea', '0x900000', '0x100000'] conn=101
+[23:58:37]   op GetPartialObject tx=41 params=['0x290003ea', '0xa00000', '0xbb101'] conn=101
+[23:58:44]   op GetPartialObject tx=42 params=['0x90003ec', '0x132600', '0x2e62d4'] conn=101
+[23:59:19]   op GetPartialObject tx=43 params=['0x290003ed', '0x0', '0x40000'] conn=101
+[23:59:19]   op GetPartialObject tx=44 params=['0x290003ed', '0x0', '0x76406'] conn=101
+[23:59:42]   op GetPartialObject tx=45 params=['0x290003e9', '0x0', '0x800000'] conn=101
+[23:59:46]   op GetPartialObject tx=46 params=['0x290003e9', '0x800000', '0x28ce20'] conn=101
+[23:59:48]   op GetPartialObject tx=47 params=['0x90003ec', '0x0', '0x800000'] conn=101
+[23:59:52]   op GetPartialObject tx=48 params=['0x90003ec', '0x800000', '0x800000'] conn=101
+[23:59:56]   op GetPartialObject tx=49 params=['0x90003ec', '0x1000000', '0x800000'] conn=101
+[00:00:01]   op GetPartialObject tx=50 params=['0x90003ec', '0x1800000', '0x800000'] conn=101
+[00:00:05]   op GetPartialObject tx=51 params=['0x90003ec', '0x2000000', '0x3466d1'] conn=101
+[00:01:41] Event channel closed conn=101
+[00:04:43] InitCommand from 'NikonSpeed-sdkgphone16k' guid=c7ee48bd3403… -> conn=102 paired=True
+[00:04:44] Event channel established conn=102
+[00:04:44]   op OpenSession tx=0 params=['0x12bfc451'] conn=102
+[00:04:44]   op GetDeviceInfo tx=1 params=[] conn=102
+[00:04:44]   op GetStorageIDs tx=2 params=[] conn=102
+[00:04:44]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=102
+[00:04:44]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=102
+[00:04:44]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=102
+[00:04:56]   op GetPartialObject tx=6 params=['0x290003ea', '0x0', '0x40000'] conn=102
+[00:04:56]   op GetPartialObject tx=7 params=['0x290003ea', '0xa02e00', '0xb8301'] conn=102
+[00:04:57]   op GetPartialObject tx=8 params=['0x290003ea', '0x0', '0x100000'] conn=102
+[00:04:58]   op GetPartialObject tx=9 params=['0x290003ea', '0x100000', '0x100000'] conn=102
+[00:04:58]   op GetPartialObject tx=10 params=['0x290003ea', '0x200000', '0x100000'] conn=102
+[00:04:59]   op NikonGetLargeThumb tx=11 params=['0x290003ea'] conn=102
+[00:04:59]   op GetPartialObject tx=12 params=['0x290003ea', '0x0', '0x10000'] conn=102
+[00:06:28] Event channel closed conn=102
+[00:06:46] InitCommand from 'NikonSpeed-sdkgphone16k' guid=c7ee48bd3403… -> conn=103 paired=True
+[00:06:46] Event channel established conn=103
+[00:06:46]   op OpenSession tx=0 params=['0x62a2393d'] conn=103
+[00:06:46]   op GetDeviceInfo tx=1 params=[] conn=103
+[00:06:46]   op GetStorageIDs tx=2 params=[] conn=103
+[00:06:46]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=103
+[00:06:46]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=103
+[00:06:46]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=103
+[00:06:56]   op GetPartialObject tx=6 params=['0x290003ea', '0x0', '0x40000'] conn=103
+[00:06:56]   op GetPartialObject tx=7 params=['0x290003ea', '0xa02e00', '0xb8301'] conn=103
+[00:06:57]   op GetPartialObject tx=8 params=['0x290003ea', '0x0', '0x100000'] conn=103
+[00:06:57]   op GetPartialObject tx=9 params=['0x290003ea', '0x100000', '0x100000'] conn=103
+[00:06:58]   op GetPartialObject tx=10 params=['0x290003ea', '0x200000', '0x100000'] conn=103

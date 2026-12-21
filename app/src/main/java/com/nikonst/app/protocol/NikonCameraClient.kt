@@ -50,6 +50,9 @@ class NikonCameraClient(
     private val headCache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = size > 32
     }
+    private val viewerHeadCache = object : LinkedHashMap<Long, ByteArray>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = size > 4
+    }
     @Volatile private var partialImageState: Boolean? = null
 
     val cameraName: String get() = transport.cameraName
@@ -458,8 +461,20 @@ class NikonCameraClient(
         return readRange(media, 0L, len)
     }
 
+    /**
+     * Reads (and caches per handle) the leading [headBytes] of an object for viewer preview/EXIF parsing.
+     * A larger request re-reads when the cached prefix is shorter.
+     */
+    fun readPreviewHead(media: CameraMedia, headBytes: Int = DirectPreviewParser.PREVIEW_HEAD_BYTES): ByteArray? {
+        val want = if (media.size > 0) minOf(headBytes.toLong(), media.size).toInt() else headBytes
+        if (want <= 0) return null
+        synchronized(viewerHeadCache) { viewerHeadCache[media.handle]?.takeIf { it.size >= want }?.let { return it } }
+        val data = readRange(media, 0L, want, 15_000) ?: return null
+        synchronized(viewerHeadCache) { viewerHeadCache[media.handle] = data }
+        return data
+    }
+
     fun readRange(media: CameraMedia, offset: Long, length: Int, timeoutMs: Int = 15_000): ByteArray? {
-        if (offset < 0 || length <= 0) return null
         val out = ByteArrayOutputStream(minOf(length, 256 * 1024))
         var res = readRangeInto(media, offset, length, timeoutMs) { b, o, l -> out.write(b, o, l) }
         if (!res.isOk || out.size() == 0) {
@@ -469,6 +484,38 @@ class NikonCameraClient(
             }
         }
         if (!res.isOk || out.size() == 0) return null
+        return out.toByteArray()
+    }
+
+    /** Like [readRange] but reports streamed progress (0..1) once per ~2% step. */
+    fun readRangeWithProgress(
+        media: CameraMedia,
+        offset: Long,
+        length: Int,
+        timeoutMs: Int = 20_000,
+        onProgress: (Float) -> Unit,
+    ): ByteArray? {
+        if (offset < 0 || length <= 0) return null
+        val out = ByteArrayOutputStream(minOf(length, 256 * 1024))
+        var lastStep = -1
+        val sink: (ByteArray, Int, Int) -> Unit = { b, o, l ->
+            out.write(b, o, l)
+            val step = (out.size().toFloat() / length * 50).toInt()
+            if (step != lastStep) {
+                lastStep = step
+                onProgress((out.size().toFloat() / length).coerceIn(0f, 1f))
+            }
+        }
+        var res = readRangeInto(media, offset, length, timeoutMs, sink)
+        if (!res.isOk || out.size() == 0) {
+            if (mode != AccessMode.DIRECT) {
+                out.reset()
+                lastStep = -1
+                res = fetchNikonPartialEx(media.handle, offset, length, timeoutMs, sink)
+            }
+        }
+        if (!res.isOk || out.size() == 0) return null
+        onProgress(1f)
         return out.toByteArray()
     }
 

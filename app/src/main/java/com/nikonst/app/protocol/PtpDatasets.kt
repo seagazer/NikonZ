@@ -479,6 +479,35 @@ fun extractJpeg(bytes: ByteArray): ByteArray? {
     return null
 }
 
+/** Width/height from the JPEG SOFn marker, without decoding pixels. */
+fun jpegDimensions(bytes: ByteArray): Pair<Int, Int>? {
+    if (!isJpeg(bytes)) return null
+    var i = 2
+    while (i + 4 <= bytes.size) {
+        if ((bytes[i].toInt() and 0xFF) != 0xFF) return null
+        var marker = bytes[i + 1].toInt() and 0xFF
+        while (marker == 0xFF && i + 3 < bytes.size) {
+            i++
+            marker = bytes[i + 1].toInt() and 0xFF
+        }
+        if (marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7) {
+            i += 2
+            continue
+        }
+        if (marker == 0xD9 || marker == 0xDA) return null
+        val len = ((bytes[i + 2].toInt() and 0xFF) shl 8) or (bytes[i + 3].toInt() and 0xFF)
+        if (len < 2) return null
+        if (marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+            if (i + 9 > bytes.size) return null
+            val h = ((bytes[i + 5].toInt() and 0xFF) shl 8) or (bytes[i + 6].toInt() and 0xFF)
+            val w = ((bytes[i + 7].toInt() and 0xFF) shl 8) or (bytes[i + 8].toInt() and 0xFF)
+            return if (w > 0 && h > 0) w to h else null
+        }
+        i += 2 + len
+    }
+    return null
+}
+
 fun buildPtpString(text: String): ByteArray {
     val out = ByteArrayOutputStream()
     val chars = text + "\u0000"

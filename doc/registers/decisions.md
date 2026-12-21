@@ -187,3 +187,23 @@
 - 备选: (a) 取消/暂停时强行中断 PTP 数据事务以立即响应 —— 否决：会打乱帧同步并关闭连接，存在占用尼康唯一 PTP/IP 客户端槽位的风险，保持分块边界生效（与旧取消语义一致）；(b) 取消仍保留 `.part` —— 否决：与用户“删除已下载部分节省空间/取消直接清理任务和文件”直接冲突；(c) 顶部继续累加历史 —— 否决：用户明确要求只显示本次传输；(d) 设置保留只读项或折叠 —— 否决：用户明确要求删除不可改项；(e) 同步改包名/图库目录为 NikonSpeed —— 否决：会生成新应用/丢失既有下载可见性，目录名保持不变，用户如需可再迁移；(f) 仅调整旧图标配色 —— 否决：根因是前景与背景同色叠加及单色层无镂空，必须重构层几何。
 - 影响: `TransferEngine/TransferModels/TransferScreen/ViewerScreen/LocalGalleryRepository/AppPreferences/MainViewModel/NikonStRoot/Dialogs/ConnectScreen` 与图标资源改动；`TransferEngineTest` 新增 5 项（共 43 项）；取消/暂停在分块边界生效（8 MB 块在真机 ~2 MB/s 下最多等待约数秒）；暂停中的任务不计入活动数、不阻止缩略图/查看器加载。
 - 重访: 真机验证暂停/取消延迟与主题切换观感；如用户希望图库目录同步更名为 `Pictures/NikonSpeed`，可先让本地图库兼容查询旧目录再迁移新下载路径；如后续需要后台任务持久化（B2），PAUSED 状态可随之持久化。
+
+---
+
+## ADR-015 反馈 6：相机/本地页签图标区分、相机查看器快预览 + 后台原图升级 + 全分辨率放大、RAW 预览头 512 KB 修复模糊、本地查看器高清与完整 EXIF（修复边界探测 bug）
+
+- 日期: 2026-12-22（用户消息 2026-12-21 深夜）· 状态: 已采纳（L3 已验证；真机待复测） · 来源: (user, 2026-12-21) 反馈 3 项——① 相机 tab 和本地 tab 的图标一样，优化一下；② 相机图库列表点击打开会出现转圈「正在加载高清预览」，并且有的图片显示依旧很模糊，对比 SnapBridge 原版要清晰很多；③ 本地图库列表都是已经下载的，要支持高清显示，支持 EXIF 完整信息显示
+- 背景:
+  1. `NikonRoot` 页签里相机用 `Icons.Rounded.PhotoLibrary`、本地用 `Icons.Rounded.Collections`，Material 图标库中两者字形几乎相同。
+  2. 旧查看器点击后直接整张下载 10–13 MB 原图（Z6II AP 约 2 MB/s → 5–6 s 转圈进度徽标且遮暗画面）；`rawEmbeddedPreview` 只用 256 KB 头，而 Z6II NEF 的 1620/6048 预览 IFD 位于 SubIFD（约 289 KB 处），导致 RAW 只取到 MakerNote 里的 640×424 预览而明显模糊；真机 Z6II JPEG 实测在文件尾部内嵌 MPF 640×424 与 1620×1080（约 0.66–0.75 MB）两档预览，SnapBridge 风格的 2 MP 快速清晰预览可以直接按区间读取。
+  3. 本地查看器的 `ThumbnailStore.decodeSampled(open)` 在 `inJustDecodeBounds=true` 的边界探测里写 `open()?.use { decodeStream(...) } ?: return null`——`decodeStream` 在只读边界时返回 null，导致该函数**永远返回 null**，本地查看器只会回退 `MediaStore.loadThumbnail`，对 11 MB 原图返回约 160 px 的模糊图；本地 NEF 同样受 256 KB 头限制只取 640 预览；`ExifReader` 仅解析 11 个字段。
+- 决策:
+  1. **页签图标**：相机页签改用 `Icons.Rounded.PhotoCamera`（相机机身），本地页签改用 `Icons.Rounded.PhotoLibrary`（图库叠片），与传输/连接明显区分。
+  2. **相机查看器两段式加载**：`CameraSessionManager.fetchViewerPreview`（JPEG：256 KB 头解析 MPF → 区间读 1620×1080 内嵌预览，~0.7 MB/0.4 s；RAW：512 KB 预览头 → `pickRawFastPreview` 取 1620×1080 中间档，~1 MB/0.5 s）先给出清晰图；`fetchViewerFull`（JPEG：1 MB 分块 0x101B 整图，`shouldContinue` 每块检查、滑动即中断且不回退；RAW：最大内嵌 JPEG 6048×4024、约 3 MB，带进度）在停留 400 ms 后由 `MainViewModel` 后台升级，失败保留快预览、`upgrading/upgradeProgress` 驱动底部小胶囊（不遮暗/不居中挡图）。`ViewerImage` 增加 `hdBitmap/upgrading/upgradeProgress/settled`；`drainViewerQueue` 以「各页快预览 → 当前页升级」为序；只预取相邻页快预览；取消/失败/切页状态机见设计 §4.2。
+  3. **全分辨率放大**：`ThumbnailStore.decodeHighRes` 在堆预算内（`Runtime.maxMemory()` 剩余 + 旋转双份 + 16 MB 余量，必要时 `System.gc()`）解码全尺寸位图（Z6II 6048×4024）；`ZoomableImage` 只在放大到基础 2560 px 位图会被拉伸时切换 `hdBitmap`，适配视图保留干净降采样；`hdBitmap` 仅当前页持有，切页/关闭即释放；内存不足自动退回基础位图。
+  4. **RAW 预览头**：`DirectPreviewParser.PREVIEW_HEAD_BYTES = 512 KB` 用于查看器 RAW 与本地 NEF 预览（网格缩略图仍 256 KB）；NEF 缺失 PixelX/Y 时用 `jpegDimensions` 从全尺寸内嵌预览 SOF 补齐；EXIF 合并改用 `PhotoExif.withFallback`。
+  5. **本地高清修复**：修正 `decodeSampled(open)` / `decodeHighRes(open)` 的边界探测（先取流、`use { decodeStream }` 后不看返回值，检查 `outWidth/outHeight`）；本地 JPEG/HEIF 直接解码原文件 2560 基础图 + 全分辨率位图；本地 NEF 512 KB 头取 6048 预览。
+  6. **完整 EXIF**：`PhotoExif` 扩展 software、offsetTimeOriginal、focalLength35mm、exposureBias(SRATIONAL)、exposureProgram、meteringMode、flash、whiteBalance、colorSpace、bodySerial、lensSerial、gpsLatitude/Longitude/Altitude（GPS IFD）；`ViewerScreen` 的 `appendExifRows` 与 `UiFormat` 新增 `formatExposureBias/ExposureProgram/MeteringMode/Flash/WhiteBalance/ColorSpace/Gps/Megapixels`；「分辨率」附 MP、「拍摄时间」含秒与时区。
+- 备选: (a) 仍只下载整张原图作预览 —— 否决：11 MB@2 MB/s 必转圈 5–6 s，与用户「对比 SnapBridge 要清晰、别转圈」诉求冲突；(b) 只用 `0x90C4` 640×424 大缩略图当预览 —— 否决：放全屏仍模糊；(c) 始终强制解码 24 MP 全尺寸 —— 否决：低内存设备易 OOM，改为堆预算内启用并按放大阈值切换；(d) 仅依赖 `MediaStore.loadThumbnail` 显示本地图 —— 否决：对 11 MB 原图返回 160 px 模糊图（正是本次 bug 现象）；(e) 切页时硬取消 PTP 事务 —— 否决：会破坏帧同步，保持分块边界协作取消。
+- 影响: 改动 `ui/NikonStRoot.kt`、`protocol/ExifReader.kt`、`protocol/DirectPreviewParser.kt`、`protocol/PtpDatasets.kt`（`jpegDimensions`）、`protocol/NikonCameraClient.kt`（`readPreviewHead/readRangeWithProgress`）、`connection/CameraSessionManager.kt`（`fetchViewerPreview/fetchViewerFull`、1 MB 分块）、`data/LocalGalleryRepository.kt`（`loadHdImage`、512 KB RAW 头）、`data/ThumbnailStore.kt`（`decodeHighRes`、边界探测修复）、`MainViewModel.kt`、`ui/ViewerScreen.kt`、`ui/UiFormat.kt`；测试 49 项（新增 6 项）；Z6II 真实 JPEG 与 raw.pixls.us Z6II NEF 样本作为分析/临时 mock 素材（未入库）。
+- 重访: 真机 Z6II 相机 AP 复测（真实 10–13 MB JPEG 预览返回时间、NEF 1620/6048 预览、滑动取消、全分辨率放大与内存占用）；如低内存机型上全分辨率位图总被预算跳过，可评估按缩放区域解码；后续可把 NEF 的 1620 预览也用于网格大缩略图。
