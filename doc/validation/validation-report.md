@@ -11,7 +11,7 @@
 | Android SDK | compileSdk 36（SDK 36.1, Android 16），build-tools 37.0.0 |
 | 模拟器 | `Pixel_10` AVD：Android 17（API 37）Google APIs Play Store 镜像，1080×2424，arm64；headless `-no-window -gpu swiftshader_indirect` |
 | 模拟相机 | `tools/mock_camera/mock_camera.py`（主机 `0.0.0.0:15740`，模拟器经 `10.0.2.2` 访问），媒体 6 个（5 JPEG + 1 NEF 结构 TIFF），共 19.7 MB 标称 / 18.4 MB 实传集合 |
-| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（约 61 MB；SHA-256 `95009bc0ef31377ec8ee1606d3ee7e1896ee197ffd7cf6e005ec96dcebd10242`，20:37 构建） |
+| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（约 61 MB；最终 SHA-256 `0a7f495da68c87a74b7f2a0b58627c7e719fa1c7883b0341b05d17d0bde7442f`，2026-12-21 20:52 构建）。截图/日志采集自 20:37 构建；之后仅加入 BackHandler、RAW 标签/提示、移除未使用定位权限与文档，并重新安装冒烟启动/复测返回键 |
 
 ## 2. 构建（L2）
 
@@ -22,7 +22,9 @@ $ ls -lh app/build/outputs/apk/debug/app-debug.apk
 61M
 ```
 
-说明：另有 `./gradlew :app:testDebugUnitTest` 多次运行均通过；最终代码在 20:37 后仅做小项（BackHandler/RAW 标签/README）并再次 `assembleDebug` 与安装复测返回键，未改变协议/传输核心。
+说明：最终代码通过 `./gradlew :app:testDebugUnitTest :app:assembleDebug`（30/30 测试通过、APK 构建成功）。20:37 构建之后仅加入 BackHandler、RAW 标签/提示、移除未使用的 `ACCESS_FINE_LOCATION` 权限与文档；协议/传输核心未变。返回键在加入 BackHandler 后的构建上复测（§4.4），最终 APK 已重新安装并冒烟启动（无崩溃）。
+
+Lint：`./gradlew :app:lintDebug --rerun-tasks` 通过（0 errors / 16 warnings）。首次 lint 报 `CoarseFineLocation`（清单声明了 FINE 但无 COARSE）；代码未使用定位权限，已直接移除 `ACCESS_FINE_LOCATION`（无需旧版权限，NSD/组播与定位无关），重跑通过。
 
 ## 3. JVM 测试（L3）
 
@@ -124,6 +126,7 @@ Row: 2 _id=26, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | 已完成任务 NEF 缩略图为占位 | 传输页 NEF 行显示占位图 | 只取本地缩略图、未回退相机缓存 | 已完成项回退 `cameraThumb` | 截图 07 正常 |
 | 配对手动输入对话框坐标误点 | 自动化首轮点空导致对话框被点外关闭 | 测试脚本坐标估算错误，非应用缺陷 | 用 uiautomator bounds 精确点击 | 手动 IP 连接成功（conn 104） |
 | 系统返回键直接退出 | 查看器/其他页签按返回退出 Activity | 未加返回拦截 | 根界面加 `BackHandler`（查看器→关闭；选择→清除；其他页签→连接） | 模拟器验证（§4.4） |
+| Lint `CoarseFineLocation` 错误 | `lintDebug` 报 FINE 定位权限缺少 COARSE | 清单保留了未使用的 `ACCESS_FINE_LOCATION` | 移除该权限（App 不使用定位） | `lintDebug --rerun-tasks` 通过（0 errors） |
 
 ## 6. 未验证 / 限制（不得越级声称）
 

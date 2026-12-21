@@ -198,7 +198,7 @@ chunked(method):
 
 ## 7. 安全、隐私与兼容性边界
 
-- 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES / 旧版位置权限 maxSdk 32）；无存储写权限（MediaStore 自持文件）、无后台定位、无账号、无第三方 SDK 遥测。
+- 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES）；无定位权限、无存储写权限（MediaStore 自持文件）、无账号、无第三方 SDK 遥测。
 - 所有照片仅在手机与相机之间传输；不上传云端；模拟器/主机 mock 仅用于开发测试。
 - 无 BLE、无云端账号、无遥测；调试日志只写 logcat（默认 `log` 为空 lambda，不落盘敏感信息）。
 - 兼容边界：未验证的真实机型/固件、热点 AP 接口可见性、后台进程存活、>2 GB 标准模式续传（会回退整文件）等见 `parked.md` 与 `assumptions.md`。

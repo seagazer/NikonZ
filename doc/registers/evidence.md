@@ -22,7 +22,7 @@
 | 编号 | 主张 | 位置 | 级别 | 局限 |
 |---|---|---|---|---|
 | V1 | 协议核心、数据解析、传输引擎、子网工具 30 项 JVM 测试全部通过 | `app/src/test/java/com/nikonst/app/**`；`./gradlew :app:testDebugUnitTest` | L3 | 模拟相机与合成样本，不代表真实固件 |
-| V2 | Debug APK 构建成功（61 MB，SHA-256 `95009bc0…`，构建于 2026-12-21 20:37 左右） | `app/build/outputs/apk/debug/app-debug.apk`；`./gradlew :app:assembleDebug` | L2 | Debug 未混淆/未签名发布 |
+| V2 | Debug APK 构建成功（约 61 MB，SHA-256 `0a7f495d…`，2026-12-21 20:52 构建）；`./gradlew :app:lintDebug --rerun-tasks` 0 errors / 16 warnings；E2E 截图/日志采集自 20:37 构建，之后仅加入 BackHandler、RAW 标签/提示、移除未使用的定位权限与文档 | `app/build/outputs/apk/debug/app-debug.apk`；`./gradlew :app:testDebugUnitTest :app:assembleDebug` | L2 | Debug 未混淆/未签名发布；最终构建已重新安装并冒烟启动；返回键在加入 BackHandler 后的构建上复测 |
 | V3 | Android 模拟器（Pixel_10，API 37 / Android 17 预览镜像）真实安装运行：自动发现 `10.0.2.2:15740` → 弹配对码 → 输入 4821 → 配对后重连（paired=True）→ 直读相册 6 文件 19.7 MB | `doc/validation/logs/mock-direct-e2e.log`、截图 01–03 | L3 | 模拟器网络/主机回环，非真机热点 |
 | V4 | 模拟器批量下载 3 文件（473 KB JPEG + 12.0 MB NEF + 5.9 MB JPEG，共 18.4 MB），mock 在 2.5 MB 处注入断线 → App 自动重连（conn 103）并从偏移 `0x2625a0` 续传，最终 3 项全部完成；MediaStore 出现 3 行于 `Pictures/NikonST/` | `mock-direct-e2e.log` 第 75–84 行；截图 04–07；`content query` 输出记录于验证报告 | L3 | 注入断线非真实 RF 断线；速度由 mock 限速 4 MB/s 决定 |
 | V5 | 本地图库 3 文件，NEF 本地缩略图/大图使用内嵌 JPEG 兜底成功；本地查看器可打开/分享/删除确认 | 截图 08–09 | L3 | 本地 EXIF 拍摄时间未保留（见挂起 P7） |
