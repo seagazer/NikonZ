@@ -55,7 +55,7 @@ interface DownloadSink {
 }
 
 fun interface DownloadSinkFactory {
-    fun open(media: CameraMedia): DownloadSink
+    fun open(cameraKey: String, media: CameraMedia): DownloadSink
 }
 
 /** Camera operations used by [TransferEngine]; implemented on-device by the session manager. */

@@ -94,16 +94,6 @@ sealed interface PairingPrompt {
 
 data class PairingProbe(val available: Boolean, val prompt: PairingPrompt? = null, val code: Int = PtpRc.OK)
 
-data class RangeReadResult(val bytes: Long, val code: Int) {
-    val isOk: Boolean get() = code == PtpRc.OK
-}
-
-sealed interface RangeOutcome {
-    data class Ok(val bytes: Long, val code: Int) : RangeOutcome
-    data class PtpError(val code: Int) : RangeOutcome
-    data class LinkFailure(val error: Throwable) : RangeOutcome
-}
-
 /** Media-like handle prefixes used by Nikon's body firmware in PC-connection (STA) mode. */
 object DirectHandles {
     fun kindFor(handle: Long): MediaKind? = when (((handle ushr 24) and 0xFF).toInt()) {

@@ -72,16 +72,6 @@ class AppPreferences(context: Context) {
         )
     }
 
-    fun clearLastEndpoint() {
-        prefs.edit().remove(KEY_LAST_HOST).remove(KEY_LAST_PORT).remove(KEY_LAST_LOCAL).remove(KEY_LAST_NAME).apply()
-    }
-
-    fun setString(key: String, value: String?) {
-        prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
-    }
-
-    fun getString(key: String): String? = prefs.getString(key, null)
-
     companion object {
         private const val KEY_HOST_GUID = "host_guid"
         private const val KEY_HOST_NAME = "host_name"

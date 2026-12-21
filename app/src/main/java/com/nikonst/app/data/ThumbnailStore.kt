@@ -59,10 +59,6 @@ class ThumbnailStore(private val context: Context) {
         return bmp
     }
 
-    fun putPreview(key: String, bitmap: ImageBitmap) {
-        previewMemory.put(key, bitmap)
-    }
-
     fun putLocalThumb(key: String, bitmap: ImageBitmap) {
         localMemory.put(key, bitmap)
     }

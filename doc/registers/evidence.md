@@ -21,14 +21,15 @@
 
 | 编号 | 主张 | 位置 | 级别 | 局限 |
 |---|---|---|---|---|
-| V1 | 协议核心、数据解析、传输引擎、子网工具 30 项 JVM 测试全部通过 | `app/src/test/java/com/nikonst/app/**`；`./gradlew :app:testDebugUnitTest` | L3 | 模拟相机与合成样本，不代表真实固件 |
-| V2 | Debug APK 构建成功（约 61 MB，SHA-256 `0a7f495d…`，2026-12-21 20:52 构建）；`./gradlew :app:lintDebug --rerun-tasks` 0 errors / 16 warnings；E2E 截图/日志采集自 20:37 构建，之后仅加入 BackHandler、RAW 标签/提示、移除未使用的定位权限与文档 | `app/build/outputs/apk/debug/app-debug.apk`；`./gradlew :app:testDebugUnitTest :app:assembleDebug` | L2 | Debug 未混淆/未签名发布；最终构建已重新安装并冒烟启动；返回键在加入 BackHandler 后的构建上复测 |
-| V3 | Android 模拟器（Pixel_10，API 37 / Android 17 预览镜像）真实安装运行：自动发现 `10.0.2.2:15740` → 弹配对码 → 输入 4821 → 配对后重连（paired=True）→ 直读相册 6 文件 19.7 MB | `doc/validation/logs/mock-direct-e2e.log`、截图 01–03 | L3 | 模拟器网络/主机回环，非真机热点 |
-| V4 | 模拟器批量下载 3 文件（473 KB JPEG + 12.0 MB NEF + 5.9 MB JPEG，共 18.4 MB），mock 在 2.5 MB 处注入断线 → App 自动重连（conn 103）并从偏移 `0x2625a0` 续传，最终 3 项全部完成；MediaStore 出现 3 行于 `Pictures/NikonST/` | `mock-direct-e2e.log` 第 75–84 行；截图 04–07；`content query` 输出记录于验证报告 | L3 | 注入断线非真实 RF 断线；速度由 mock 限速 4 MB/s 决定 |
-| V5 | 本地图库 3 文件，NEF 本地缩略图/大图使用内嵌 JPEG 兜底成功；本地查看器可打开/分享/删除确认 | 截图 08–09 | L3 | 本地 EXIF 拍摄时间未保留（见挂起 P7） |
+| V1 | 协议核心、数据解析、传输引擎、子网工具 31 项 JVM 测试全部通过（含 MPF Entry 表与独立 EOI 边界） | `app/src/test/java/com/nikonst/app/**`；`./gradlew :app:testDebugUnitTest` | L3 | 模拟相机与合成样本，不代表真实固件 |
+| V2 | Debug APK 构建成功（63,322,427 字节 ≈ 60.4 MiB，SHA-256 `341cdf70…`，2026-12-21 20:59 构建）；`./gradlew :app:lintDebug --rerun-tasks` 0 errors / 14 warnings；最终 APK 已安装并冒烟启动（`logs/final-apk-smoke.txt`：直读 mock 自动连接、`topResumedActivity=MainActivity`、无 FATAL） | `app/build/outputs/apk/debug/app-debug.apk`；`logs/final-apk-smoke.txt` | L2 | Debug 未混淆/未签名发布；截图/日志 01–14 采集自 20:37 构建，之后加入返回键、RAW 标签、审阅修复与权限收敛 |
+| V3 | Android 模拟器（Pixel_10，API 37 / Android 17 预览镜像）真实安装运行：自动发现 `10.0.2.2:15740` → 弹配对码 → 输入 4821 → 配对后重连（paired=True）→ 直读相册 6 文件 19.7 MB | `doc/validation/logs/mock-direct-e2e.log`、截图 01–03 | L3 | 模拟器网络/主机回环，非真机热点；采集自 20:37 构建 |
+| V4 | 模拟器批量下载 3 文件（473 KB JPEG + 12.0 MB NEF + 5.9 MB JPEG，共 18.4 MB），mock 在 2.5 MB 处注入断线 → App 自动重连并从偏移 `0x2625a0` 续传，最终 3 项全部完成；MediaStore 3 行于 `Pictures/NikonST/`。审阅修复后的最终代码再次复测通过（`logs/final-direct-e2e.log`，MediaStore `_id=28/29/30`） | `mock-direct-e2e.log` 第 75–84 行；`final-direct-e2e.log`；截图 04–07 | L3 | 注入断线非真实 RF 断线；速度由 mock 限速 4 MB/s 决定 |
+| V5 | 本地图库 3 文件，NEF 本地缩略图/大图使用内嵌 JPEG 兜底成功（截图 08–09 展示网格与本地查看器）；本地查看器提供 打开/分享/删除 按钮，但系统分享面板、外部应用跳转、删除确认对话框**未逐一实机点击验证** | 截图 08–09；验证报告 §6 | L3 | 仅验证了网格/查看器渲染与按钮存在；本地拍摄时间回退见挂起 P6 |
 | V6 | 标准 PTP 模式：切到 `--mode standard` mock 后 App 显示「标准 PTP 对象模式」，`0x9805` 批量元数据成功，下载走 `0x101B`（`GetPartialObject` 706,520 字节）并落盘 `DSC_1005.JPG` | `mock-standard-e2e.log`、截图 13 | L3 | 模拟数据 |
-| V7 | 设置/手动 IP/已连接页/深色主题渲染正常；手动 IP 连接成功（conn 104） | 截图 10–12、14；`mock-direct-e2e.log` 第 86 行 | L3 | — |
-| V8 | L3 过程发现并修复：`MediaStore.Files` 插入 `Pictures/NikonST/` 在 Android 16/17 模拟器报 `Primary directory Pictures not allowed`，改用 Images/Video 集合后发布成功（先保留 `.part` 重试发布，不重下） | 验证报告 §4；ADR-006 | L3（问题与修复均复测） | 其他厂商 ROM 行为未测 |
+| V7 | 设置/手动 IP/已连接页/深色主题渲染正常；手动 IP 连接成功（conn 104） | 截图 10–12、14；`mock-direct-e2e.log` 第 86 行 | L3 | 手动 IP 路径在 20:37 构建验证；最终构建复测了自动连接与冒烟启动 |
+| V8 | L3 过程发现并修复：`MediaStore.Files` 插入 `Pictures/NikonST/` 在 Android 16/17 模拟器报 `Primary directory Pictures not allowed`，改用 Images/Video 集合后发布成功（先保留 `.part` 重试发布，不重下） | 验证报告 §5；ADR-006 | L3（问题与修复均复测） | 其他厂商 ROM 行为未测 |
+| V9 | 独立审阅后的回归验证（最终代码）：① `logs/final-direct-e2e.log` 直读重连续传 + 落盘；② 手动断开后 5 秒内 mock 未收到新 `InitCommand`（4→4），停留连接页；③ 已下载 RAW 全选下载被跳过（数据操作计数 1→1，提示「所选照片均已下载，无需重复下载」）；④ `logs/final-apk-smoke.txt` 最终 APK 冒烟；⑤ lint 0 errors；⑥ 31/31 测试 | `logs/final-direct-e2e.log`、`logs/final-apk-smoke.txt`、`validation-report.md` §4.6 | L3 | 仍为模拟器 + mock；手动的系统分享/外部打开/删除确认未逐项点击 |
 
 ## 3. 证据缺口（不得越级声称）
 

@@ -1,0 +1,37 @@
+[20:58:16] Mock Nikon camera listening on 0.0.0.0:15740 mode=direct pairing=digits code=4821
+[20:58:16] Paired host GUID (state): 1f3a987e2816…
+[20:58:18] InitCommand from 'NikonST-sdkgphone16k' guid=1f3a987e2816… -> conn=101 paired=True
+[20:58:18] Event channel established conn=101
+[20:58:18]   op OpenSession tx=0 params=['0x5b4d1583'] conn=101
+[20:58:18]   op GetDeviceInfo tx=1 params=[] conn=101
+[20:58:18]   op GetStorageIDs tx=2 params=[] conn=101
+[20:58:18]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=101
+[20:58:18]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=101
+[20:58:18]   op GetObjectInfo tx=5 params=['0x11004000'] conn=101
+[20:58:18]   op GetObjectInfo tx=6 params=['0x290003e9'] conn=101
+[20:58:18]   op NikonGetPartialObjectEx tx=7 params=['0x290003e9', '0x0', '0x0', '0x1000', '0x0'] conn=101
+[20:58:18]   op NikonGetObjectsMetaData tx=8 params=['0x10001', '0x0', '0x0'] conn=101
+[20:58:31]   op NikonGetPartialObjectEx tx=9 params=['0x290003e9', '0x0', '0x0', '0x76406', '0x0'] conn=101
+[20:58:31]   op NikonGetPartialObjectEx tx=10 params=['0x90003ec', '0x0', '0x0', '0x800000', '0x0'] conn=101
+[20:58:31] !! injecting link drop after 2500000 bytes of a 8388608 byte payload (conn=101)
+[20:58:32] !! dropping sockets conn=101 after 2500000 bytes
+[20:58:32] Event channel closed conn=101
+[20:58:32] InitCommand from 'NikonST-sdkgphone16k' guid=1f3a987e2816… -> conn=102 paired=True
+[20:58:32] Event channel established conn=102
+[20:58:32]   op OpenSession tx=0 params=['0x16b4b111'] conn=102
+[20:58:32]   op GetDeviceInfo tx=1 params=[] conn=102
+[20:58:32]   op NikonGetPartialObjectEx tx=2 params=['0x90003ec', '0x2625a0', '0x0', '0x800000', '0x0'] conn=102
+[20:58:34]   op NikonGetPartialObjectEx tx=3 params=['0x90003ec', '0xa625a0', '0x0', '0x1a1d20', '0x0'] conn=102
+[20:58:34]   op NikonGetPartialObjectEx tx=4 params=['0x290003ee', '0x0', '0x0', '0x5e9ac0', '0x0'] conn=102
+[20:59:33] Event channel closed conn=102
+[20:59:36] InitCommand from 'NikonST-sdkgphone16k' guid=1f3a987e2816… -> conn=103 paired=True
+[20:59:36] Event channel established conn=103
+[20:59:36]   op OpenSession tx=0 params=['0x267e7958'] conn=103
+[20:59:36]   op GetDeviceInfo tx=1 params=[] conn=103
+[20:59:36]   op GetStorageIDs tx=2 params=[] conn=103
+[20:59:36]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=103
+[20:59:36]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=103
+[20:59:36]   op GetObjectInfo tx=5 params=['0x11004000'] conn=103
+[20:59:36]   op GetObjectInfo tx=6 params=['0x290003e9'] conn=103
+[20:59:36]   op NikonGetPartialObjectEx tx=7 params=['0x290003e9', '0x0', '0x0', '0x1000', '0x0'] conn=103
+[20:59:36]   op NikonGetObjectsMetaData tx=8 params=['0x10001', '0x0', '0x0'] conn=103

@@ -1,0 +1,14 @@
+== Final APK smoke test ==
+2026-12-21 20:59:33
+APK: app/build/outputs/apk/debug/app-debug.apk
+size: 63322427 bytes
+sha256: 341cdf704443846abb031ff430843badcf90799f431d4cdae757a5f682023583
+Success
+-- visible texts:
+text="Z 8 (Mock)"
+text="尼康直读 · 0x9431 · 6 个文件 · 19.7 MB"
+text="全部 6"
+-- resumed activity:
+    topResumedActivity=ActivityRecord{100485174 u0 com.nikonst.app/.MainActivity t26}
+-- FATAL EXCEPTION count in recent logcat:
+0

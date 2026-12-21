@@ -117,8 +117,9 @@ class TransferEngineTest {
         return TransferEngine(
             scope = scope,
             source = harness,
-            sinkFactory = { media ->
-                val part = File(harness.dir, "${media.handle}.part")
+            sinkFactory = { cameraKey, media ->
+                val cam = cameraKey.filter { it.isLetterOrDigit() }.take(8)
+                val part = File(harness.dir, "${cam}_${media.handle}_${media.size}.part")
                 val target = File(harness.dir, "out_${media.handle}_${media.fileName}")
                 FileSink(part, target)
             },

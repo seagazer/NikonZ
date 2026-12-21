@@ -3,6 +3,7 @@ package com.nikonst.app.connection
 import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraAccessException
+import com.nikonst.app.protocol.CameraDeviceInfo
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaListing
 import com.nikonst.app.protocol.NikonCameraClient
@@ -35,8 +36,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 
 /**
- * Owns the single camera session: discovery endpoint -> PTP/IP handshake -> host pairing -> media listing,
- * plus reconnect and the TransferCamera operations. All PTP traffic is serialized by the transport lock.
+ * Owns the single camera session: PTP/IP handshake -> host pairing -> media listing, plus reconnect and
+ * the TransferCamera operations. All PTP traffic is serialized by the transport's command lock.
+ *
+ * Reconnect invariant: a freshly opened transport is only published as [activeTransport] once the session is
+ * ready ([finishConnected]). Drops during reconnection are therefore handled by the reconnect retry loop itself,
+ * never by [handleLinkLost] (which would otherwise cancel the running reconnect job).
  */
 class CameraSessionManager(
     private val scope: CoroutineScope,
@@ -46,6 +51,9 @@ class CameraSessionManager(
     companion object {
         private const val HOST_REG_SETTLE_MS = 8_500L
         private const val PAIR_EVENT_TIMEOUT_MS = 8_000L
+        private const val PAIR_RECONNECT_BUDGET_MS = 30_000L
+        private const val AUTO_RECONNECT_BUDGET_MS = 20_000L
+        private const val TRANSFER_RECONNECT_BUDGET_MS = 25_000L
     }
 
     private val _state = MutableStateFlow<CameraState>(CameraState.Idle)
@@ -87,6 +95,10 @@ class CameraSessionManager(
         try {
             while (true) {
                 val transport = openTransport(endpoint)
+                if (manualDisconnect) {
+                    runCatching { transport.close(false) }
+                    return
+                }
                 val client = NikonCameraClient(transport, log)
                 val cameraKey = AppPreferences.bytesToHex(transport.cameraGuid)
                 activeTransport = transport
@@ -98,6 +110,10 @@ class CameraSessionManager(
                 if (needProbe) {
                     // 0x952B must be the first operation after OpenSession on a fresh session.
                     val probe = withContext(Dispatchers.IO) { client.probePairing() }
+                    if (manualDisconnect) {
+                        closeActiveTransport(graceful = false)
+                        return
+                    }
                     if (probe.available && probe.prompt != null) {
                         pairingLatch = CompletableDeferred()
                         pairingPrompt = probe.prompt
@@ -110,11 +126,20 @@ class CameraSessionManager(
                 try {
                     _state.value = CameraState.Connecting("正在读取相机存储卡…")
                     val info = withContext(Dispatchers.IO) { client.loadDeviceInfo() }
+                    if (manualDisconnect) {
+                        closeActiveTransport(graceful = false)
+                        return
+                    }
                     val listing = withContext(Dispatchers.IO) { client.listMedia() }
+                    if (manualDisconnect) {
+                        closeActiveTransport(graceful = false)
+                        return
+                    }
                     finishConnected(transport, client, endpoint, info, listing, cameraKey, listing.mode)
                     return
                 } catch (e: CameraAccessException) {
                     closeActiveTransport(graceful = false)
+                    if (manualDisconnect) return
                     if (!needProbe && !retriedAfterAccessDenied) {
                         retriedAfterAccessDenied = true
                         pairFirst = true
@@ -129,7 +154,7 @@ class CameraSessionManager(
             throw e
         } catch (e: Exception) {
             closeActiveTransport(graceful = false)
-            _state.value = failureFor(e)
+            if (!manualDisconnect) _state.value = failureFor(e)
         }
     }
 
@@ -166,7 +191,11 @@ class CameraSessionManager(
         )
     }
 
-    private suspend fun openTransport(endpoint: CameraEndpoint): PtpIpConnection = withContext(Dispatchers.IO) {
+    private suspend fun openTransport(
+        endpoint: CameraEndpoint,
+        connectTimeoutMs: Int = 5_000,
+        handshakeTimeoutMs: Int = 12_000,
+    ): PtpIpConnection = withContext(Dispatchers.IO) {
         var lastError: Throwable? = null
         for (attempt in 0 until 2) {
             val local = endpoint.localAddress?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
@@ -178,6 +207,8 @@ class CameraSessionManager(
                 guid = prefs.hostGuid(),
                 hostName = prefs.hostName,
                 eventSettleMs = if (attempt > 0) 650L else 0L,
+                connectTimeoutMs = connectTimeoutMs,
+                handshakeTimeoutMs = handshakeTimeoutMs,
                 log = log,
                 onEvent = { event -> if (event.code == 0x4008) pairingLatch?.complete(Unit) },
                 onLinkLost = { error -> handleLinkLost(created, error) },
@@ -202,7 +233,7 @@ class CameraSessionManager(
         transport: PtpIpConnection,
         client: NikonCameraClient,
         endpoint: CameraEndpoint,
-        info: com.nikonst.app.protocol.CameraDeviceInfo?,
+        info: CameraDeviceInfo?,
         listing: MediaListing,
         cameraKey: String,
         mode: AccessMode,
@@ -212,7 +243,6 @@ class CameraSessionManager(
         currentCameraKey = cameraKey
         pairingPrompt = null
         pairingLatch = null
-        manualDisconnect = false
         if (mode != AccessMode.UNKNOWN) prefs.markCameraPaired(cameraKey)
         val name = info?.displayModel?.takeIf { it.isNotBlank() } ?: transport.cameraName
         val resolved = endpoint.copy(displayName = name)
@@ -247,6 +277,7 @@ class CameraSessionManager(
 
         val cameraKey = AppPreferences.bytesToHex(transport.cameraGuid)
         val endpoint = currentEndpoint ?: CameraEndpoint(transport.host, transport.port).also { currentEndpoint = it }
+        fun aborted(): Boolean = pairingPrompt !== prompt || manualDisconnect
 
         try {
             if (prompt is PairingPrompt.EnterCode) {
@@ -254,6 +285,7 @@ class CameraSessionManager(
             } else {
                 _state.value = CameraState.PairingConfirming("相机正在应用主机配置（约 9 秒），请保持相机开机…")
                 delay(HOST_REG_SETTLE_MS)
+                if (aborted()) return@withLock false
                 _state.value = CameraState.PairingConfirming("正在向相机确认配对…")
             }
             var code = withContext(Dispatchers.IO) { client.confirmPairing() }
@@ -261,10 +293,12 @@ class CameraSessionManager(
                 var retries = 0
                 while (code != PtpRc.OK && retries < 2) {
                     delay(1_500)
+                    if (aborted()) return@withLock false
                     retries++
                     code = withContext(Dispatchers.IO) { client.confirmPairing() }
                 }
             }
+            if (aborted()) return@withLock false
             if (code != PtpRc.OK) {
                 closeActiveTransport(graceful = false)
                 pairingPrompt = null
@@ -280,10 +314,12 @@ class CameraSessionManager(
                 _state.value = CameraState.PairingConfirming("请在相机屏幕上按 OK 确认本机，确认后会自动继续…")
                 val latch = pairingLatch
                 withTimeoutOrNull(PAIR_EVENT_TIMEOUT_MS) { latch?.await() }
+                if (aborted()) return@withLock false
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (aborted()) return@withLock false
             closeActiveTransport(graceful = false)
             pairingPrompt = null
             pairingLatch = null
@@ -295,11 +331,14 @@ class CameraSessionManager(
             return@withLock false
         }
 
+        // 0x935A succeeded: the camera has already stored this GUID, so remember it locally even if the
+        // network needs a few seconds to come back.
         prefs.markCameraPaired(cameraKey)
         pairingPrompt = null
         pairingLatch = null
         _state.value = CameraState.PairingConfirming("配对已确认，正在重新连接相机…")
         closeActiveTransport(graceful = false)
+        if (manualDisconnect) return@withLock false
         _state.value = CameraState.Reconnecting("配对成功，等待相机网络恢复…")
         val ok = reconnectInternalLocked(
             endpoint = endpoint,
@@ -309,8 +348,9 @@ class CameraSessionManager(
             attempts = 12,
             delays = listOf(1_200L, 1_500L, 1_500L, 1_500L, 2_000L, 2_000L, 2_000L, 2_000L, 2_000L, 2_500L, 2_500L),
             loadFullListing = true,
+            totalBudgetMs = PAIR_RECONNECT_BUDGET_MS,
         )
-        if (!ok) {
+        if (!ok && !manualDisconnect) {
             _state.value = CameraState.Failed(
                 message = "配对已完成，但重新连接相机超时",
                 hint = "相机可能仍在重启网络。请确认相机屏幕显示连接完成后点击重试。",
@@ -322,16 +362,24 @@ class CameraSessionManager(
 
     fun cancelPairing() {
         pairingPrompt = null
+        pairingLatch?.complete(Unit)
         pairingLatch = null
-        closeActiveTransport(graceful = false)
+        manualDisconnect = true
+        val t = activeTransport
+        activeTransport = null
+        activeClient = null
         _state.value = CameraState.Idle
+        if (t != null) {
+            scope.launch(Dispatchers.IO) { runCatching { t.close(false) } }
+        }
     }
 
     // ---------------------------------------------------------------- reconnect / link loss
 
     private fun handleLinkLost(lost: PtpIpConnection, error: Throwable) {
         if (manualDisconnect || activeTransport !== lost) return
-        autoReconnectJob?.cancel()
+        // Never cancel a running reconnect here: drops during reconnection are handled inside the reconnect loop.
+        // A new job simply waits for connectMutex and re-checks whether the transport it was created for is still current.
         autoReconnectJob = scope.launch {
             connectMutex.withLock {
                 if (manualDisconnect || activeTransport !== lost) return@withLock
@@ -355,8 +403,9 @@ class CameraSessionManager(
                     attempts = 4,
                     delays = listOf(600L, 1_200L, 2_000L, 3_000L),
                     loadFullListing = previous?.listing == null,
+                    totalBudgetMs = AUTO_RECONNECT_BUDGET_MS,
                 )
-                if (!ok && activeTransport == null) {
+                if (!ok && !manualDisconnect) {
                     _state.value = CameraState.Failed(
                         message = "与相机的连接已断开（${error.message ?: "链路中断"}）",
                         hint = "请确认相机仍连接本机热点，然后点击重试。",
@@ -375,16 +424,32 @@ class CameraSessionManager(
         attempts: Int,
         delays: List<Long>,
         loadFullListing: Boolean,
+        totalBudgetMs: Long,
     ): Boolean {
         var lastError: Throwable? = null
+        val deadline = System.currentTimeMillis() + totalBudgetMs
         for (i in 0 until attempts) {
             if (manualDisconnect) return false
+            val now = System.currentTimeMillis()
+            if (now >= deadline) break
+            var transport: PtpIpConnection? = null
             try {
-                val transport = openTransport(endpoint)
+                val remaining = (deadline - now).coerceAtLeast(500L)
+                transport = openTransport(
+                    endpoint = endpoint,
+                    connectTimeoutMs = minOf(2_500, remaining.toInt()),
+                    handshakeTimeoutMs = minOf(8_000, remaining.toInt()),
+                )
+                if (manualDisconnect) {
+                    runCatching { transport.close(false) }
+                    return false
+                }
                 val client = NikonCameraClient(transport, log)
-                activeTransport = transport
-                activeClient = client
                 val info = withContext(Dispatchers.IO) { client.loadDeviceInfo() }
+                if (manualDisconnect) {
+                    runCatching { transport.close(false) }
+                    return false
+                }
                 val listing: MediaListing
                 val mode: AccessMode
                 if (loadFullListing || previousListing == null) {
@@ -396,16 +461,23 @@ class CameraSessionManager(
                     mode = if (previousMode != AccessMode.UNKNOWN) previousMode else client.mode
                     client.restoreMode(mode)
                 }
+                if (manualDisconnect) {
+                    runCatching { transport.close(false) }
+                    return false
+                }
                 finishConnected(transport, client, endpoint, info, listing, cameraKey, mode)
                 return true
             } catch (e: CancellationException) {
-                closeActiveTransport(graceful = false)
+                runCatching { transport?.close(false) }
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                closeActiveTransport(graceful = false)
+                runCatching { transport?.close(false) }
+                if (manualDisconnect) return false
                 if (i < attempts - 1) {
-                    val wait = delays.getOrElse(i) { delays.lastOrNull() ?: 1_500L }
+                    val wanted = delays.getOrElse(i) { delays.lastOrNull() ?: 1_500L }
+                    val wait = wanted.coerceAtMost((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+                    if (wait <= 0L) break
                     try {
                         delay(wait)
                     } catch (e: CancellationException) {
@@ -436,8 +508,9 @@ class CameraSessionManager(
                 attempts = 4,
                 delays = listOf(500L, 1_000L, 1_800L, 2_500L),
                 loadFullListing = previous?.listing == null,
+                totalBudgetMs = TRANSFER_RECONNECT_BUDGET_MS,
             )
-            if (!ok) {
+            if (!ok && !manualDisconnect) {
                 _state.value = CameraState.Failed(
                     message = "无法重新连接相机",
                     hint = "已下载的部分会保留。请确认相机仍连接本机热点，然后点击重试。",
@@ -448,17 +521,20 @@ class CameraSessionManager(
         }
     }
 
+    /** Non-blocking: marks the session as manually closed immediately and closes sockets on an IO thread. */
     fun disconnect() {
         manualDisconnect = true
         autoReconnectJob?.cancel()
         pairingPrompt = null
+        pairingLatch?.complete(Unit)
         pairingLatch = null
-        closeActiveTransport(graceful = true)
+        val t = activeTransport
+        activeTransport = null
+        activeClient = null
         _state.value = CameraState.Idle
-    }
-
-    fun forgetCurrentPairing() {
-        if (currentCameraKey.isNotBlank()) prefs.forgetPairedCamera(currentCameraKey)
+        if (t != null) {
+            scope.launch(Dispatchers.IO) { runCatching { t.close(true) } }
+        }
     }
 
     // ---------------------------------------------------------------- data operations
@@ -508,10 +584,6 @@ class CameraSessionManager(
         } catch (_: Exception) {
             null
         }
-    }
-
-    fun emitMessage(message: String) {
-        _messages.tryEmit(message)
     }
 
     // ---------------------------------------------------------------- TransferCamera

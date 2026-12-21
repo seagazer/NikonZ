@@ -31,7 +31,7 @@
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-运行单元/集成测试（30 项，纯 JVM，无需模拟器）：
+运行单元/集成测试（31 项，纯 JVM，无需模拟器）：
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -97,7 +97,7 @@ doc/                需求分析、设计、ADR/证据/假设/挂起项、验证
 
 ## 验证与边界（务必阅读）
 
-- **已验证（L2/L3）**：Debug 构建；30 项 JVM 测试全绿；Android 模拟器 + 模拟相机完成「自动发现 → 4 位码配对 → 直读相册/预览 → 多选下载 → 注入 2.5 MB 处断线自动重连续传 → 3 个文件 18.4 MB 全部落盘 → 本地图库/NEF 预览/分享入口」以及标准 PTP 模式列表与下载；亮/暗主题、设置、手动 IP、返回键等。详见 [`doc/validation/validation-report.md`](doc/validation/validation-report.md)。
+- **已验证（L2/L3）**：Debug 构建与 lint（0 errors）；31 项 JVM 测试全绿；Android 模拟器 + 模拟相机完成「自动发现 → 4 位码配对 → 直读相册/预览 → 多选下载 → 注入 2.5 MB 处断线自动重连续传 → 3 个文件 18.4 MB 全部落盘 → 本地图库/NEF 预览/分享入口」以及标准 PTP 模式列表与下载；亮/暗主题、设置、手动 IP、返回键等。详见 [`doc/validation/validation-report.md`](doc/validation/validation-report.md)。
 - **未验证（L4，挂起）**：**没有在真实尼康相机、真实 5 GHz 手机热点或真实 Android 手机上运行过**。真实固件对直读指令/配对格式/文件名/AP 接口源地址绑定/重启 Wi-Fi 时长的差异、以及真实吞吐（目标 ≥10 MB/s 只是建议目标）均需真机实测；模拟器里的 3.8–5.8 MB/s 来自 mock 限速，不代表真机性能。
 - 非目标（v1）：蓝牙 BLE、自动 2MP 回传、遥控拍摄/实时取景、相机设置/时钟/GPS、云上传、多相机管理、iOS/桌面端。
 - 后台/息屏：v1 仅前台传输（传输时保持屏幕常亮）；切后台可能被系统冻结，重试可续传。未实现 ForegroundService。
@@ -109,7 +109,7 @@ doc/                需求分析、设计、ADR/证据/假设/挂起项、验证
 - 项目章程：[`doc/context/charter.md`](doc/context/charter.md) · 需求基线：[`doc/context/requirements.md`](doc/context/requirements.md)
 - 设计文档：[`doc/plan/design.md`](doc/plan/design.md)
 - 决策/证据/假设/挂起：[`doc/registers/`](doc/registers/)
-- 验证报告与独立审阅：[`doc/validation/validation-report.md`](doc/validation/validation-report.md) · [`doc/validation/independent-review.md`](doc/validation/independent-review.md)
+- 验证报告与独立审阅：[`doc/validation/validation-report.md`](doc/validation/validation-report.md) · [`doc/validation/independent-review.md`](doc/validation/independent-review.md) · 真机验收清单：[`doc/validation/real-camera-checklist.md`](doc/validation/real-camera-checklist.md)
 
 ## 致谢与声明
 

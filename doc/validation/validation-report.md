@@ -11,7 +11,7 @@
 | Android SDK | compileSdk 36（SDK 36.1, Android 16），build-tools 37.0.0 |
 | 模拟器 | `Pixel_10` AVD：Android 17（API 37）Google APIs Play Store 镜像，1080×2424，arm64；headless `-no-window -gpu swiftshader_indirect` |
 | 模拟相机 | `tools/mock_camera/mock_camera.py`（主机 `0.0.0.0:15740`，模拟器经 `10.0.2.2` 访问），媒体 6 个（5 JPEG + 1 NEF 结构 TIFF），共 19.7 MB 标称 / 18.4 MB 实传集合 |
-| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（约 61 MB；最终 SHA-256 `0a7f495da68c87a74b7f2a0b58627c7e719fa1c7883b0341b05d17d0bde7442f`，2026-12-21 20:52 构建）。截图/日志采集自 20:37 构建；之后仅加入 BackHandler、RAW 标签/提示、移除未使用定位权限与文档，并重新安装冒烟启动/复测返回键 |
+| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（63,322,427 字节 ≈ 60.4 MiB；最终 SHA-256 `341cdf704443846abb031ff430843badcf90799f431d4cdae757a5f682023583`，2026-12-21 20:59 构建）。截图 01–14 采集自 20:37 构建；之后加入 BackHandler、RAW 标签、独立审阅修复与权限收敛，最终代码在模拟器上重新验证（§4.6、`logs/final-apk-smoke.txt`） |
 
 ## 2. 构建（L2）
 
@@ -19,12 +19,12 @@
 $ ./gradlew :app:assembleDebug
 BUILD SUCCESSFUL
 $ ls -lh app/build/outputs/apk/debug/app-debug.apk
-61M
+60M   (63,322,427 bytes)
 ```
 
-说明：最终代码通过 `./gradlew :app:testDebugUnitTest :app:assembleDebug`（30/30 测试通过、APK 构建成功）。20:37 构建之后仅加入 BackHandler、RAW 标签/提示、移除未使用的 `ACCESS_FINE_LOCATION` 权限与文档；协议/传输核心未变。返回键在加入 BackHandler 后的构建上复测（§4.4），最终 APK 已重新安装并冒烟启动（无崩溃）。
+说明：最终代码通过 `./gradlew :app:testDebugUnitTest :app:assembleDebug`（31/31 测试通过、APK 构建成功）。20:37 构建之后的变更包括：系统返回键 `BackHandler`、RAW 标签/提示、移除未使用的 `ACCESS_FINE_LOCATION`、独立审阅修复（`.part` 命名隔离、重连/断开竞态、取消竞态、已下载去重、手动断开不自动重连、MPF/EOI 解析、失败卡重新配对入口、死代码清理等，见 §5 与 `independent-review.md`）。最终 APK 已重新安装并冒烟启动（`logs/final-apk-smoke.txt`：直读 mock 自动连接、`topResumedActivity=MainActivity`、最近 300 行 logcat 无 FATAL）。
 
-Lint：`./gradlew :app:lintDebug --rerun-tasks` 通过（0 errors / 16 warnings）。首次 lint 报 `CoarseFineLocation`（清单声明了 FINE 但无 COARSE）；代码未使用定位权限，已直接移除 `ACCESS_FINE_LOCATION`（无需旧版权限，NSD/组播与定位无关），重跑通过。
+Lint：`./gradlew :app:lintDebug --rerun-tasks` 通过（0 errors / 14 warnings，均为版本更新提示、KTX 建议、Modifier 位置等非阻断项）。首次 lint 报 `CoarseFineLocation`（清单声明了 FINE 但无 COARSE）；代码未使用定位权限，已移除 `ACCESS_FINE_LOCATION`，重跑通过。
 
 ## 3. JVM 测试（L3）
 
@@ -32,11 +32,11 @@ Lint：`./gradlew :app:lintDebug --rerun-tasks` 通过（0 errors / 16 warnings�
 
 | 测试类 | 数量 | 覆盖点 | 结果 |
 |---|---|---|---|
-| `protocol.PtpDatasetsTest` | 12 | PTP 字符串、DeviceInfo、ObjectInfo 固定字段偏移、0x9805 带/不带 count 前缀与截断回退、配对数字/文本解析、0x9434 元数据、PTP 日期、媒体类别/占位名、嵌入预览（EXIF IFD1、NEF MakerNote PreviewIFD 超出头部、封闭 JPEG 段选择）、JPEG 截取 | 通过 |
+| `protocol.PtpDatasetsTest` | 13 | PTP 字符串、DeviceInfo、ObjectInfo 固定字段偏移、0x9805 带/不带 count 前缀与截断回退、配对数字/文本解析、0x9434 元数据、PTP 日期、媒体类别/占位名、嵌入预览（EXIF IFD1、NEF MakerNote PreviewIFD 超出头部、封闭 JPEG 段选择、MPF Entry 表、独立 EOI 边界）、JPEG 截取 | 通过 |
 | `protocol.ProtocolIntegrationTest` | 7 | 进程内 `MockNikonCamera`：标准模式 0x9805 批量 + 0x90C4/0x100A + 0x1009 流式 + 0x101B；无批量回退 0x1008 + 目录递归；直读模式锁标准命令 → 0x9434/0x9421/0x9431/0x9530 与 NEF 嵌入预览；数字配对 + 0x4008 + 同 GUID 重连 + 异 GUID `InitFail(1)`；文本配对；无配对入口；事件等待 | 通过 |
 | `transfer.TransferEngineTest` | 6 | 直读 2 MB 上限拒绝 → 8→4→2 MB 降级完成（请求序列 `[6000000, 4MiB, 2MiB, 2MiB, 1805696]`）；直读 1.2 MB 处断链 → 重连续传完成；标准 0x101B；0x101B 被拒切 0x9431；全不支持回退 0x1009 整文件；已完成任务不重复入队 | 通过 |
 | `discovery.SubnetMathTest` | 5 | IPv4 解析/格式化、/24 与 /28 候选主机、/16 截断、源地址匹配优先级、接口排序 | 通过 |
-| **合计** | **30** | — | **30/30 通过** |
+| **合计** | **31** | — | **31/31 通过** |
 
 ## 4. Android 模拟器端到端（L3）
 
@@ -97,7 +97,7 @@ Row: 2 _id=26, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 
 - 已连接页（截图 10）、设置 ModalBottomSheet（截图 11，GUID/缓存 730 KB/重置确认入口）、手动 IP 对话框（截图 12）。
 - 手动 IP：断开后重新打开对话框（预填上次 `10.0.2.2`）→ 连接 → mock `conn=104 paired=True`，自动进入相册。
-- 自动重连（第一轮验证）：杀掉并重启 mock（保留配对状态文件、开启断线注入），App 在 ~0 秒内以同 GUID 自动重连并恢复相册；日志见 `logs/mock-auto-reconnect-first-run.log` 与第二轮 `conn=102/103`。
+- 自动重连（第一轮验证）：杀掉并重启 mock（保留配对状态文件、开启断线注入），日志显示 App 以同 GUID 重新握手（`logs/mock-auto-reconnect-first-run.log`：20:34:40 新 mock 启动即有 `InitCommand paired=True`；20:35:06 旧连接关闭后同秒重连；另一次 20:35:29→20:35:35 间隔约 6 秒，未单独归因，自动重连耗时未作严格计时）。更强证据见 §4.2 的传输中断注入（200 ms 内重连，偏移续传）。
 - 深色主题：`cmd uimode night yes` 后 Activity 重建，传输页暗色渲染正常（截图 14）。
 - 系统返回键：查看器按返回 → 回到本地网格；再按返回 → 进入「连接」页且 Activity 仍在前台（`topResumedActivity=com.nikonst.app/.MainActivity`）。
 
@@ -117,6 +117,14 @@ Row: 2 _id=26, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - App 顶部显示「标准 PTP 对象模式 · 6 个文件 · 19.7 MB」，已下载的 3 项带勾角标（截图 13）。
 - 选择未下载的 `DSC_1005.JPG` 下载：走 `0x101B GetPartialObject`（706,520 字节），落盘 `DSC_1005.JPG`（MediaStore 第 4 行），UI 显示「全部完成 1/1 · 690 KB / 690 KB」。
 
+### 4.6 独立审阅修复后的回归（最终代码，2026-12-21 20:58–20:59）
+
+- **直读重连续传复测**（最终代码 + `logs/final-direct-e2e.log`）：手动删除本地 4 个旧媒体行后，App 自动连接直读 mock，勾选同一 3 文件开始下载。20:58:31 mock 在首个 8 MB 读请求发送 2,500,000 字节后注入断线；20:58:32 App 以同 GUID 重连（`conn=102`）并从 `0x2625a0` 续传，随后完成 NEF 尾部与 `DSC_1006.JPG`（`0x5e9ac0`）。最终 UI 显示「全部完成 · 已完成 3 / 3 项 · 18.4 MB / 18.4 MB」；`MediaStore` 新增 3 行（`_id=28/29/30`，`Pictures/NikonST/`，大小 484,358 / 12,600,000 / 6,200,000）；`files/pending` 为空。
+- **手动断开不自动重连**：在标准 mock 上连接后，记录 mock 日志 `InitCommand` 次数=4；在「连接」页点「断开」，等待 5 秒后次数仍为 4，界面停留在「连接相机」页（显示「搜索相机」「发现相机」卡片），未自动扫描/连接。随后显式点「搜索相机」恢复连接。
+- **已下载去重**：标准模式下筛选 RAW → 全选（`DSC_1004.NEF` 已下载）→ 点「下载 (1)」：mock 数据操作计数保持 1→1，界面未跳转传输页，Snackbar 显示「所选照片均已下载，无需重复下载」。
+- **最终 APK 冒烟**（`logs/final-apk-smoke.txt`）：安装最终哈希 APK、强制停止后启动 → 自动连接直读 mock，界面文本含 `Z 8 (Mock)`、`尼康直读 · 0x9431 · 6 个文件 · 19.7 MB`、`全部 6`；`topResumedActivity` 为 `.MainActivity`；最近 300 行 logcat 中 `FATAL EXCEPTION` 次数为 0。
+- 说明：截图 01–14 与 `mock-direct-e2e.log` / `mock-standard-e2e.log` 仍来自 20:37 构建；修复后界面文案/行为差异已在文中注明，核心流程由本节复测补齐。
+
 ## 5. L3 过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -128,10 +136,25 @@ Row: 2 _id=26, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | 系统返回键直接退出 | 查看器/其他页签按返回退出 Activity | 未加返回拦截 | 根界面加 `BackHandler`（查看器→关闭；选择→清除；其他页签→连接） | 模拟器验证（§4.4） |
 | Lint `CoarseFineLocation` 错误 | `lintDebug` 报 FINE 定位权限缺少 COARSE | 清单保留了未使用的 `ACCESS_FINE_LOCATION` | 移除该权限（App 不使用定位） | `lintDebug --rerun-tasks` 通过（0 errors） |
 
+**独立审阅发现并修复（详见 `doc/validation/independent-review.md`）**
+
+| 问题 | 修复 | 验证 |
+|---|---|---|
+| `.part` 临时文件未含相机 key/大小，跨相机复用句柄可能误续传 | 文件名改为 `<cameraKey>_<handle>_<size>_<name>.part`；启动清理 >14 天残留 | 引擎编译/单测通过；最终直读 E2E 落盘正常 |
+| 重连期间新 transport 掉线会被 `handleLinkLost` 取消自身 job，卡在 `Reconnecting` | 重连中的 transport 仅在 `finishConnected` 才发布为 `activeTransport`；`handleLinkLost` 不再取消运行中的重连；重连循环自行处理异常重试 | 代码审阅 + 全套测试 + 最终 E2E 重连续传 |
+| `disconnect()` 与在途连接/重连竞态，断开后可能被改回 `Connected` | `manualDisconnect` 不再在 `finishConnected` 清零；所有挂起点后检查并静默中止；`disconnect()/cancelPairing()` 非阻塞（IO 线程关 socket） | 手动断开 5 秒回归（§4.6） |
+| 手动断开后切回「连接」页会触发自动扫描/重连 | 移除 `switchTab` 中的自动扫描；需显式点搜索/发现卡片 | 手动断开 5 秒回归（§4.6） |
+| 已下载文件在清空任务或重启后可被重复入队 | 批量/单张下载前按 `isDownloaded` 过滤并提示跳过 | RAW 全选去重回归（§4.6） |
+| `findMainJpegEnd` 对独立 EOI 返回 `p-2` 少 1 字节；MPF 缺测试 | 修正为 `p-1`；新增 MPF Entry 表与独立 EOI 单测（MPF 基准实测正确） | PtpDatasetsTest 13/13（31/31） |
+| 失败卡提示「重新配对」但无该按钮；配对确认中不可取消 | 失败卡新增「重新配对」；配对确认对话框新增「取消配对」，以 `pairingPrompt` 身份校验 + `manualDisconnect` 中止 | 编译/单测；未在模拟器逐步点击该按钮 |
+| 取消与任务启动/发布竞态、配对重连无限等待、设置文案、未知模式文案、缓存清理后缩略图不重载 | 取消检查前移并覆盖发布前；重连按总预算截断（30/20/25 秒）；修正文案；缓存清理引入 `thumbEpoch` 触发重载 | 单测/编译；缓存清理按钮未在模拟器点击验证 |
+
 ## 6. 未验证 / 限制（不得越级声称）
 
 - **L4 未做**：未连接任何真实尼康相机；未在真实 Android 手机 5 GHz 热点上测试；真实吞吐、配对码实际形态、AP 接口可见性/源地址绑定、相机重启 Wi-Fi 时长、真实 NEF 文件头差异均待真机确认（见 `parked.md` P1/P4/P5、`assumptions.md`）。
 - 性能数字（3.8–5.8 MB/s、约 5 秒完成 18.4 MB）来自 mock 限速与模拟器回环，只证明实现逻辑与恢复机制，不代表真机速度。
 - 本地图库拍摄时间在模拟器上回退为发布时间（P6）。
 - 仅亮/暗两套浅色与深色截图各若干；未做不同字体缩放/横屏/平板布局专项测试（竖屏手机布局）。
-- 未执行正式 lint / release 签名构建；APK 为 debug 构建。
+- 本地查看器的「打开（系统应用）」「分享（系统分享面板）」「删除确认对话框」按钮存在且布局已截图，但未在模拟器逐一实际点击验证其外部跳转/系统面板行为。
+- 审阅修复中的失败卡「重新配对」、配对确认中「取消配对」、清理缓存后的缩略图重载、`.part` 跨相机隔离等路径由代码/单测/编译覆盖，未逐项在模拟器点击复测；真机行为仍属 L4 缺口。
+- Lint 已执行（0 errors / 14 warnings）；**release 签名构建未执行**，APK 为 debug 构建。

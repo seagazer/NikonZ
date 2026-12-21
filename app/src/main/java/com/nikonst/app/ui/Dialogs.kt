@@ -129,6 +129,8 @@ fun PairingDialog(vm: MainViewModel, state: CameraState) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = vm::cancelPairing) { Text("取消配对") }
                     }
                     required != null && prompt is PairingPrompt.EnterCode -> {
                         Text("输入相机配对码", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -337,7 +339,7 @@ fun SettingsSheet(vm: MainViewModel) {
             )
             SettingsRow(
                 title = "传输策略",
-                subtitle = "8 MB 分段 · 自动降级 · 断点续传 · 断线重连 · 优先使用尼康直读 0x9431",
+                subtitle = "自动识别：尼康直读 0x9431（8 MB 分段）或标准 PTP 0x101B/0x1009 · 失败降级 · 断点续传 · 断线重连",
             )
             SettingsRow(
                 title = "缩略图缓存",

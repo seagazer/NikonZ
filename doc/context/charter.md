@@ -45,7 +45,7 @@
 ## 5. 交付物
 
 1. Android 工程与可安装 Debug APK：`./gradlew :app:assembleDebug`。
-2. 30 项 JVM 测试（协议编解码、配对、直读/标准集成、传输引擎、子网工具）。
+2. 31 项 JVM 测试（协议编解码、配对、直读/标准集成、传输引擎、子网工具）。
 3. 模拟尼康相机工具 `tools/mock_camera/`（直读/标准模式、配对、限速、故障注入）。
 4. 文档：SnapBridge 分析、需求、架构设计、ADR/证据/假设/挂起项、验证报告、独立审阅记录、README。
 5. 14 张模拟器实拍截图 + 原始 mock 日志（`doc/validation/`）。

@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -255,7 +256,13 @@ private fun ConnectedCard(vm: MainViewModel, state: CameraState.Connected) {
                     Text(state.cameraName, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         buildString {
-                            append(if (state.mode == AccessMode.DIRECT) "尼康直读模式" else "标准 PTP 模式")
+                            append(
+                                when (state.mode) {
+                                    AccessMode.DIRECT -> "尼康直读模式"
+                                    AccessMode.STANDARD -> "标准 PTP 模式"
+                                    AccessMode.UNKNOWN -> "连接模式待刷新"
+                                }
+                            )
                             append(" · ").append(state.endpoint.host)
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -374,18 +381,35 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
             }
             if (state.retryable) {
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val hasEndpoint = vm.session.lastEndpoint != null || lastEndpoint != null
+                val hasEndpoint = vm.session.lastEndpoint != null || lastEndpoint != null
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (hasEndpoint) {
                         Button(
                             onClick = vm::retryLastOrScan,
+                            modifier = Modifier.weight(1f),
                             shape = MaterialTheme.shapes.large,
                         ) { Text("重试连接") }
+                        OutlinedButton(
+                            onClick = vm::rePairFailed,
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large,
+                        ) { Text("重新配对") }
+                    } else {
+                        Button(
+                            onClick = { vm.startScan(autoConnect = true) },
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large,
+                        ) { Text("重新搜索") }
                     }
-                    OutlinedButton(
+                }
+                if (hasEndpoint) {
+                    TextButton(
                         onClick = { vm.startScan(autoConnect = true) },
-                        shape = MaterialTheme.shapes.large,
-                    ) { Text("重新搜索") }
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text("重新搜索", color = MaterialTheme.colorScheme.onErrorContainer) }
                 }
             }
         }

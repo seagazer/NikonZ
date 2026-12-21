@@ -1,0 +1,43 @@
+# 独立审阅记录
+
+日期: 2026-12-21。审阅方式: 只读视角（独立子代理，仅阅读/检索/只读命令，不修改文件），对代码与文档做交叉核对。审阅快照: 提交 `b7aac0b` 之后（审阅过程中作者继续提交了少量文档/权限修复）；审阅完成后作者逐项修复并回归。
+
+## 1. 审阅范围
+
+- 文档：`README.md`、`doc/context/*`、`doc/plan/design.md`、`doc/registers/*`、`doc/validation/validation-report.md`、`tools/mock_camera/README.md`。
+- 代码：`protocol/`、`connection/CameraSessionManager.kt`、`transfer/TransferEngine.kt`、`discovery/CameraDiscovery.kt`、`data/*`、`MainViewModel.kt`、`ui/*`。
+- 构建产物与日志/截图：APK 指纹、审阅时的 30 项测试结果、mock 日志与截图内容一致性。
+
+## 2. 审阅发现与处置
+
+| 编号 | 级别 | 发现 | 处置 | 状态/证据 |
+|---|---|---|---|---|
+| R-01 | Critical | `.part` 文件名为 `<handle>_<name>.part`，不含相机标识/大小；`TransferEngine` 信任 `existingBytes` 并在 `existing >= size` 时直接发布。另一台相机/另一张卡复用相同句柄与文件名时可能把旧数据当作已完成或追加错位 | 临时文件名改为 `<cameraKey>_<handle>_<size>_<safeName>.part`；`DownloadSinkFactory.open(cameraKey, media)` 传递相机 key；启动清理超过 14 天的 `.part` | 已修复（`LocalGalleryRepository.kt`、`TransferModels.kt`、`TransferEngine.kt`）；单测通过；最终直读 E2E 下载/发布/断点续传正常（`logs/final-direct-e2e.log`） |
+| R-02 | High | 重连期间新 transport 若在 `loadDeviceInfo/listMedia` 时掉线，`onLinkLost` 触发 `handleLinkLost` 取消正在运行的 `autoReconnectJob`（自身），并把 `activeTransport` 置空，导致新 job 直接退出、状态卡在 `Reconnecting` | 重连循环改用局部 transport/client，只有 `finishConnected` 成功后才发布为 `activeTransport`；`handleLinkLost` 不再取消运行中的重连 job；重连中的掉线由循环内 catch 关闭临时 transport 并重试；新 job 取得锁后复核 `activeTransport !== lost` | 已修复（`CameraSessionManager.kt`）；代码审阅 + 全套测试 + 最终 E2E 重连续传通过（§4.6）。真机弱网下长链路重连仍属 L4 |
+| R-03 | High | `disconnect()` 不进 `connectMutex` 且是主线程阻塞关闭；`finishConnected` 会把 `manualDisconnect` 复位；在途握手/重连可能在断开后把状态改回 `Connected`；`CloseSession` 可阻塞 UI 约 950 ms | `manualDisconnect` 不再在 `finishConnected` 清零；`connectLocked`/`reconnectInternalLocked`/`confirmPairing` 在挂起点后检查并静默中止；`disconnect()`/`cancelPairing()` 立即置状态与清引用，socket 关闭放到 IO 协程 | 已修复（`CameraSessionManager.kt`）；模拟器验证手动断开 5 秒无新 `InitCommand`（4→4）且停留连接页（§4.6） |
+| R-04 | High | 缺少 `doc/validation/independent-review.md`，但 README/requirements/charter 已链接/列为交付物 | 新增本文件，记录全部发现与处置 | 已补齐 |
+| R-05 | High | 验证报告自相矛盾：声称 lint 通过但 §6 写「未执行正式 lint」；最终哈希/冒烟声明缺少对应证据文件；截图均来自 20:37 旧构建 | 修正 §6；新增 `logs/final-apk-smoke.txt` 与 `logs/final-direct-e2e.log`；更新最终 APK 大小/哈希（63,322,427 字节，`341cdf70…`，20:59）；文档明确截图 01–14 来自 20:37 构建、最终代码由 §4.6 复测覆盖 | 已修复（验证报告/证据登记/README） |
+| R-06 | High | 证据 V5 把「打开/分享/删除确认」写成 L3 已验证（截图 08–09 只显示网格/查看器按钮），并引用了不存在的「P7」；验证报告把自动重连写成「~0 秒」而日志有一次 6 秒间隔 | V5 降级为「渲染/按钮存在，系统分享面板、外部打开、删除确认未逐一验证」，改引 P6；§4.4 按日志如实描述（20:34:40/20:35:06 自动重连；20:35:29→35 的 6 秒间隔未单独归因，不做强计时声明） | 已修复（evidence.md、validation-report.md §4.4/§6） |
+| R-07 | Medium | 文档声称 MPF 解析有单测但实际没有；`findMainJpegEnd` 在独立 EOI 分支返回 `p-2`（指向 0xFF，少 1 字节）；审阅怀疑 MPF 基准偏移 | 修正为 `p-1`；新增 MPF Entry 表与独立 EOI 单测。MPF Entry 偏移以 TIFF 头（`MPF\0` 之后）为基准，经单测验证与实现一致，无需改动 | 已修复并补测（`DirectPreviewParser.kt`、`PtpDatasetsTest` 13 项；总数 31） |
+| R-08 | Medium | 手动断开后切回「连接」页（非手动 IP 时 `found` 为空）会触发自动扫描并重连，违反 R3「手动断开不自动重连」 | 移除 `switchTab(CONNECT)` 中的自动扫描；初始启动仍自动扫描；手动断开后需点「搜索相机」或发现卡片/上次连接 | 已修复（`MainViewModel.kt`）；模拟器验证（§4.6） |
+| R-09 | Medium | 已下载照片在「清除已结束」或重启后可被再次入队并生成 `name (1).ext` | `enqueueAndOpen` / `downloadSingle` 先按 `isDownloaded` 过滤；全部已下载时提示且不跳转；部分跳过时提示跳过数量 | 已修复（`MainViewModel.kt`）；模拟器验证 RAW 全选去重（数据操作 1→1、提示「所选照片均已下载，无需重复下载」） |
+| R-10 | Medium | 配对语义与文档不一致（代码在重连前即记录配对）；`cancelPairing()` 不在互斥锁内，确认/重连中取消可能被覆盖；12 次重连退避约 20.7 秒但每次握手超时未计入，「约 20 秒预算」不准确；确认中界面无取消按钮 | 文档改为「0x935A 成功即记录配对，与相机状态一致」；取消通过 `pairingPrompt` 身份校验 + `manualDisconnect` 中止，并补「取消配对」按钮；重连改为总预算裁剪（配对后 30 / 自动 20 / 传输 25 秒），单次 connect ≤2.5 秒、handshake ≤8 秒，按剩余预算截断 | 已修复（`CameraSessionManager.kt`、`Dialogs.kt`、requirements/design/ADR-008）；编译/单测通过；取消按钮未在模拟器逐步点击 |
+| R-11 | Medium | 失败卡提示「请点击重新配对」但该卡片没有该按钮，`needsReset` 未使用 | `FailedCard` 增加「重新配对」按钮，调用 `rePairFailed()`（对上次端点以 manualPairing=true 重开会话先探测 0x952B）；无端点时只显示重新搜索 | 已修复（`MainViewModel.kt`、`ConnectScreen.kt`）；编译通过，未在模拟器逐步点击 |
+| R-12 | Medium | ADR-007 仍写「系统返回会退出 Activity」并引用不存在的挂起项 | 更新 ADR-007 影响描述为 `BackHandler` 行为（已在模拟器验证） | 已修复（decisions.md） |
+| R-13 | Low | 取消与任务启动/发布竞态：worker 已取到 QUEUED 任务后取消会被覆盖；PUBLISHING 中取消被忽略 | `processTask` 开头与 PREPARING 后检查取消；`publishTask` 发布前检查取消 | 已修复（`TransferEngine.kt`）；单测通过 |
+| R-14 | Low | `disconnect()`/`cancelPairing()` 可能在主线程阻塞关闭（CloseSession 最长约 950 ms） | 改为主线程只置标志/状态，socket 关闭派发到 IO 协程 | 已修复（R-03 同一改动） |
+| R-15 | Low | 文案/清理：空态仍写「下载所选」；UNKNOWN 模式显示「标准 PTP 模式」；设置文案硬编码 0x9431；清理缩略图缓存未清 `_localThumbs` 且不触发重载；`.part` 无 TTL；若干死代码 | 文案改为「下载 (N)」/三态模式/自动识别文案；缓存清理清空本地 map 并引入 `thumbEpoch` 让网格重载；14 天 `.part` 清理；删除未使用的 `RangeReadResult/RangeOutcome/putPreview/AppPreferences 冗余方法/decodePtpUtf16/isBusy/forgetCurrentPairing/emitMessage`；`.gitignore` 忽略 `__pycache__` | 已修复（UI/ViewModel/ThumbnailStore/Models 等）；编译/单测通过；清理按钮未在模拟器点击复测 |
+
+## 3. 保留的已知边界（不作为缺陷修复，转入挂起/限制）
+
+- **真机 L4 缺口**（P1）：审阅确认所有验证止于模拟器 + 模拟相机；真实机身/固件/热点吞吐、配对码实际形态、AP 接口源地址绑定、真实 NEF 结构仍待真机验证。README、证据与验证报告均已明确，不得越级声称。
+- **后台下载**（P2）：仍无 ForegroundService；传输中切后台/锁屏可能被系统冻结，依赖 `.part` 重试续传。
+- **本地查看器的打开/分享/删除确认**：按钮与布局已存在并有截图，但系统分享面板、外部应用跳转、删除确认未在模拟器逐项点击（V5 已降级）。
+- **失败卡重新配对、配对确认中取消、缓存清理重载**：由代码/编译/单测覆盖，未在模拟器逐步点击；后续真机验收清单已列入相关观察点。
+- **非目标**：BLE、自动 2MP、遥控/实时取景、云、多相机、相机 AP 专用引导（P3/P4）。
+- 其余非阻断 lint 警告（版本更新、KTX 建议、Modifier 参数顺序、`mipmap-anydpi-v26` 目录可合并等 14 项）保留，不阻断交付。
+
+## 4. 审阅结论
+
+- 审阅发现的 1 项 Critical、5 项 High、6 项 Medium、3 项 Low 均已完成修复或明确降级/转挂起；修复后重新执行 31 项 JVM 测试（全绿）、lint（0 errors）、Debug 构建、模拟器直读重连续传/手动断开/已下载去重/最终 APK 冒烟。
+- 在**模拟器 + 模拟相机**范围内，文档与实现一致、证据级别标注诚实；**真机与真实性能仍未验证（L4 挂起）**，交付说明已保持该边界。

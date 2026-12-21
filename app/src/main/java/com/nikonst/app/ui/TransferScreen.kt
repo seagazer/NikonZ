@@ -120,7 +120,7 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 EmptyState(
                     icon = Icons.Rounded.SwapVert,
                     title = "暂无传输任务",
-                    text = "在相机相册中勾选照片后点击「下载所选」，即可把原图直接下载到手机。下载支持分段续传与断线自动重连。",
+                    text = "在相机相册中勾选照片后点击「下载 (N)」，即可把原图直接下载到手机。下载支持分段续传与断线自动重连。",
                     actionLabel = if (connected) "去相机相册" else "去连接相机",
                     onAction = {
                         if (connected) vm.switchTab(MainTab.CAMERA) else {

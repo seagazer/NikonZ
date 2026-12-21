@@ -130,6 +130,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
 
+    private val _thumbEpoch = MutableStateFlow(0)
+    val thumbEpoch: StateFlow<Int> = _thumbEpoch.asStateFlow()
+
     private val _lastEndpoint = MutableStateFlow<CameraEndpoint?>(prefs.loadLastEndpoint())
     val lastEndpoint: StateFlow<CameraEndpoint?> = _lastEndpoint.asStateFlow()
 
@@ -189,14 +192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun switchTab(target: MainTab) {
         _tab.value = target
         if (target == MainTab.LOCAL) refreshLocal()
-        if (target == MainTab.CONNECT && !session.state.value.isConnectedOrBusy()) {
-            if (!_discovery.value.scanning && _discovery.value.found.isEmpty()) startScan(autoConnect = true)
-        }
     }
-
-    private fun CameraState.isConnectedOrBusy(): Boolean =
-        this is CameraState.Connected || this is CameraState.Connecting || this is CameraState.Reconnecting ||
-            this is CameraState.PairingRequired || this is CameraState.PairingConfirming
 
     // ---------------------------------------------------------------- discovery
 
@@ -335,6 +331,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Re-opens the last endpoint and probes host pairing before anything else (used from the error card). */
+    fun rePairFailed() {
+        val ep = session.lastEndpoint ?: _lastEndpoint.value ?: return
+        scanJob?.cancel()
+        scanJob = null
+        runCatching { mdnsClose?.close() }
+        mdnsClose = null
+        _discovery.update { it.copy(scanning = false) }
+        pendingNavigateOnConnect = true
+        viewModelScope.launch {
+            session.connect(ep, manualPairing = true)
+        }
+    }
+
     fun submitPairing(input: String?) {
         val state = session.state.value as? CameraState.PairingRequired ?: return
         val prompt = state.prompt
@@ -468,15 +478,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadSingle(media: CameraMedia) {
         val connected = session.state.value as? CameraState.Connected ?: return
+        if (isDownloaded(connected.cameraKey, media)) {
+            toast("已下载：${media.fileName}，可在「本地」查看")
+            return
+        }
         val added = transfer.enqueue(listOf(media), connected.cameraKey)
         if (added > 0) toast("已加入传输队列：${media.fileName}") else toast("已在队列或已下载：${media.fileName}")
     }
 
     private fun enqueueAndOpen(items: List<CameraMedia>, cameraKey: String) {
-        val added = transfer.enqueue(items, cameraKey)
+        val fresh = items.filterNot { isDownloaded(cameraKey, it) }
+        val skipped = items.size - fresh.size
         _selection.value = emptySet()
+        if (fresh.isEmpty()) {
+            toast("所选照片均已下载，无需重复下载")
+            return
+        }
+        val added = transfer.enqueue(fresh, cameraKey)
         if (added > 0) {
             _tab.value = MainTab.TRANSFER
+            if (skipped > 0) toast("已跳过 $skipped 个已下载文件")
         } else {
             toast("所选照片已在队列或已下载")
         }
@@ -690,6 +711,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         thumbnails.clearDisk()
         _cameraThumbs.value = emptyMap()
         cameraThumbsFailed.value = emptySet()
+        _localThumbs.value = emptyMap()
+        _thumbEpoch.update { it + 1 }
         toast("缩略图缓存已清理")
     }
 

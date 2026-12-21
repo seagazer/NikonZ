@@ -9,7 +9,7 @@
 | 编号 | 验收项 | 测量/判定方法 | 级别 | 结果 |
 |---|---|---|---|---|
 | A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
-| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF） | L3 | 12/12 通过 |
+| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF Entry 表、独立 EOI 边界） | L3 | 13/13 通过；全套 31/31 |
 | A3 | 直读与标准协议会话 | 进程内 Mock 相机集成测试：直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008 | L3 | 7/7 通过 |
 | A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
 | A5 | 发现算法 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序 | L3 | 5/5 通过 |
@@ -89,18 +89,20 @@
 
 ### 3.3 配对状态与两种形态（ADR-008）
 
-- 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；成功列出媒体后才写入；设置里可重置身份（新 GUID + 清空配对表）。
+- 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；`0x935A` 确认成功后即写入（此时相机已记住本机 GUID，即使相机重启网络导致重连稍慢，下次连接也应跳过配对探测），之后成功重连并列出媒体时会再次写入；未探测配对而直接列表成功时也写入。设置里可重置身份（新 GUID + 清空配对表）。
 - 未配对/要求重配时在**新会话 OpenSession 后第一笔**发 `0x952B`：
   - 返回 `u32 n + n 个 0..9 字节` → `PairingPrompt.EnterCode(code)`；UI 要求输入相机屏幕显示的 n 位数字，本地比对一致才发 `0x935A(param=0x2001)`；成功后等待事件 `0x4008`（最长 8 秒），随后不 CloseSession 直接断开。
   - 非数字 → `decodePairingText` 解析 UTF-16（优先从偏移 8）→ `PairingPrompt.CameraConfirm(text)`；用户点「我已在相机确认」后等待 8.5 秒、发 `0x935A`，非 OK 重试 2 次（1.5 秒间隔）后断开。
-- 重连循环：12 次、间隔 1.2–2.5 秒（约 20 秒预算）；每次全新 transport + OpenSession + `GetDeviceInfo` + `listMedia`；成功即 `Connected` 并自动切到「相机」页。失败进入 `Failed`，保留端点供重试。
+- 重连循环：最多 12 次、间隔列表 1.2–2.5 秒、**总预算 30 秒**（每次尝试 connect 超时 ≤2.5 秒、handshake 超时 ≤8 秒，均按剩余预算截断）；每次全新 transport + OpenSession + `GetDeviceInfo` + `listMedia`；成功即 `Connected` 并自动切到「相机」页。失败进入 `Failed`，保留端点供重试。确认中界面提供「取消配对」，取消会原子地中止确认/重连并回到 `Idle`。
 - `InitFail(1)` → 提示“这台相机已绑定其他设备”并指导在相机上重建配置文件（`needsReset=true`）。
 - 列表访问失败且本次会话尚未探测配对（例如 App 有配对记录但相机配置被重置）→ 关闭并重新 OpenSession、强制先探测配对；仍无入口则报错。
 
 ### 3.4 断线自愈
 
-- 非手动断开时 `handleLinkLost` 启动自动重连（4 次，0.6/1.2/2/3 秒），沿用原相册列表与模式（由 `restoreMode` 恢复），成功则 `Connected`；失败 `Failed`。
-- `TransferEngine` 断链时调用 `reconnectForTransfer()`（4 次，0.5/1/1.8/2.5 秒，总超时 25 秒），与自动重连由 `connectMutex` 串行化，先到者完成，后到者看到已连接直接返回。
+- **重连不变量**：重连过程中新建的 transport 只有在 `GetDeviceInfo`（及所需列表）完成后才通过 `finishConnected` 发布为 `activeTransport`。因此重连期间的再次掉线不会被 `handleLinkLost` 当作“当前活动连接中断”而取消重连协程，而是由重连循环自身的异常分支关闭该临时 transport 并重试。`handleLinkLost` 也不取消已在运行的自动重连 job；新 job 取得 `connectMutex` 后以 `activeTransport !== lost` 判断是否仍需处理。
+- 非手动断开时 `handleLinkLost` 启动自动重连（最多 4 次，退避 0.6/1.2/2/3 秒，总预算 20 秒），沿用原相册列表与模式（由 `restoreMode` 恢复），成功则 `Connected`；失败 `Failed`。
+- `TransferEngine` 断链时调用 `reconnectForTransfer()`（最多 4 次，0.5/1/1.8/2.5 秒，总预算 25 秒），与自动重连由 `connectMutex` 串行化，先到者完成，后到者看到已连接直接返回。
+- **手动断开/取消配对**：`disconnect()`/`cancelPairing()` 在主线程只置位 `manualDisconnect`、清空活动引用与状态（`Idle`）并把 socket 关闭放到 IO 协程（最多约 950 ms 的 CloseSession 不阻塞 UI）；所有进行中的连接/配对/重连步骤在挂起点之后检查 `manualDisconnect`，不会再把状态改回 `Connected` 或 `Failed`。手动断开后返回「连接」页不会触发自动扫描/自动重连，需用户显式点「搜索相机」或发现卡片。
 
 ## 4. 媒体路径设计（`NikonCameraClient`）
 
@@ -162,13 +164,13 @@ chunked(method):
 ```
 
 - **整文件回退** `0x1009 GetObject`：每次从头写；失败重试 2 次（可重连）；OK 时校验写入长度（已知大小必须相等）；不支持 >2 GB 续传但可整文件下载。
-- **取消**：在分块边界检查 `cancelRequests`；排队任务立即取消；整文件下载仅在事务结束后生效。
+- **取消**：排队任务立即取消；worker 取到任务后、开始第一个分块前以及开始发布前都会检查 `cancelRequests`，避免“刚开始/正在发布”被取消请求覆盖；传输中在分块边界生效；整文件下载仅在事务结束后生效。
 - **进度/速度**：`onBytes` 单调更新 `bytesDone`；2 秒滑动窗口用 `nanoTime` 采样计算速度；80 ms 节流 emit；重连/切换任务时清空窗口；`TransferSnapshot` 汇总完成数/总字节/整体进度。
 - **UI 协作**：`snapshot.isTransferring` 为真时根界面加 `FLAG_KEEP_SCREEN_ON`；缩略图与查看器预览在传输期间等待（每 300/250 ms 轮询）避免抢占单命令通道。
 
 ### 5.3 落盘与发布
 
-- 临时文件：`filesDir/pending/<handle>_<安全文件名>.part`（`AndroidDownloadSink`，`RandomAccessFile`，支持 append/truncate）；进度回调直接 `append`，失败时按语义保留或截断。
+- 临时文件：`filesDir/pending/<cameraKey>_<handle>_<size>_<安全文件名>.part`（`AndroidDownloadSink`，`RandomAccessFile`，支持 append/truncate）；文件名带相机 key、句柄与大小，避免不同相机复用句柄/文件名时误续传旧数据；启动时清理超过 14 天的 `.part`。进度回调直接 `append`，失败时按语义保留或截断。
 - 发布：`publish()` fsync 后复制到 `MediaStore.Images.Media`（图片/RAW）或 `MediaStore.Video.Media`（视频）的 `VOLUME_EXTERNAL_PRIMARY`，`RELATIVE_PATH=Pictures/NikonST/`，`IS_PENDING=1→0`；重名 `name (n).ext`；失败删除刚插入行并保留 `.part`；成功后删除 `.part`。
 - 查询：`MediaStore.Files` 过滤 `RELATIVE_PATH LIKE 'Pictures/NikonST/%'` 且 MIME 为 image/video，`DATE_TAKEN` 优先、否则 `DATE_MODIFIED`。
 
@@ -191,7 +193,9 @@ chunked(method):
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
 
 - 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号）+ 左右圆钮 + 图片 `transformable` 缩放平移（1–5×，双指与平移）+ 底部面板（文件名、大小、信息胶囊、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度+取消+传输队列）/ 失败（继续下载+传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
-- 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
+- 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案 + 「取消配对」；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
+- 连接失败卡：`needsReset` 提示重建相机配置；有上次端点时提供「重试连接」「重新配对」「重新搜索」，无端点时提供「重新搜索」。
+- 去重与手动断开：已下载（完成任务或本地同名同大小副本）的照片在批量/单张下载时自动跳过并提示；手动断开后不自动扫描/重连，回到连接页仅显示搜索/上次连接/发现卡片。
 - 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
 - 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
 - 文案：简体中文；菜单名称保留「连接到计算机（连接到 PC）」双写法；「连接到 PC」等提示与错误均有下一步指引。

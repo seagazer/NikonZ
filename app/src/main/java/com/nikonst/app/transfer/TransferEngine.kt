@@ -203,9 +203,10 @@ class TransferEngine(
 
     private suspend fun processTask(taskId: String) {
         val task = synchronized(stateLock) { tasks[taskId] } ?: return
+        if (task.status != TransferStatus.QUEUED) return
         val media = task.media
         val sink = try {
-            sinkFactory.open(media)
+            sinkFactory.open(task.cameraKey, media)
         } catch (e: Exception) {
             failTask(taskId, "无法创建本地临时文件：${e.message ?: e.javaClass.simpleName}", task.bytesDone)
             return
@@ -213,6 +214,11 @@ class TransferEngine(
         activeTaskId = taskId
         resetSpeed()
         try {
+            if (cancelRequests.remove(taskId)) {
+                mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = runCatching { sink.length() }.getOrDefault(it.bytesDone), speedBps = 0.0, error = null) }
+                emit(true)
+                return
+            }
             var existing = sink.existingBytes.coerceAtLeast(0)
             if (media.size > 0 && existing > media.size) {
                 sink.truncate(0)
@@ -418,6 +424,11 @@ class TransferEngine(
         }
         if (length <= 0) {
             failTask(taskId, "下载内容为空", length)
+            return
+        }
+        if (cancelRequests.remove(taskId)) {
+            mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = length, totalBytes = if (it.totalBytes > 0) it.totalBytes else length, speedBps = 0.0, error = null) }
+            emit(true)
             return
         }
         mutateTask(taskId) { it.copy(status = TransferStatus.PUBLISHING, bytesDone = length, totalBytes = if (it.totalBytes > 0) it.totalBytes else length, error = null) }

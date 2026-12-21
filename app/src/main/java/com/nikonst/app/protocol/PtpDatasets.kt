@@ -479,8 +479,6 @@ fun extractJpeg(bytes: ByteArray): ByteArray? {
     return null
 }
 
-fun decodePtpUtf16(bytes: ByteArray): String = String(bytes, StandardCharsets.UTF_16LE).trimEnd('\u0000')
-
 fun buildPtpString(text: String): ByteArray {
     val out = ByteArrayOutputStream()
     val chars = text + "\u0000"

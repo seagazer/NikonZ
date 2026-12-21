@@ -218,6 +218,38 @@ class PtpDatasetsTest {
     }
 
     @Test
+    fun embeddedPreview_mpfEntryTableAndStandaloneEoi() {
+        // MPF: SOI + APP2("MPF\0" + TIFF). IFD0 has NumberOfImages and MPEntry(2 x 16 bytes).
+        val d = ByteArray(9000)
+        d[0] = 0xFF.toByte(); d[1] = 0xD8.toByte()
+        d[2] = 0xFF.toByte(); d[3] = 0xE2.toByte()
+        val mpf = 6 // "MPF\0" at 6..9, TIFF header at 10
+        System.arraycopy("MPF\u0000".toByteArray(StandardCharsets.US_ASCII), 0, d, mpf, 4)
+        val base = mpf + 4
+        d[base] = 'I'.code.toByte(); d[base + 1] = 'I'.code.toByte(); d[base + 2] = 42; d[base + 3] = 0
+        Le.put32(d, base + 4, 8) // IFD0 at base+8
+        val ifd = base + 8
+        Le.put16(d, ifd, 2)
+        putEntry(d, ifd + 2, 0xB001, 4, 1, 2L) // NumberOfImages
+        // MPEntry: type UNDEFINED(7), 2*16 bytes at offset 64 relative to base
+        putEntry(d, ifd + 14, 0xB002, 7, 32, 64L)
+        Le.put32(d, ifd + 26, 0)
+        val mpEntry = base + 64
+        // image 0: main image (offset 0 -> ignored); image 1: preview 7000 bytes at offset 128 relative to MP header start
+        Le.put32(d, mpEntry + 4, 7000)
+        Le.put32(d, mpEntry + 8, 0)
+        Le.put32(d, mpEntry + 20, 7000)
+        Le.put32(d, mpEntry + 24, 128)
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(d)
+        assertTrue("MPF range missing: $ranges", ranges.any { it.first == (base + 128).toLong() && it.last == (base + 128 + 7000 - 1).toLong() })
+
+        // Standalone EOI right after SOI (empty JPEG stream) must include the trailing 0xD9.
+        val emptyJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte(), 0, 0)
+        val eoiRanges = DirectPreviewParser.findEmbeddedJpegs(emptyJpeg)
+        assertTrue("standalone EOI not detected: $eoiRanges", eoiRanges.any { it.first == 0L && it.last == 3L })
+    }
+
+    @Test
     fun extractJpeg_trimsWrapperBytes() {
         val jpeg = MockNikonCamera.fakeJpeg(1000, "x")
         val wrapped = byteArrayOf(1, 2, 3, 4, 5) + jpeg + byteArrayOf(9, 9)

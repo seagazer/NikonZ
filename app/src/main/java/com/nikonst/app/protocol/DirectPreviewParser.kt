@@ -72,7 +72,7 @@ object DirectPreviewParser {
             val marker = head[q].toInt() and 0xFF
             p = q + 1
             when {
-                marker == 0xD9 -> return p - 2
+                marker == 0xD9 -> return p - 1
                 marker == 0x01 || marker in 0xD0..0xD7 -> continue
                 marker == 0xDA -> {
                     if (p + 2 > head.size) return null

@@ -44,6 +44,3 @@ sealed interface CameraState {
     ) : CameraState
 }
 
-val CameraState.isConnected: Boolean get() = this is CameraState.Connected
-val CameraState.isBusy: Boolean
-    get() = this is CameraState.Connecting || this is CameraState.Reconnecting || this is CameraState.PairingConfirming

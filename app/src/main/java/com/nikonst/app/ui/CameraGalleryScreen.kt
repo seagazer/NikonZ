@@ -109,6 +109,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val filter by vm.mediaFilter.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
+    val thumbEpoch by vm.thumbEpoch.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
 
     val all = state.listing.items
@@ -285,6 +286,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                                 thumb = thumbs[key],
                                 selected = entry.media.handle in selection,
                                 downloaded = downloaded,
+                                epoch = thumbEpoch,
                             )
                         }
                     }
@@ -305,9 +307,10 @@ private fun CameraCell(
     thumb: ImageBitmap?,
     selected: Boolean,
     downloaded: Boolean,
+    epoch: Int,
 ) {
     val key = vm.thumbKey(cameraKey, media)
-    LaunchedEffect(key) { vm.requestThumb(media) }
+    LaunchedEffect(key, epoch) { vm.requestThumb(media) }
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier

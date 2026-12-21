@@ -255,10 +255,23 @@ class AndroidDownloadSinkFactory(
     context: Context,
     private val repository: LocalGalleryRepository,
 ) : DownloadSinkFactory {
-    private val dir = File(context.filesDir, "pending").apply { mkdirs() }
-    override fun open(media: CameraMedia): DownloadSink {
+    private val dir = File(context.filesDir, "pending").apply {
+        mkdirs()
+        pruneOldPartFiles()
+    }
+
+    override fun open(cameraKey: String, media: CameraMedia): DownloadSink {
         dir.mkdirs()
+        val cam = cameraKey.filter { it.isLetterOrDigit() }.take(32).ifBlank { "cam" }
         val safe = media.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-        return AndroidDownloadSink(File(dir, "${media.handle}_$safe.part"), repository)
+        // cameraKey + size isolate temp files so another camera reusing a handle/number can never resume stale bytes.
+        return AndroidDownloadSink(File(dir, "${cam}_${media.handle}_${media.size}_$safe.part"), repository)
+    }
+
+    private fun pruneOldPartFiles() {
+        val cutoff = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000
+        runCatching {
+            dir.listFiles()?.filter { it.isFile && it.name.endsWith(".part") && it.lastModified() < cutoff }?.forEach { it.delete() }
+        }
     }
 }

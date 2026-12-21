@@ -68,6 +68,7 @@ fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val loading by vm.localLoading.collectAsStateWithLifecycle()
     val thumbs by vm.localThumbs.collectAsStateWithLifecycle()
     val sessionState by vm.sessionState.collectAsStateWithLifecycle()
+    val thumbEpoch by vm.thumbEpoch.collectAsStateWithLifecycle()
 
     val entries = remember(localMedia) {
         buildList<LocalEntry> {
@@ -165,6 +166,7 @@ fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             index = entry.index,
                             items = localMedia,
                             thumb = thumbs[entry.local.id],
+                            epoch = thumbEpoch,
                         )
                     }
                 }
@@ -180,8 +182,9 @@ private fun LocalCell(
     index: Int,
     items: List<LocalMedia>,
     thumb: ImageBitmap?,
+    epoch: Int,
 ) {
-    LaunchedEffect(local.id) { vm.requestLocalThumb(local) }
+    LaunchedEffect(local.id, epoch) { vm.requestLocalThumb(local) }
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier
