@@ -208,7 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val subnets = withContext(Dispatchers.Default) { discoveryClient.localSubnets() }
             _discovery.update { it.copy(subnets = subnets) }
             if (subnets.isEmpty()) {
-                _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi / 热点网段，请打开手机热点或手动输入相机 IP") }
+                _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或手动输入相机 IP") }
             }
             val mdns = runCatching { discoveryClient.startMdns { endpoint -> onDiscovered(endpoint, autoConnect) } }.getOrNull()
             mdnsClose = mdns
@@ -224,7 +224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _discovery.update {
                     it.copy(
                         scanning = false,
-                        status = if (it.found.isEmpty()) "未发现相机。请确认相机已加入本机热点并停留在「连接到计算机」模式" else "已发现相机",
+                        status = if (it.found.isEmpty()) "未发现相机。请确认手机已连接相机 Wi-Fi（相机屏幕显示的 SSID），且相机停留在 Wi-Fi 等待连接画面" else "已发现相机",
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -289,7 +289,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun submitManualIp(hostInput: String, portInput: String) {
         val host = hostInput.trim()
         if (SubnetMath.parseIp(host) == null) {
-            _manualIpError.value = "请输入有效的 IPv4 地址，例如 192.168.43.15"
+            _manualIpError.value = "请输入有效的 IPv4 地址，例如 192.168.1.1"
             return
         }
         val port = portInput.trim().toIntOrNull() ?: 15740
@@ -703,7 +703,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pendingNavigateOnConnect = false
         _tab.value = MainTab.CONNECT
         _showSettings.value = false
-        toast("已重置配对身份，请重新搜索并配对相机")
+        toast("已重置配对身份，请重新搜索连接相机")
     }
 
     fun clearThumbCache() {

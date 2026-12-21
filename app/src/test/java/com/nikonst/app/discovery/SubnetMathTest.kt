@@ -24,6 +24,9 @@ class SubnetMathTest {
         assertEquals(253, hosts.size)
         assertEquals("192.168.43.2", hosts.first())
         assertEquals("192.168.43.254", hosts.last())
+        // Camera Wi-Fi APs typically hand the phone 192.168.1.x/24 and live at 192.168.1.1: the first probe target.
+        val cameraAp = SubnetMath.candidateHosts(LocalSubnet("wlan0", "192.168.1.23", 24))
+        assertEquals("192.168.1.1", cameraAp.first())
         assertFalse("192.168.43.1" in hosts)
         assertFalse("192.168.43.0" in hosts)
         assertFalse("192.168.43.255" in hosts)

@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Mock Nikon PTP/IP camera for NikonST development and end-to-end tests.
 
-Default mode emulates a Nikon Z body in "Connect to PC" STA mode:
-  * host pairing via 0x952B / 0x935A (4-digit code, default 4821; first run prints it)
-  * locked standard object ops (0x1008 / 0x100A / 0x101B / 0x9805 / 0x1009 return AccessDenied)
-  * vendor direct-read ops 0x9434 metadata, 0x9421 size, 0x9431 ranged reads, 0x9530 generated preview
-`--mode standard` serves the classic PTP object model instead.
+Default mode emulates the main NikonST flow: the camera is its own Wi-Fi access point
+("Connect to smart device -> Wi-Fi connection" on the camera) and serves the standard PTP object model.
+No host pairing is required; on a real camera the phone joins the SSID/password shown on the camera screen,
+then NikonST scans TCP 15740 (typically 192.168.1.1) and connects.
+
+Compatibility modes reproduce the "Connect to PC" STA path:
+  * --mode direct --pairing digits : locked standard ops + vendor direct-read 0x9434/0x9421/0x9431/0x9530 + 0x952B/0x935A pairing
+  * --mode standard --pairing digits / text : pairing gate in standard mode
 
 Examples:
-  python3 tools/mock_camera/mock_camera.py --reset-pairing --throttle-bps 6000000
-  python3 tools/mock_camera/mock_camera.py --mode standard --pairing off
-  python3 tools/mock_camera/mock_camera.py --fail-first-range-after 1500000   # simulates one link drop
+  # Camera Wi-Fi AP style (primary): standard object model, no pairing, 4 MB/s throttle + one injected link drop
+  python3 tools/mock_camera/mock_camera.py --throttle-bps 4000000 --fail-first-range-after 2500000 --verbose
+  # Compatibility: phone-hotspot / STA "Connect to PC" direct-read mode with 4-digit pairing (code 4821)
+  python3 tools/mock_camera/mock_camera.py --mode direct --pairing digits --reset-pairing --verbose
 """
 from __future__ import annotations
 
@@ -224,7 +228,7 @@ class MockCamera:
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((self.args.host, self.args.port))
         srv.listen(16)
-        log(f"Mock Nikon camera listening on {self.args.host}:{self.args.port} mode={self.mode} pairing={self.pairing} code={self.code}")
+        log(f"Mock Nikon camera listening on {self.args.host}:{self.args.port} mode={self.mode} pairing={self.pairing} code={self.code}" + (" (camera Wi-Fi AP style)" if self.mode == "standard" and self.pairing == "off" else ""))
         if self.paired_guid:
             log(f"Paired host GUID (state): {self.paired_guid[:12]}…")
         while True:
@@ -638,8 +642,8 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=15740)
     parser.add_argument("--media-dir", default=str(ROOT / "media"))
-    parser.add_argument("--mode", choices=["direct", "standard"], default="direct")
-    parser.add_argument("--pairing", choices=["digits", "text", "off"], default="digits")
+    parser.add_argument("--mode", choices=["direct", "standard"], default="standard", help="standard = camera Wi-Fi AP object model (default); direct = Nikon PC/STA direct-read ops")
+    parser.add_argument("--pairing", choices=["digits", "text", "off"], default="off", help="off = camera AP flow (default); digits/text = host pairing for STA/PC modes")
     parser.add_argument("--code", default="4821")
     parser.add_argument("--state-file", default="/tmp/nikonst_mock_state.json")
     parser.add_argument("--reset-pairing", action="store_true")

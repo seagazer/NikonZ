@@ -82,13 +82,13 @@ fun ConnectScreen(
                 .padding(bottom = 28.dp),
         ) {
             Text(
-                "让相机加入手机热点",
+                "让手机连接相机 Wi-Fi",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "原图直传 · 断点续传 · 5 GHz 热点更快更稳",
+                "相机直连 · 原图快传 · 断点续传",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -218,7 +218,7 @@ fun ConnectScreen(
             } else {
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "提示：使用 5 GHz 热点并保持相机靠近手机，可获得更高传输速度。传输中请保持相机开机。",
+                    "提示：传输期间请保持手机连接相机 Wi-Fi（勿切回移动数据），并让相机保持开机；靠近相机可减少干扰。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -466,7 +466,7 @@ private fun FoundCameraCard(endpoint: CameraEndpoint, enabled: Boolean, onClick:
 }
 
 private fun sourceLabel(source: String): String = when (source) {
-    "scan" -> "热点/局域网扫描"
+    "scan" -> "Wi-Fi 扫描"
     "mdns" -> "mDNS"
     "manual" -> "手动输入"
     "recent" -> "上次连接"
@@ -513,15 +513,15 @@ private fun GuideCard() {
                 Text("三步连接相机", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(14.dp))
-            GuideStep("1", "打开手机热点", "在系统设置中开启个人热点。建议选择 5 GHz 频段，热点名称使用英文或数字（例如 NIKONST）。")
-            GuideStep("2", "让相机加入热点", "相机进入 网络菜单 → 连接到计算机（连接到 PC）→ 创建/选择配置文件 → 搜索 Wi-Fi → 选择手机热点 → IP 地址选「自动获得」。")
-            GuideStep("3", "搜索并完成配对", "回到本页点击「搜索相机」。首次连接输入相机屏幕显示的 4 位配对码，配对成功后相机会记住本机。")
+            GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
+            GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
+            GuideStep("3", "打开 NikonST 自动连接", "回到本 App 会自动发现并连接相机（常见地址 192.168.1.1:15740）。若未自动发现，点击「搜索相机」或手动输入该 IP。")
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             Text(
-                "不同机型/固件的菜单名称略有差异；相机「连接至智能设备 → Wi-Fi（STA 模式）」也可使用。若找不到相机，可手动输入其 IP 地址。",
+                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；若找不到相机，可手动输入其 IP 地址。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

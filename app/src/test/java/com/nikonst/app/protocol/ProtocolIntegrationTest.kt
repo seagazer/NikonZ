@@ -240,13 +240,26 @@ class ProtocolIntegrationTest {
     }
 
     @Test
-    fun pairingDisabled_probeReturnsNotAvailable() {
-        val mock = MockNikonCamera(pairingMode = MockNikonCamera.PairingMode.DISABLED).apply { start() }
+    fun pairingDisabled_probeReturnsNotAvailable_andStandardListingWorksLikeCameraAp() {
+        // Camera Wi-Fi AP style (primary NikonST flow): 0x952B is unsupported; standard object listing works without pairing.
+        val mock = MockNikonCamera(pairingMode = MockNikonCamera.PairingMode.DISABLED).apply {
+            addJpeg(1, 120_000, "20261221T091200")
+            addJpeg(2, 90_000, "20261220T180000")
+            start()
+        }
         val (t1, c1) = openClient(mock.port, guid(7))
         try {
             val probe = c1.probePairing()
             assertFalse(probe.available)
             assertEquals(PtpRc.OPERATION_NOT_SUPPORTED, probe.code)
+            val info = c1.loadDeviceInfo()
+            assertEquals("Z 8", info?.model)
+            val listing = c1.listMedia()
+            assertEquals(AccessMode.STANDARD, listing.mode)
+            assertTrue(listing.bulkMetadata)
+            assertEquals(listOf("DSC_0001.JPG", "DSC_0002.JPG"), listing.items.map { it.fileName })
+            val thumb = c1.getThumbnail(listing.items.first())
+            assertTrue(isJpeg(thumb!!))
         } finally {
             t1.close()
             mock.close()

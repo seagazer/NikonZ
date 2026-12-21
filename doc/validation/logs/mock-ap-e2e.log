@@ -1,0 +1,58 @@
+[21:43:41] Mock Nikon camera listening on 0.0.0.0:15740 mode=standard pairing=off code=4821 (camera Wi-Fi AP style)
+[21:43:41] Paired host GUID (state): 1f3a987e2816…
+[21:43:42] InitCommand from 'NikonST-sdkgphone16k' guid=323d7a046b34… -> conn=101 paired=True
+[21:43:42] Event channel established conn=101
+[21:43:42]   op OpenSession tx=0 params=['0x70203cda'] conn=101
+[21:43:42]   op NikonHostPrepare tx=1 params=[] conn=101
+[21:43:42]   op GetDeviceInfo tx=2 params=[] conn=101
+[21:43:42]   op GetStorageIDs tx=3 params=[] conn=101
+[21:43:42]   op GetObjectHandles tx=4 params=['0x10001', '0x0', '0x0'] conn=101
+[21:43:42]   op GetObjectPropList tx=5 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=101
+[21:43:42]   op GetObjectHandles tx=6 params=['0x10001', '0x0', '0x11004000'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=7 params=['0x290003ea'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=8 params=['0x290003e9'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=9 params=['0x90003ec'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=10 params=['0x290003eb'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=11 params=['0x290003ee'] conn=101
+[21:43:42]   op NikonGetLargeThumb tx=12 params=['0x290003ed'] conn=101
+[21:43:58]   op GetPartialObject tx=13 params=['0x290003e9', '0x0', '0x76406'] conn=101
+[21:43:59]   op GetPartialObject tx=14 params=['0x90003ec', '0x0', '0x800000'] conn=101
+[21:43:59] !! injecting link drop after 2500000 bytes of a 8388608 byte payload (conn=101)
+[21:43:59] !! dropping sockets conn=101 after 2500000 bytes
+[21:43:59] Event channel closed conn=101
+[21:43:59] InitCommand from 'NikonST-sdkgphone16k' guid=323d7a046b34… -> conn=103 paired=True
+[21:43:59] Event channel established conn=103
+[21:43:59]   op OpenSession tx=0 params=['0x3142de61'] conn=103
+[21:43:59]   op GetDeviceInfo tx=1 params=[] conn=103
+[21:43:59]   op GetPartialObject tx=2 params=['0x90003ec', '0x2625a0', '0x800000'] conn=103
+[21:44:01]   op GetPartialObject tx=3 params=['0x90003ec', '0xa625a0', '0x1a1d20'] conn=103
+[21:44:02]   op GetPartialObject tx=4 params=['0x290003ee', '0x0', '0x5e9ac0'] conn=103
+[21:44:32]   op CloseSession tx=5 params=[] conn=103
+[21:44:32] Event channel closed conn=103
+[21:44:42] InitCommand from 'NikonST-sdkgphone16k' guid=323d7a046b34… -> conn=105 paired=True
+[21:44:42] Event channel established conn=105
+[21:44:42]   op OpenSession tx=0 params=['0x2b4cfac6'] conn=105
+[21:44:42]   op GetDeviceInfo tx=1 params=[] conn=105
+[21:44:42]   op GetStorageIDs tx=2 params=[] conn=105
+[21:44:42]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=105
+[21:44:42]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=105
+[21:44:42]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=105
+[21:46:27] Event channel closed conn=105
+[21:46:30] InitCommand from 'NikonST-sdkgphone16k' guid=323d7a046b34… -> conn=106 paired=True
+[21:46:30] Event channel established conn=106
+[21:46:30]   op OpenSession tx=0 params=['0x10a2bca7'] conn=106
+[21:46:30]   op GetDeviceInfo tx=1 params=[] conn=106
+[21:46:30]   op GetStorageIDs tx=2 params=[] conn=106
+[21:46:30]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=106
+[21:46:30]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=106
+[21:46:30]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=106
+[21:50:13]   op CloseSession tx=6 params=[] conn=106
+[21:50:13] Event channel closed conn=106
+[21:50:22] InitCommand from 'NikonST-sdkgphone16k' guid=323d7a046b34… -> conn=107 paired=True
+[21:50:22] Event channel established conn=107
+[21:50:22]   op OpenSession tx=0 params=['0x1adbb4b8'] conn=107
+[21:50:22]   op GetDeviceInfo tx=1 params=[] conn=107
+[21:50:22]   op GetStorageIDs tx=2 params=[] conn=107
+[21:50:22]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=107
+[21:50:22]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=107
+[21:50:22]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=107

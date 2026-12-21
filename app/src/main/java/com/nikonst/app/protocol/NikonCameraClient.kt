@@ -126,8 +126,8 @@ class NikonCameraClient(
 
         val code = standard?.lastError?.takeIf { it != 0 } ?: fetch.errorCode.takeIf { it != 0 } ?: PtpRc.ACCESS_DENIED
         val message = when (code) {
-            PtpRc.ACCESS_DENIED -> "相机拒绝了媒体访问（0x200F）。请确认相机处于「连接到计算机 / 连接到 PC」模式，并完成主机配对。"
-            PtpRc.OPERATION_NOT_SUPPORTED -> "当前相机连接模式不支持读取媒体（0x2005）。请改用「连接到计算机 / 连接到 PC」模式后重试。"
+            PtpRc.ACCESS_DENIED -> "相机拒绝了媒体访问（0x200F）。请确认手机连接的是相机 Wi-Fi 且相机处于 Wi-Fi 等待连接画面；若相机要求主机配对，请按弹窗完成配对。"
+            PtpRc.OPERATION_NOT_SUPPORTED -> "当前相机连接模式不支持读取媒体（0x2005）。请重新进入相机的 Wi-Fi 连接等待画面，或改用「连接到计算机 / 连接到 PC」模式后重试。"
             else -> "无法读取相机媒体：${PtpRc.describe(code)}"
         }
         throw CameraAccessException(code, message)

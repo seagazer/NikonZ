@@ -162,31 +162,31 @@ class CameraSessionManager(
         is PtpInitFailException -> if (e.reason == 1) {
             CameraState.Failed(
                 message = "这台相机已绑定其他设备，拒绝了本机连接",
-                hint = "请在相机上进入 网络菜单 → 连接到计算机（连接到 PC）→ 删除原配置文件并重新创建，让相机连接本机热点后再试。",
+                hint = "请确认手机连接的是相机自身 Wi-Fi（相机屏幕显示的 SSID）。若相机处于「连接到计算机 / 连接到 PC」STA 模式，请在相机上删除旧配置并重建后再试。",
                 retryable = true,
                 needsReset = true,
             )
         } else {
-            CameraState.Failed("相机拒绝连接（${e.message}）", hint = "请确认相机处于「连接到计算机」的主机配置/等待连接画面后重试。", retryable = true)
+            CameraState.Failed("相机拒绝连接（${e.message}）", hint = "请确认相机处于 Wi-Fi 等待连接画面（如 连接至智能设备 → Wi-Fi 连接）后重试。", retryable = true)
         }
         is CameraAccessException -> CameraState.Failed(
             message = e.message ?: "相机拒绝了媒体访问",
-            hint = "请确认相机处于「连接到计算机 / 连接到 PC」模式并已加入本机热点；如果相机屏幕正在等待配对，请点击「重新配对」。",
+            hint = "请确认手机连接的是相机 Wi-Fi 且相机处于 Wi-Fi 等待连接画面；如果相机要求主机配对，请点击「重新配对」。",
             retryable = true,
         )
         is PtpTimeoutException -> CameraState.Failed(
             message = "连接相机超时（${e.message}）",
-            hint = "请确认相机已连接本机热点，并停留在「网络 → 连接到计算机」的等待连接画面。",
+            hint = "请确认手机仍连接相机 Wi-Fi（勿自动切回移动数据），且相机停留在 Wi-Fi 连接等待画面。",
             retryable = true,
         )
         is PtpLinkException -> CameraState.Failed(
             message = "无法连接相机：${e.message}",
-            hint = "请确认相机和手机在同一热点、相机端口 15740 可达后重试。",
+            hint = "请确认手机已连接相机 Wi-Fi，且相机 IP 可达（常见 192.168.1.1:15740）后重试。",
             retryable = true,
         )
         else -> CameraState.Failed(
             message = "连接失败：${e.message ?: e.javaClass.simpleName}",
-            hint = "请检查热点与相机连接状态后重试。",
+            hint = "请检查手机与相机 Wi-Fi 的连接状态后重试。",
             retryable = true,
         )
     }
@@ -305,7 +305,7 @@ class CameraSessionManager(
                 pairingLatch = null
                 _state.value = CameraState.Failed(
                     message = "相机未接受配对确认（${PtpRc.describe(code)}）",
-                    hint = "请让相机停留在「连接到计算机 / 连接到 PC」的主机配置向导画面，然后重新搜索连接。",
+                    hint = "请让相机停留在 Wi-Fi 连接 / 主机配置向导画面（不同模式名称不同），然后重新搜索连接。",
                     retryable = true,
                 )
                 return@withLock false
@@ -325,7 +325,7 @@ class CameraSessionManager(
             pairingLatch = null
             _state.value = CameraState.Failed(
                 message = "配对确认失败：${e.message ?: "连接中断"}",
-                hint = "请确认相机仍连接本机热点，然后重新连接。",
+                hint = "请确认手机仍连接相机 Wi-Fi，然后重新连接。",
                 retryable = true,
             )
             return@withLock false
@@ -388,7 +388,7 @@ class CameraSessionManager(
                     pairingPrompt = null
                     pairingLatch = null
                     _state.value = CameraState.Failed(
-                        message = "配对过程中连接中断", hint = "请确认相机仍连接本机热点，然后重新连接。", retryable = true,
+                        message = "配对过程中连接中断", hint = "请确认手机仍连接相机 Wi-Fi，然后重新连接。", retryable = true,
                     )
                     return@withLock
                 }
@@ -408,7 +408,7 @@ class CameraSessionManager(
                 if (!ok && !manualDisconnect) {
                     _state.value = CameraState.Failed(
                         message = "与相机的连接已断开（${error.message ?: "链路中断"}）",
-                        hint = "请确认相机仍连接本机热点，然后点击重试。",
+                        hint = "请确认手机仍连接相机 Wi-Fi，然后点击重试。",
                         retryable = true,
                     )
                 }
@@ -513,7 +513,7 @@ class CameraSessionManager(
             if (!ok && !manualDisconnect) {
                 _state.value = CameraState.Failed(
                     message = "无法重新连接相机",
-                    hint = "已下载的部分会保留。请确认相机仍连接本机热点，然后点击重试。",
+                    hint = "已下载的部分会保留。请确认手机仍连接相机 Wi-Fi，然后点击重试。",
                     retryable = true,
                 )
             }

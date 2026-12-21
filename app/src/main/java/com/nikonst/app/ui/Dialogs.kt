@@ -124,7 +124,7 @@ fun PairingDialog(vm: MainViewModel, state: CameraState) {
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "请勿关闭相机或断开热点，配对完成后会自动连接。",
+                            "请勿关闭相机或断开相机 Wi-Fi，配对完成后会自动连接。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -229,7 +229,7 @@ fun PairingDialog(vm: MainViewModel, state: CameraState) {
 @Composable
 fun ManualIpDialog(vm: MainViewModel) {
     val error by vm.manualIpError.collectAsStateWithLifecycle()
-    val suggestion = remember { vm.lastEndpoint.value?.host ?: "" }
+    val suggestion = remember { vm.lastEndpoint.value?.host ?: "192.168.1.1" }
     var host by rememberSaveable { mutableStateOf(suggestion) }
     var port by rememberSaveable { mutableStateOf("15740") }
 
@@ -240,7 +240,7 @@ fun ManualIpDialog(vm: MainViewModel) {
         text = {
             Column {
                 Text(
-                    "输入相机加入手机热点后获得的 IPv4 地址。可在相机的网络设置/连接信息中查看，常见为 192.168.43.x、192.168.137.x 或 10.x.x.x。",
+                    "输入相机在 Wi-Fi 中的 IPv4 地址。手机连接相机自身 Wi-Fi 时常见为 192.168.1.1；也可在相机的网络设置/连接信息中查看。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -250,7 +250,7 @@ fun ManualIpDialog(vm: MainViewModel) {
                     onValueChange = { host = it.trim() },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("相机 IP 地址") },
-                    placeholder = { Text("例如 192.168.43.15") },
+                    placeholder = { Text("例如 192.168.1.1") },
                     singleLine = true,
                     isError = error != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
@@ -334,6 +334,10 @@ fun SettingsSheet(vm: MainViewModel) {
                 onAction = { confirmReset = true },
             )
             SettingsRow(
+                title = "连接方式",
+                subtitle = "主路径：相机 Wi-Fi（相机 AP，标准 PTP）· 兼容：手机热点/局域网 STA + 直读与主机配对",
+            )
+            SettingsRow(
                 title = "下载位置",
                 subtitle = "系统图库 · Pictures/NikonST",
             )
@@ -363,7 +367,7 @@ fun SettingsSheet(vm: MainViewModel) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "通过 PTP/IP 直连尼康相机：支持「连接到计算机 / 连接到 PC」手机热点 STA 直读模式，以及标准 PTP 对象模式。所有照片均在本机与相机之间直接传输，不上传云端。\n\n本应用为独立第三方工具，与尼康公司无关；SnapBridge 是尼康公司的商标。",
+                "通过 PTP/IP 直连尼康相机：主路径为手机连接相机 Wi-Fi（相机 AP，标准 PTP 对象模式）；同时兼容手机热点 / 同一局域网下「连接到计算机 / 连接到 PC」STA 直读模式。所有照片均在本机与相机之间直接传输，不上传云端。\n\n本应用为独立第三方工具，与尼康公司无关；SnapBridge 是尼康公司的商标。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

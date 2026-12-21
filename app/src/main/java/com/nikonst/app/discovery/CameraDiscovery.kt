@@ -109,9 +109,11 @@ object SubnetMath {
 }
 
 /**
- * Finds a Nikon camera on the phone's hotspot or local Wi-Fi.
- * Primary path: bind TCP probes to each local IPv4 (so hotspot traffic leaves the AP interface, not cellular)
- * and scan port 15740. Secondary path: mDNS `_ptp._tcp` / `_nikon._tcp` for shared routers and camera APs.
+ * Finds a Nikon camera on the current Wi-Fi network.
+ * Primary path: bind TCP probes to each local IPv4 (so traffic leaves the connected Wi-Fi interface even when
+ * Android keeps cellular as the default network for an internet-less camera AP) and scan port 15740.
+ * Camera Wi-Fi APs usually sit at 192.168.1.1, which is the first host scanned in a 192.168.1.0/24 subnet.
+ * mDNS `_ptp._tcp` / `_nikon._tcp` is an additional discovery path for routers / camera APs that advertise it.
  */
 class CameraDiscovery(context: Context) {
     private val appContext = context.applicationContext
@@ -163,7 +165,8 @@ class CameraDiscovery(context: Context) {
                                         CameraEndpoint(
                                             host = host,
                                             port = port,
-                                            localAddress = null,
+                                            // Bind to the local Wi-Fi address too: an internet-less camera AP might not be Android's default route.
+                                            localAddress = SubnetMath.localAddressForHost(host, SubnetMath.enumerateLocalSubnets()),
                                             displayName = serviceInfo.serviceName?.takeIf { it.isNotBlank() },
                                             source = "mdns",
                                         )
@@ -194,7 +197,7 @@ class CameraDiscovery(context: Context) {
         isActive: () -> Boolean,
     ): CameraEndpoint? = withContext(Dispatchers.IO) {
         if (subnets.isEmpty()) {
-            progress("未检测到可用的 Wi-Fi 或热点网络接口")
+            progress("未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi")
             return@withContext null
         }
         val pool = Executors.newFixedThreadPool(48) { r -> Thread(r, "nikonst-probe").apply { isDaemon = true } }

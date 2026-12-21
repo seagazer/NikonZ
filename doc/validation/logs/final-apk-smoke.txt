@@ -1,14 +1,14 @@
-== Final APK smoke test ==
-2026-12-21 20:59:33
+== Final APK smoke test (corrected camera Wi-Fi AP primary flow) ==
+2026-12-21 21:46:27
 APK: app/build/outputs/apk/debug/app-debug.apk
-size: 63322427 bytes
-sha256: 341cdf704443846abb031ff430843badcf90799f431d4cdae757a5f682023583
+size: 63182140 bytes
+sha256: 336e2ff880c986f803cb10b39f34919888c8be13dd52f2895689bf3c9b01139a
 Success
 -- visible texts:
 text="Z 8 (Mock)"
-text="尼康直读 · 0x9431 · 6 个文件 · 19.7 MB"
+text="标准 PTP 对象模式 · 6 个文件 · 19.7 MB"
 text="全部 6"
 -- resumed activity:
-    topResumedActivity=ActivityRecord{100485174 u0 com.nikonst.app/.MainActivity t26}
+    topResumedActivity=ActivityRecord{214625856 u0 com.nikonst.app/.MainActivity t38}
 -- FATAL EXCEPTION count in recent logcat:
 0

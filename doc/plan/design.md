@@ -10,13 +10,14 @@
 |---|---|---|---|---|
 | A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
 | A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF Entry 表、独立 EOI 边界） | L3 | 13/13 通过；全套 31/31 |
-| A3 | 直读与标准协议会话 | 进程内 Mock 相机集成测试：直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008 | L3 | 7/7 通过 |
+| A3 | 标准（主路径）与直读（兼容）协议会话 | 进程内 Mock 相机集成测试：相机 AP 风格（`pairing=DISABLED`）下 `0x952B` 返回不支持、无需配对即可标准列表/缩略图；直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008 | L3 | 7/7 通过 |
 | A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
 | A5 | 发现算法 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序 | L3 | 5/5 通过 |
-| A6 | 模拟器完整用户旅程 | Pixel_10 模拟器 + 主机 mock：自动发现 → 配对码 4821 → 直读相册 → 预览 → 多选 → 下载（注入断线）→ 自动续传 → 全部完成 → 本地图库/NEF 预览；MediaStore 查询核对 | L3 | 通过（截图/日志见 `validation/`） |
-| A7 | 标准模式实机流（模拟） | mock `--mode standard`：标准模式标识、0x9805 批量、0x101B 下载落盘 | L3 | 通过 |
-| A8 | MD3 视觉与交互 | 14 张模拟器截图（亮/暗、弹窗、底部面板、队列、空/有数据） | L3（模拟器视觉） | 通过，非设计稿评审 |
-| A9 | 真机 + 真实 5 GHz 热点吞吐与兼容性 | 真机执行 README 验收清单；记录字节/墙钟、成功率、日志 | L4 | **未验证（挂起 P1）** |
+| A6 | 模拟器完整用户旅程（相机 Wi‑Fi AP 主路径） | Pixel_10 模拟器 + 默认 mock（标准 PTP、无需配对）：引导 → 搜索自动发现 `10.0.2.2:15740` → `0x952B` 探测不支持 → `0x9805` 标准相册 → 预览 → 多选 → `0x101B` 下载（注入 2.5 MB 断线）→ 自动续传 → 全部完成 → 本地图库/NEF 预览；MediaStore 查询核对 | L3 | 通过（`logs/mock-ap-e2e.log`、截图 01–13） |
+| A7 | 标准模式实机流（模拟） | 默认 mock 即标准模式：标准模式标识、0x9805 批量、0x101B 下载落盘、0x90C4 缩略图 | L3 | 通过 |
+| A7b | 兼容路径（手机热点/局域网 STA：直读 + 配对码） | mock `--mode direct --pairing digits`：4 位配对码 4821 → 事件 0x4008 → 同 GUID 重连 → 0x9434 直读列表 → 0x9431 注入断线续传 → 落盘；配对文本形态与降级由单测覆盖 | L3 | 通过（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、`compat-sta-*.png`） |
+| A8 | MD3 视觉与交互 | 13 张主路径截图 + 2 张兼容路径截图（亮/暗、引导、弹窗、底部面板、队列、本地 NEF） | L3（模拟器视觉） | 通过，非设计稿评审 |
+| A9 | 真机相机 Wi‑Fi（相机 AP）吞吐与兼容性 | 真机执行 `real-camera-checklist.md`；记录 SSID/网关 IP、切网行为、字节/墙钟、成功率、日志 | L4 | **未验证（挂起 P1）** |
 
 > “吞吐快”的用户要求在本设计中被拆成可检查的机制指标（P2–P4：批量元数据 1 RTT、8 MB 分段、断线可恢复），真机绝对吞吐仍待 L4。
 
@@ -59,7 +60,7 @@
 | 数据/存储 | `data/AppPreferences.kt`、`LocalGalleryRepository.kt`、`ThumbnailStore.kt` | GUID/配对/上次端点；MediaStore 发布/查询/删除/分享；缩略图内存 LRU+磁盘 |
 | 应用/状态 | `NikonStApp.kt`、`AppContainer.kt`、`MainViewModel.kt` | 轻量手工依赖容器；UI 状态、发现流程、缩略图调度、选择、查看器、设置 |
 | UI | `ui/Theme.kt`、`NikonStRoot.kt`、`ConnectScreen.kt`、`CameraGalleryScreen.kt`、`TransferScreen.kt`、`LocalScreen.kt`、`ViewerScreen.kt`、`Dialogs.kt`、`Components.kt` | MD3 主题与全部界面 |
-| 模拟相机工具 | `tools/mock_camera/mock_camera.py`、`prepare_media.py`、`media/` | 独立 Python PTP/IP 相机：直读/标准、配对、限速、断线注入、媒体样本 |
+| 模拟相机工具 | `tools/mock_camera/mock_camera.py`、`prepare_media.py`、`media/` | 独立 Python PTP/IP 相机：默认模拟相机 Wi‑Fi AP（标准 PTP、无配对），可选直读+配对兼容、限速、断线注入、媒体样本 |
 
 ### 2.2 并发与线程模型
 
@@ -71,13 +72,13 @@
 
 ## 3. 连接与主机配对
 
-### 3.1 发现
+### 3.1 发现（主路径：手机连接相机 Wi‑Fi / 相机 AP）
 
-1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。
+1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。相机 Wi‑Fi AP 通常给手机分配 `192.168.1.x/24`，相机自身为 `192.168.1.1`——候选列表从网络地址 +1 开始，因此它天然是第一个探测目标（单测断言）。
 2. 对每个候选地址，用 `Socket.bind(localIp, 0)` 绑定源地址后 `connect(host, 15740, timeout=250ms)`；命中首个开放端口即返回 `CameraEndpoint(host, 15740, localAddress=localIp, source="scan")`。
-3. 并行启动 NSD：`_ptp._tcp.` 与 `_nikon._tcp.`，过滤 link-local/本机地址，获取 MulticastLock；回调的端点 `localAddress=null`（走默认 Wi-Fi 路由）。
+3. 并行启动 NSD：`_ptp._tcp.` 与 `_nikon._tcp.`，过滤 link-local/本机地址，获取 MulticastLock；解析出的端点同样用 `SubnetMath.localAddressForHost` 绑定匹配的 Wi‑Fi 源地址（相机 AP 无互联网时默认路由可能仍在蜂窝）。
 4. 手动 IP：校验 IPv4 与端口；用 `SubnetMath.localAddressForHost` 匹配本机子网源地址；否则不绑定。
-5. 自动连接：每次扫描只尝试第一个发现端点；失败后保底手动点卡片/「快速连接」/手动 IP。
+5. 自动连接：App 初始启动自动扫描并只尝试第一个发现端点；失败后保底手动点卡片/「上次连接」/手动 IP。手动断开后回到连接页不自动扫描/重连。
 
 ### 3.2 连接与握手（`PtpIpConnection.open`）
 
@@ -87,8 +88,9 @@
 4. 数据阶段：`dataIn(op, params, maxBytes)` 支持 `StartData(u64)` → `Data/EndData` 流式回调（64 KB 缓冲），校验 txId、声明长度、`EndData` 后才接受 OK；`GetObject` 单文件上限 8 GB；控制包最大 64 MB；单帧最大 2 GB。命令通道上的 Ping/事件在等待期间被应答/分发。
 5. 错误语义：PTP 错误码作为返回值（非异常），传输/协议/超时异常关闭 socket 并通过 `onLinkLost` 通知一次；`close(closeSession=true)` 尽力发 CloseSession（150 ms 抢锁 + 800 ms 超时），配对/重连前用 `closeSession=false`。
 
-### 3.3 配对状态与两种形态（ADR-008）
+### 3.3 配对状态与两种形态（ADR-008；仅当相机要求时触发）
 
+- 主路径（相机 Wi‑Fi AP / 智能设备模式）通常**无需主机配对**：首次连接仍在 OpenSession 后第一笔发 `0x952B` 探测，若返回不支持/取消等非 OK 则直接继续 `GetDeviceInfo` + 标准列表；只有返回有效配对提示时才进入配对弹窗（兼容「连接到计算机 / 连接到 PC」STA 模式）。
 - 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；`0x935A` 确认成功后即写入（此时相机已记住本机 GUID，即使相机重启网络导致重连稍慢，下次连接也应跳过配对探测），之后成功重连并列出媒体时会再次写入；未探测配对而直接列表成功时也写入。设置里可重置身份（新 GUID + 清空配对表）。
 - 未配对/要求重配时在**新会话 OpenSession 后第一笔**发 `0x952B`：
   - 返回 `u32 n + n 个 0..9 字节` → `PairingPrompt.EnterCode(code)`；UI 要求输入相机屏幕显示的 n 位数字，本地比对一致才发 `0x935A(param=0x2001)`；成功后等待事件 `0x4008`（最长 8 秒），随后不 CloseSession 直接断开。
@@ -187,7 +189,7 @@ chunked(method):
 
 | 页签 | 关键内容 | 关键交互 |
 |---|---|---|
-| 连接 | 标题区「让相机加入手机热点」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡 | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
+| 连接 | 标题区「让手机连接相机 Wi‑Fi」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP（默认预填 `192.168.1.1` 或上次端点）；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡（相机开启 Wi‑Fi 连接显示 SSID/密码 → 手机 WLAN 连接该 SSID → 打开 NikonST 自动连接） | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
 | 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标 | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
 | 传输 | 汇总卡（速度/状态/总进度/完成计数）；筛选 Chip；任务卡（缩略图、状态行、进度条、字节、取消/重试/移除） | 取消/重试/移除；重试全部失败；清除已结束；点已完成→本地查看器 |
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
@@ -196,20 +198,20 @@ chunked(method):
 - 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案 + 「取消配对」；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
 - 连接失败卡：`needsReset` 提示重建相机配置；有上次端点时提供「重试连接」「重新配对」「重新搜索」，无端点时提供「重新搜索」。
 - 去重与手动断开：已下载（完成任务或本地同名同大小副本）的照片在批量/单张下载时自动跳过并提示；手动断开后不自动扫描/重连，回到连接页仅显示搜索/上次连接/发现卡片。
-- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
+- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、连接方式（主路径相机 Wi‑Fi AP / 兼容 STA+直读+配对）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
 - 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
-- 文案：简体中文；菜单名称保留「连接到计算机（连接到 PC）」双写法；「连接到 PC」等提示与错误均有下一步指引。
+- 文案：简体中文；主引导按相机 Wi‑Fi 流程（「连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接」→ 手机 WLAN 连 SSID/密码 → 打开 App）；兼容说明保留「连接到计算机（连接到 PC）」双写法；错误提示围绕相机 Wi‑Fi 保持连接、勿自动切移动数据与相机等待画面给出下一步。
 
 ## 7. 安全、隐私与兼容性边界
 
 - 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES）；无定位权限、无存储写权限（MediaStore 自持文件）、无账号、无第三方 SDK 遥测。
 - 所有照片仅在手机与相机之间传输；不上传云端；模拟器/主机 mock 仅用于开发测试。
 - 无 BLE、无云端账号、无遥测；调试日志只写 logcat（默认 `log` 为空 lambda，不落盘敏感信息）。
-- 兼容边界：未验证的真实机型/固件、热点 AP 接口可见性、后台进程存活、>2 GB 标准模式续传（会回退整文件）等见 `parked.md` 与 `assumptions.md`。
+- 兼容边界：未验证的真实机型/固件、相机 AP 的 SSID/网关 IP 与 `0x952B` 实际响应、无互联网 Wi‑Fi 下各厂商 ROM 的路由/自动切移动数据行为、后台进程存活、>2 GB 标准模式续传（会回退整文件）等见 `parked.md` 与 `assumptions.md`。
 
 ## 8. 风险与后续
 
-1. **L4 真机缺口**是最大风险：优先按 README 验收清单在真实 Z 机身 + 5 GHz 热点测试并记录分块接受度/吞吐/配对形态。
+1. **L4 真机缺口**是最大风险：优先按 `real-camera-checklist.md` 在真实 Z 机身相机 Wi‑Fi（AP 显示 SSID/密码）与真机手机上测试，记录网关 IP、`0x952B` 实际响应、系统切网行为、分块接受度/吞吐。
 2. 后台下载：按 B2 增补 ForegroundService 与任务持久化。
 3. 真实文件名/EXIF 拍摄时间/RAW 渲染等体验项：按真机反馈增量改进。
 4. 包体：`material-icons-extended` 可替换为少量自绘/按需图标以缩小 debug APK。
