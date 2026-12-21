@@ -343,6 +343,15 @@ private fun CameraCell(
             )
         }
 
+        // Grey-black scrim marks already-downloaded photos while keeping the check badge and selection ring legible.
+        if (downloaded) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.46f)),
+            )
+        }
+
         val kindLabel = when (media.kind) {
             MediaKind.RAW -> "RAW"
             MediaKind.VIDEO -> "视频"

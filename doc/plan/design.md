@@ -9,7 +9,7 @@
 | 编号 | 验收项 | 测量/判定方法 | 级别 | 结果 |
 |---|---|---|---|---|
 | A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
-| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、配对数字/文本、日期、JPEG 提取、嵌入预览（EXIF IFD1、MakerNote PreviewIFD、封闭 JPEG 段、MPF Entry 表、独立 EOI 边界） | L3 | 13/13 通过；全套 35/35 |
+| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、协议数字/文本、日期、JPEG 提取、嵌入预览、EXIF Orientation/相机/镜头/曝光与截断容错 | L3 | 13/13 + ExifReader 3/3；全套 38/38 |
 | A3 | 标准（主路径）与直读（兼容）协议会话 | 进程内 Mock 相机集成测试：相机 AP 风格（`pairing=DISABLED`）下列表优先直接标准列表/缩略图；直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008；注入 SocketFactory 验证命令/事件双通道与 InitEventAck 后 Probe/Pong（ADR-012） | L3 | 8/8 通过 |
 | A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
 | A5 | 发现算法与相机 AP 选择 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序、相机 AP 网关选择、NIKON/未 validated 判定、同子网判断 | L3 | 8/8 通过 |
@@ -53,11 +53,11 @@
 
 | 模块 | 关键文件 | 职责 |
 |---|---|---|
-| 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpIpConnection.kt`、`NikonCameraClient.kt`、`DirectPreviewParser.kt`、`Models.kt` | PTP/IP 帧与事务、流式数据阶段、事件/心跳、设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、直读/标准媒体与下载操作 |
+| 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpIpConnection.kt`、`NikonCameraClient.kt`、`DirectPreviewParser.kt`、`ExifReader.kt`、`Models.kt` | PTP/IP 帧与事务、流式数据阶段、事件/心跳、设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、EXIF 方向/拍摄参数解析、直读/标准媒体与按需读取操作 |
 | 连接编排 | `connection/CameraSessionManager.kt`、`CameraState.kt` | 单会话所有权、GUID 主机注册、两种配对形态、重连、TransferCamera 实现 |
 | 发现 | `discovery/CameraDiscovery.kt`、`WifiNetworks.kt` | 本机 IPv4 子网枚举/源地址匹配、相机 AP 网关直连候选、Wi‑Fi `Network` 的 SocketFactory 绑定、15740 并发探测（仅回退）、NsdManager mDNS、MulticastLock |
 | 传输 | `transfer/TransferEngine.kt`、`TransferModels.kt`、（测试）`MockNikonCamera.kt` | 队列、分块降级、方法回退、`.part` 续传、重连预算、速度/ETA、状态快照 |
-| 数据/存储 | `data/AppPreferences.kt`、`LocalGalleryRepository.kt`、`ThumbnailStore.kt` | GUID/配对/上次端点；MediaStore 发布/查询/删除/分享；缩略图内存 LRU+磁盘 |
+| 数据/存储 | `data/AppPreferences.kt`、`LocalGalleryRepository.kt`、`ThumbnailStore.kt`、`WifiPerfLock.kt` | GUID/配对/上次端点；MediaStore 发布/查询/删除/分享、本地全尺寸解码；缩略图方向旁文件+内存 LRU+磁盘；传输期间 Wi‑Fi 低延迟锁 |
 | 应用/状态 | `NikonStApp.kt`、`AppContainer.kt`、`MainViewModel.kt` | 轻量手工依赖容器；UI 状态、发现流程、缩略图调度、选择、查看器、设置 |
 | UI | `ui/Theme.kt`、`NikonStRoot.kt`、`ConnectScreen.kt`、`CameraGalleryScreen.kt`、`TransferScreen.kt`、`LocalScreen.kt`、`ViewerScreen.kt`、`Dialogs.kt`、`Components.kt` | MD3 主题与全部界面 |
 | 模拟相机工具 | `tools/mock_camera/mock_camera.py`、`prepare_media.py`、`media/` | 独立 Python PTP/IP 相机：默认模拟相机 Wi‑Fi AP（标准 PTP、无配对），可选直读+配对兼容、限速、断线注入、媒体样本 |
@@ -117,17 +117,21 @@
 - 两条路径均失败：按错误码给出访问被拒/模式不支持/存储不可用提示。
 - 排序：拍摄时间降序、再按 handle 降序；`captureTime` 优先拍摄日期，其次修改日期；解析 `yyyyMMdd'T'HHmmss` 与 `yyyy:MM:dd HH:mm:ss`。
 
-### 4.2 缩略图与预览
+### 4.2 缩略图、查看器高清图与照片信息
 
-| 模式 | 网格缩略图 | 查看器大预览 |
-|---|---|---|
-| 标准 | `0x90C4` 大缩略图（仅当能力列表明显不支持时跳过）→ `0x100A GetThumb`；结果做 JPEG 截取 | 同左；再回退 `0x9530` 机身生成预览 |
-| 直读 | 读文件头（`0x9431`，≤256 KB，LRU 缓存 32 个文件头）→ `DirectPreviewParser` 找内嵌 JPEG 区间 → 选 8–400 KB 内最大者（默认 ≤400 KB 最大）→ 区间超头部再 `0x9431` 精确读取；无内嵌且整文件完整于头部则用主图；否则 `0x9530` | 选 ≤6 MB 的最大内嵌 JPEG；否则 `0x9530`；再退缩略图 |
+| 场景 | 数据来源 |
+|---|---|
+| 网格缩略图（标准） | `0x90C4` 大缩略图（Z6II 实测 640×424、无 EXIF）→ `0x100A GetThumb`；方向由 `NikonCameraClient.getOrientation` 读原图 32 KB 前缀（标准 `0x101B` / 直读 `0x9431`）解析 EXIF Orientation，再用 `ThumbnailStore` 按 1–8 旋转/翻转；`.ori` 旁文件缓存，已有旧缩略图缺旁文件时补取一次 |
+| 网格缩略图（直读兼容） | 读文件头（`0x9431`，≤256 KB）→ `DirectPreviewParser` 找内嵌 JPEG 区间 → 选 8–400 KB 最大者 → 区间超头再 `0x9431` 读取；无内嵌且整文件在头部则用主图；方向同取原图 EXIF |
+| 相机查看器（未下载） | `CameraSessionManager.fetchViewerImage`：JPEG 取**完整原图**（8 MB 分块 `0x101B`，失败切 `0x9431`；进度回调节流 1%）；RAW 取 256 KB 头 + 最大内嵌 JPEG（≤6 MB，范围超头再按需读取）；视频/其它回退 `0x90C4`；返回字节 + `PhotoExif`（方向/相机/镜头/快门/光圈/ISO/焦距/分辨率） |
+| 相机查看器（已下载）/本地查看器 | `LocalGalleryRepository.loadFullImage`：JPEG/HEIF 流式采样解码 ≤2560 px + EXIF 方向；RAW 提取最大内嵌 JPEG 并按 EXIF 方向解码；视频用 MediaStore 帧；EXIF 详情一并解析 |
 
+- 查看器解码：`ThumbnailStore.decodeSampled` 以长边决定 2 的幂 `inSampleSize`（6048×4024 → sample 2 → 3024×2012 → 缩放 ≤2560）再应用 EXIF 方向，避免整幅 24 MP 解码峰值；内存保留最多 3 张（当前 + 下一张）；仅预取下一张，且传输进行时当前页等传输结束、不做预取。
+- `ExifReader`：支持 JPEG APP1 Exif 与 TIFF/NEF 头；IFD0（Orientation/Make/Model/ExifIFD 指针）与 ExifIFD（DateTimeOriginal、ExposureTime、FNumber、ISO、FocalLength、LensModel、PixelX/Y）；所有偏移越界安全，截断前缀只取可解析字段。
 - `DirectPreviewParser`：TIFF/EXIF IFD 遍历（SubIFDs、ExifIFD、JPEGInterchangeFormat/Length、MakerNote `Nikon\0`+4 字节+TIFF 头、`0x0011 PreviewIFD`）、MPF（`MPF\0` TIFF，`0xB002` MPEntry 表）、JPEG 主图按段走到 SOS 后在熵数据中找 EOI、以及嵌套封闭 JPEG 段扫描；限制区间 ≤6 MB。
-- `0x9530`：type 0 失败才试 type 1；偏移 0 起每块 10,240 字节，首次响应的第 2 个参数为预览总长（≤32 MB）；成功后粘滞可用，失败粘滞不可用。
-- 客户端缓存：`ThumbnailStore` 磁盘缓存（SHA-1 文件名，`cacheDir/camera_thumbs_v1`）+ 内存 LRU（缩略图 24 MB、预览 48 MB、本地 24 MB）；ViewModel 暴露给 UI 的 map 严格上限 60 项；解码时按长边采样（缩略图 360 px，预览 ≤1800 px）。
-- 本地 RAW：`LocalGalleryRepository.loadThumbnail` 在系统 `loadThumbnail` 失败时读取文件头，用同一 `DirectPreviewParser` 提取嵌入 JPEG 解码。
+- `0x9530`：type 0 失败才试 type 1；偏移 0 起每块 10,240 字节，首次响应的第 2 个参数为预览总长（≤32 MB）；成功后粘滞可用，失败粘滞不可用（作为旧回退保留在 `NikonCameraClient`）。
+- 缓存：`ThumbnailStore` 磁盘缩略图（SHA-1 文件名 + `.ori` 方向旁文件，`cacheDir/camera_thumbs_v1`）+ 内存 LRU（缩略图 24 MB、本地缩略图 24 MB）；ViewModel 暴露给 UI 的缩略图 map 上限 60 项；查看器图由 `ViewerImage` map 管理（上限 3 张，含缩略图占位/进度/错误/EXIF/是否原图）。
+- 本地 RAW：`LocalGalleryRepository.loadThumbnail` 在系统 `loadThumbnail` 失败时读取文件头，用同一 `DirectPreviewParser` 提取嵌入 JPEG 并按 EXIF 方向解码。
 
 ## 5. 传输引擎（`TransferEngine`）
 
@@ -190,28 +194,29 @@ chunked(method):
 | 页签 | 关键内容 | 关键交互 |
 |---|---|---|
 | 连接 | 标题区「让手机连接相机 Wi‑Fi」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP（默认预填 `192.168.1.1` 或上次端点）；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡（相机开启 Wi‑Fi 连接显示 SSID/密码 → 手机 WLAN 连接该 SSID → 打开 NikonST 自动连接） | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
-| 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标 | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
+| 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标；已下载项覆盖半透明灰黑遮罩（勾标、角标、选择圈在遮罩之上） | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
 | 传输 | 汇总卡（速度/状态/总进度/完成计数）；筛选 Chip；任务卡（缩略图、状态行、进度条、字节、取消/重试/移除） | 取消/重试/移除；重试全部失败；清除已结束；点已完成→本地查看器 |
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
 
-- 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号）+ 左右圆钮 + 图片 `transformable` 缩放平移（1–5×，双指与平移）+ 底部面板（文件名、大小、信息胶囊、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度+取消+传输队列）/ 失败（继续下载+传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
+- 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号/信息按钮）+ `HorizontalPager` 左右滑动切换上一张/下一张（**无左右箭头按钮**）+ 每页 `ZoomableImage`（缩略图占位 + 进度徽标；双指缩放 1–5×、双击 2.5×/复位、放大后单指平移；未放大时单指滑动交给 Pager）+ 底部面板（文件名、大小、信息胶囊含「左右滑动切换」、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度+取消+传输队列）/ 失败（继续下载+传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
+- 照片信息弹层（`ModalBottomSheet`）：文件名、类型、大小、分辨率（按 EXIF 方向）、拍摄时间（优先 EXIF DateTimeOriginal）、相机、镜头、快门、光圈、ISO、焦距、状态或位置；数据来自当前查看器图的 `PhotoExif`（加载完成后实时出现）。
 - 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案 + 「取消配对」；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
 - 连接失败卡：`needsReset` 提示重建相机配置；有上次端点时提供「重试连接」「重新配对」「重新搜索」，无端点时提供「重新搜索」。
 - 去重与手动断开：已下载（完成任务或本地同名同大小副本）的照片在批量/单张下载时自动跳过并提示；手动断开后不自动扫描/重连，回到连接页仅显示搜索/上次连接/发现卡片。
-- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、连接方式（主路径相机 Wi‑Fi AP / 兼容 STA+直读+配对）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
+- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、连接方式（主路径相机 Wi‑Fi AP / 兼容 STA+直读+配对）、相机热点速度说明（Z6II 2.4 GHz 约 2 MB/s；更快可走「连接到 PC」+ 5 GHz 热点）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
 - 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
 - 文案：简体中文；主引导按相机 Wi‑Fi 流程（「连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接」→ 手机 WLAN 连 SSID/密码 → 打开 App）；兼容说明保留「连接到计算机（连接到 PC）」双写法；错误提示围绕相机 Wi‑Fi 保持连接、勿自动切移动数据与相机等待画面给出下一步。
 
 ## 7. 安全、隐私与兼容性边界
 
-- 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES）；无定位权限、无存储写权限（MediaStore 自持文件）、无账号、无第三方 SDK 遥测。
-- 所有照片仅在手机与相机之间传输；不上传云端；模拟器/主机 mock 仅用于开发测试。
+- 仅申请网络相关权限（INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE / NEARBY_WIFI_DEVICES）；其中 `CHANGE_WIFI_STATE` 仅用于传输期间持有 `WIFI_MODE_FULL_LOW_LATENCY` Wi‑Fi 锁；无定位权限、无存储写权限（MediaStore 自持文件）、无账号、无第三方 SDK 遥测。
+- 所有照片仅在手机与相机之间传输；不上传云端；EXIF 仅本地解析用于方向显示与「照片信息」弹层；模拟器/主机 mock 仅用于开发测试。
 - 无 BLE、无云端账号、无遥测；调试日志只写 logcat（默认 `log` 为空 lambda，不落盘敏感信息）。
-- 兼容边界：未验证的真实机型/固件、相机 AP 的 SSID/网关 IP 与 `0x952B` 实际响应、无互联网 Wi‑Fi 下各厂商 ROM 的路由/自动切移动数据行为、后台进程存活、>2 GB 标准模式续传（会回退整文件）等见 `parked.md` 与 `assumptions.md`。
+- 兼容边界：未验证的其他机型/固件、相机 AP 的 SSID/网关 IP 与 `0x952B` 实际响应、无互联网 Wi‑Fi 下各厂商 ROM 的路由/自动切移动数据行为、后台进程存活、>2 GB 标准模式续传（会回退整文件）、STA 5 GHz 真实吞吐等见 `parked.md` 与 `assumptions.md`。
 
 ## 8. 风险与后续
 
-1. **L4 真机缺口**是最大风险：优先按 `real-camera-checklist.md` 在真实 Z 机身相机 Wi‑Fi（AP 显示 SSID/密码）与真机手机上测试，记录网关 IP、`0x952B` 实际响应、系统切网行为、分块接受度/吞吐。
+1. **性能目标与真机差异**：Z6II 相机 AP 真机已跑通（L4）但实测约 1.8–2.1 MB/s（2412 MHz/54 Mbps 硬件上限），未达 ≥10 MB/s 建议目标；下一步在 Z6II 上验证「连接到 PC」+ 手机 5 GHz 热点兼容路径的吞吐；其他机型/固件按 `real-camera-checklist.md` 复测。
 2. 后台下载：按 B2 增补 ForegroundService 与任务持久化。
-3. 真实文件名/EXIF 拍摄时间/RAW 渲染等体验项：按真机反馈增量改进。
+3. 其他体验项：查看器内视频播放、本地图库按拍摄日期分组（EXIF/MediaStore DATE_TAKEN）按真机反馈增量改进。
 4. 包体：`material-icons-extended` 可替换为少量自绘/按需图标以缩小 debug APK。

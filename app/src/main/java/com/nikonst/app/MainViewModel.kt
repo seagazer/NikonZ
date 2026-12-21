@@ -10,6 +10,7 @@ import com.nikonst.app.connection.CameraSessionManager
 import com.nikonst.app.connection.CameraState
 import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.data.LocalMedia
+import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.discovery.LocalSubnet
 import com.nikonst.app.discovery.SubnetMath
 import com.nikonst.app.discovery.WifiNetworks
@@ -17,12 +18,14 @@ import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.PairingPrompt
+import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,8 +62,6 @@ data class CameraViewerState(
     val cameraKey: String,
     val items: List<CameraMedia>,
     val index: Int,
-    val preview: ImageBitmap? = null,
-    val loading: Boolean = true,
 ) {
     val current: CameraMedia get() = items[index]
 }
@@ -68,11 +69,20 @@ data class CameraViewerState(
 data class LocalViewerState(
     val items: List<LocalMedia>,
     val index: Int,
-    val preview: ImageBitmap? = null,
-    val loading: Boolean = true,
 ) {
     val current: LocalMedia get() = items[index]
 }
+
+/** In-app viewer image state for one item; [bitmap] is the sharp decode, [thumb] the cached grid placeholder. */
+data class ViewerImage(
+    val bitmap: ImageBitmap? = null,
+    val thumb: ImageBitmap? = null,
+    val loading: Boolean = true,
+    val progress: Float? = null,
+    val error: String? = null,
+    val exif: PhotoExif? = null,
+    val fullResolution: Boolean = false,
+)
 
 sealed interface ViewerState {
     data class Camera(val state: CameraViewerState) : ViewerState
@@ -121,6 +131,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _viewer = MutableStateFlow<ViewerState?>(null)
     val viewer: StateFlow<ViewerState?> = _viewer.asStateFlow()
 
+    private val _viewerImages = MutableStateFlow<Map<String, ViewerImage>>(emptyMap())
+    val viewerImages: StateFlow<Map<String, ViewerImage>> = _viewerImages.asStateFlow()
+
     private val _pairingError = MutableStateFlow<String?>(null)
     val pairingError: StateFlow<String?> = _pairingError.asStateFlow()
 
@@ -149,9 +162,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val localThumbLoading: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private var scanJob: Job? = null
     private var mdnsClose: Closeable? = null
-    private var viewerJob: Job? = null
+    private val viewerImageLock = Any()
+    private var viewerWanted: List<ViewerTarget> = emptyList()
+    private var viewerWorker: Job? = null
     private var autoConnectKey: String? = null
     private var pendingNavigateOnConnect = false
+
+    private data class ViewerTarget(
+        val key: String,
+        val cameraKey: String? = null,
+        val camera: CameraMedia? = null,
+        val local: LocalMedia? = null,
+    )
+
+    companion object {
+        private const val VIEWER_MAX_DIM = 2560
+        private const val MAX_VIEWER_IMAGES = 3
+    }
 
     init {
         viewModelScope.launch {
@@ -185,8 +212,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 previousDone = done
             }
         }
+        viewModelScope.launch {
+            transfer.snapshot.collect { snap ->
+                if (snap.isTransferring) container.wifiPerfLock.acquire() else container.wifiPerfLock.release()
+            }
+        }
         refreshLocal()
         startScan(autoConnect = true)
+    }
+
+    override fun onCleared() {
+        container.wifiPerfLock.release()
+        super.onCleared()
     }
 
     // ---------------------------------------------------------------- navigation
@@ -360,6 +397,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnect() {
         stopScan()
         pendingNavigateOnConnect = false
+        closeViewer()
+        _viewerImages.value = emptyMap()
         session.disconnect()
         _tab.value = MainTab.CONNECT
     }
@@ -431,7 +470,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val bmp = thumbSemaphore.withPermit {
                     while (isActive && transfer.snapshot.value.isTransferring) delay(300)
-                    thumbnails.loadCameraThumb(key) { session.fetchThumbnail(media) }
+                    // The camera's 640px large thumbnail has no EXIF; orientation comes from the original's header.
+                    thumbnails.loadCameraThumb(
+                        key = key,
+                        orientationFetcher = { session.fetchOrientation(media) },
+                        fetcher = { session.fetchThumbnail(media) },
+                    )
                 }
                 if (bmp != null) {
                     putCameraThumb(key, bmp)
@@ -602,93 +646,191 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- viewer
 
+    fun cameraViewerKey(cameraKey: String, media: CameraMedia): String = "cam|$cameraKey|${media.handle}|${media.size}"
+
+    fun localViewerKey(local: LocalMedia): String = "local|${local.id}|${local.size}"
+
     fun openCameraViewer(items: List<CameraMedia>, index: Int) {
         val connected = session.state.value as? CameraState.Connected ?: return
+        if (items.isEmpty()) return
         val state = CameraViewerState(cameraKey = connected.cameraKey, items = items, index = index.coerceIn(0, items.lastIndex))
         _viewer.value = ViewerState.Camera(state)
-        loadCameraViewer(state)
-    }
-
-    private fun loadCameraViewer(state: CameraViewerState) {
-        viewerJob?.cancel()
-        viewerJob = viewModelScope.launch {
-            val media = state.items.getOrNull(state.index) ?: return@launch
-            val previewKey = "${state.cameraKey}|preview|${media.handle}|${media.size}"
-            val tKey = thumbKey(state.cameraKey, media)
-            var bmp: ImageBitmap? = thumbnails.getPreview(previewKey) ?: thumbnails.getThumb(tKey)
-            if (bmp == null) {
-                val local = localCopyOf(media)
-                if (local != null) bmp = thumbnails.loadLocalPreview(gallery, "local|${local.id}|1800", local.uri, 1800)
-            }
-            if (bmp == null) {
-                while (isActive && transfer.snapshot.value.isTransferring) delay(250)
-                bmp = thumbnails.loadCameraPreview(previewKey) { session.fetchPreview(media) }
-                if (bmp == null) bmp = thumbnails.loadCameraThumb(tKey) { session.fetchThumbnail(media) }
-            }
-            val cur = _viewer.value
-            if (cur is ViewerState.Camera && cur.state.items.getOrNull(cur.state.index)?.handle == media.handle && cur.state.cameraKey == state.cameraKey) {
-                _viewer.value = ViewerState.Camera(cur.state.copy(preview = bmp, loading = false))
-            }
-        }
+        focusCameraViewer(state.cameraKey, items, state.index)
     }
 
     fun openLocalViewer(items: List<LocalMedia>, index: Int) {
         if (items.isEmpty()) return
         val state = LocalViewerState(items = items, index = index.coerceIn(0, items.lastIndex))
         _viewer.value = ViewerState.Local(state)
-        loadLocalViewer(state)
+        focusLocalViewer(items, state.index)
     }
 
-    private fun loadLocalViewer(state: LocalViewerState) {
-        viewerJob?.cancel()
-        viewerJob = viewModelScope.launch {
-            val local = state.items.getOrNull(state.index) ?: return@launch
-            var bmp = thumbnails.loadLocalPreview(gallery, "local|${local.id}|1800", local.uri, 1800)
-            if (bmp == null) bmp = gallery.loadThumbnail(local.uri, 720)
-            val cur = _viewer.value
-            if (cur is ViewerState.Local && cur.state.items.getOrNull(cur.state.index)?.id == local.id) {
-                _viewer.value = ViewerState.Local(cur.state.copy(preview = bmp, loading = false))
-            }
-        }
-    }
-
-    fun viewerNext() {
+    /** Called by the viewer pager when the visible page changes. */
+    fun setViewerIndex(index: Int) {
         when (val cur = _viewer.value) {
             is ViewerState.Camera -> {
-                val next = (cur.state.index + 1).coerceAtMost(cur.state.items.lastIndex)
-                if (next == cur.state.index) return
-                val state = cur.state.copy(index = next, preview = null, loading = true)
-                _viewer.value = ViewerState.Camera(state)
-                loadCameraViewer(state)
+                if (index !in cur.state.items.indices) return
+                if (cur.state.index != index) _viewer.value = ViewerState.Camera(cur.state.copy(index = index))
+                focusCameraViewer(cur.state.cameraKey, cur.state.items, index)
             }
             is ViewerState.Local -> {
-                val next = (cur.state.index + 1).coerceAtMost(cur.state.items.lastIndex)
-                if (next == cur.state.index) return
-                val state = cur.state.copy(index = next, preview = null, loading = true)
-                _viewer.value = ViewerState.Local(state)
-                loadLocalViewer(state)
+                if (index !in cur.state.items.indices) return
+                if (cur.state.index != index) _viewer.value = ViewerState.Local(cur.state.copy(index = index))
+                focusLocalViewer(cur.state.items, index)
             }
             null -> Unit
         }
     }
 
-    fun viewerPrev() {
-        when (val cur = _viewer.value) {
-            is ViewerState.Camera -> {
-                val prev = (cur.state.index - 1).coerceAtLeast(0)
-                if (prev == cur.state.index) return
-                val state = cur.state.copy(index = prev, preview = null, loading = true)
-                _viewer.value = ViewerState.Camera(state)
-                loadCameraViewer(state)
+    fun retryViewerImage(key: String) {
+        val cur = _viewer.value ?: return
+        _viewerImages.update { map ->
+            val old = map[key] ?: return@update map
+            map + (key to old.copy(loading = true, progress = null, error = null))
+        }
+        when (cur) {
+            is ViewerState.Camera -> focusCameraViewer(cur.state.cameraKey, cur.state.items, cur.state.index)
+            is ViewerState.Local -> focusLocalViewer(cur.state.items, cur.state.index)
+        }
+    }
+
+    private fun focusCameraViewer(cameraKey: String, items: List<CameraMedia>, index: Int) {
+        val cur = items.getOrNull(index) ?: return
+        val wanted = ArrayList<ViewerTarget>(2)
+        wanted.add(ViewerTarget(cameraViewerKey(cameraKey, cur), cameraKey = cameraKey, camera = cur))
+        // Prefetch only the next photo: full originals are 10+ MB, so keep background Wi-Fi use bounded.
+        items.getOrNull(index + 1)?.let { wanted.add(ViewerTarget(cameraViewerKey(cameraKey, it), cameraKey = cameraKey, camera = it)) }
+        focusViewer(wanted)
+    }
+
+    private fun focusLocalViewer(items: List<LocalMedia>, index: Int) {
+        val cur = items.getOrNull(index) ?: return
+        val wanted = ArrayList<ViewerTarget>(3)
+        wanted.add(ViewerTarget(localViewerKey(cur), local = cur))
+        items.getOrNull(index + 1)?.let { wanted.add(ViewerTarget(localViewerKey(it), local = it)) }
+        items.getOrNull(index - 1)?.let { wanted.add(ViewerTarget(localViewerKey(it), local = it)) }
+        focusViewer(wanted)
+    }
+
+    private fun focusViewer(wanted: List<ViewerTarget>) {
+        synchronized(viewerImageLock) {
+            viewerWanted = wanted
+            // Seed placeholders with whatever thumbnails the grids already hold.
+            for (t in wanted) {
+                if (_viewerImages.value[t.key] == null) {
+                    val thumb = when {
+                        t.local != null -> _localThumbs.value[t.local.id] ?: thumbnails.getLocal("localthumb|${t.local.id}")
+                        t.cameraKey != null && t.camera != null -> {
+                            val tk = thumbKey(t.cameraKey, t.camera)
+                            _cameraThumbs.value[tk] ?: thumbnails.getThumb(tk)
+                        }
+                        else -> null
+                    }
+                    putViewerImage(t.key, ViewerImage(thumb = thumb, loading = true))
+                }
             }
-            is ViewerState.Local -> {
-                val prev = (cur.state.index - 1).coerceAtLeast(0)
-                if (prev == cur.state.index) return
-                val state = cur.state.copy(index = prev, preview = null, loading = true)
-                _viewer.value = ViewerState.Local(state)
-                loadLocalViewer(state)
+            if (viewerWorker?.isActive != true) {
+                viewerWorker = viewModelScope.launch { drainViewerQueue() }
             }
-            null -> Unit
+        }
+    }
+
+    private suspend fun drainViewerQueue() {
+        try {
+            while (currentCoroutineContext().isActive && _viewer.value != null) {
+                val next = synchronized(viewerImageLock) {
+                    val transferring = transfer.snapshot.value.isTransferring
+                    val candidate = viewerWanted.withIndex().firstOrNull { (i, t) ->
+                        (i == 0 || !transferring) && run {
+                            val st = _viewerImages.value[t.key]
+                            st == null || st.loading
+                        }
+                    }?.value
+                    if (candidate == null) viewerWorker = null
+                    candidate
+                } ?: break
+                if (_viewerImages.value[next.key] == null) putViewerImage(next.key, ViewerImage(loading = true))
+                loadViewerTarget(next)
+            }
+        } finally {
+            val job = currentCoroutineContext()[Job]
+            synchronized(viewerImageLock) { if (viewerWorker === job) viewerWorker = null }
+        }
+    }
+
+    private fun putViewerImage(key: String, image: ViewerImage) {
+        _viewerImages.update { old ->
+            val merged = LinkedHashMap(old)
+            merged[key] = image
+            if (merged.size > MAX_VIEWER_IMAGES) {
+                val keep = synchronized(viewerImageLock) { viewerWanted.map { it.key }.toSet() }
+                val iterator = merged.keys.iterator()
+                while (merged.size > MAX_VIEWER_IMAGES && iterator.hasNext()) {
+                    val k = iterator.next()
+                    if (k != key && k !in keep) iterator.remove()
+                }
+            }
+            merged
+        }
+    }
+
+    private suspend fun loadViewerTarget(target: ViewerTarget) {
+        try {
+            val local = target.local
+            if (local != null) {
+                val res = gallery.loadFullImage(local.uri, isRaw = local.isRaw, isVideo = local.isVideo, maxDim = VIEWER_MAX_DIM)
+                val thumb = _viewerImages.value[target.key]?.thumb
+                if (res != null) {
+                    putViewerImage(
+                        target.key,
+                        ViewerImage(bitmap = res.bitmap, thumb = thumb, loading = false, exif = res.exif, fullResolution = !local.isRaw && !local.isVideo),
+                    )
+                } else {
+                    putViewerImage(target.key, ViewerImage(thumb = thumb, loading = false, error = "无法读取该文件"))
+                }
+                return
+            }
+            val media = target.camera ?: return
+            val cameraKey = target.cameraKey
+            // Prefer an already-downloaded local copy: instant, full resolution and no extra Wi-Fi traffic.
+            val localCopy = if (cameraKey != null) localCopyOf(media) else null
+            if (localCopy != null) {
+                val res = gallery.loadFullImage(localCopy.uri, isRaw = localCopy.isRaw, isVideo = localCopy.isVideo, maxDim = VIEWER_MAX_DIM)
+                if (res != null) {
+                    val thumb = _viewerImages.value[target.key]?.thumb
+                    putViewerImage(
+                        target.key,
+                        ViewerImage(bitmap = res.bitmap, thumb = thumb, loading = false, exif = res.exif, fullResolution = !localCopy.isRaw && !localCopy.isVideo),
+                    )
+                    return
+                }
+            }
+            while (currentCoroutineContext().isActive && transfer.snapshot.value.isTransferring) delay(250)
+            val data = session.fetchViewerImage(media) { progress ->
+                val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
+                if (cur.loading) putViewerImage(target.key, cur.copy(progress = progress))
+            }
+            val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
+            if (data == null) {
+                putViewerImage(target.key, cur.copy(loading = false, error = "无法加载高清预览"))
+                return
+            }
+            val bmp = withContext(Dispatchers.Default) {
+                ThumbnailStore.decodeSampled(data.bytes, VIEWER_MAX_DIM, data.exif.orientation)
+            }
+            if (bmp != null) {
+                putViewerImage(
+                    target.key,
+                    ViewerImage(bitmap = bmp, thumb = cur.thumb, loading = false, exif = data.exif, fullResolution = data.fullResolution),
+                )
+            } else {
+                putViewerImage(target.key, cur.copy(loading = false, error = "无法解码该图片"))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val cur = _viewerImages.value[target.key] ?: ViewerImage(loading = true)
+            putViewerImage(target.key, cur.copy(loading = false, error = e.message ?: "加载失败"))
         }
     }
 
@@ -716,8 +858,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeViewer() {
-        viewerJob?.cancel()
         _viewer.value = null
+        synchronized(viewerImageLock) { viewerWanted = emptyList() }
     }
 
     // ---------------------------------------------------------------- settings
@@ -740,6 +882,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetHostIdentity() {
         prefs.resetHostIdentity()
+        closeViewer()
+        _viewerImages.value = emptyMap()
         session.disconnect()
         pendingNavigateOnConnect = false
         _tab.value = MainTab.CONNECT

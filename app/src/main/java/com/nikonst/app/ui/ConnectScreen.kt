@@ -521,7 +521,7 @@ private fun GuideCard() {
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             Text(
-                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；若找不到相机，可手动输入其 IP 地址。",
+                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；相机机身热点较慢（如 Z6II 仅 2.4 GHz）时，可让相机改用该模式接入手机 5 GHz 热点以提升速度。若找不到相机，可手动输入其 IP 地址。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

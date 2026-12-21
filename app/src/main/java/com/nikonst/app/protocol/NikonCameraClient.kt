@@ -29,6 +29,8 @@ class NikonCameraClient(
             return v
         }
 
+        private const val ORIENTATION_PREFIX_BYTES = 32 * 1024
+
         val mediaComparator: Comparator<CameraMedia> = compareByDescending<CameraMedia> { it.captureTimeMillis ?: Long.MIN_VALUE }
             .thenByDescending { it.handle }
     }
@@ -446,6 +448,48 @@ class NikonCameraClient(
 
     fun getPreview(media: CameraMedia): ByteArray? =
         if (mode == AccessMode.DIRECT) directPreview(media) else standardPreview(media)
+
+    // ---------------------------------------------------------------- on-demand reading (viewer / EXIF)
+
+    fun readPrefix(media: CameraMedia, length: Int): ByteArray? {
+        val size = media.size
+        val len = if (size > 0) minOf(length.toLong(), size).toInt() else length
+        if (len <= 0) return null
+        return readRange(media, 0L, len)
+    }
+
+    fun readRange(media: CameraMedia, offset: Long, length: Int, timeoutMs: Int = 15_000): ByteArray? {
+        if (offset < 0 || length <= 0) return null
+        val out = ByteArrayOutputStream(minOf(length, 256 * 1024))
+        var res = readRangeInto(media, offset, length, timeoutMs) { b, o, l -> out.write(b, o, l) }
+        if (!res.isOk || out.size() == 0) {
+            if (mode != AccessMode.DIRECT) {
+                out.reset()
+                res = fetchNikonPartialEx(media.handle, offset, length, timeoutMs) { b, o, l -> out.write(b, o, l) }
+            }
+        }
+        if (!res.isOk || out.size() == 0) return null
+        return out.toByteArray()
+    }
+
+    fun readRangeInto(
+        media: CameraMedia,
+        offset: Long,
+        length: Int,
+        timeoutMs: Int = 30_000,
+        onData: (ByteArray, Int, Int) -> Unit,
+    ): PtpDataResult = if (mode == AccessMode.DIRECT) {
+        fetchNikonPartialEx(media.handle, offset, length, timeoutMs, onData)
+    } else {
+        fetchPartialObject(media.handle, offset, length, timeoutMs, onData)
+    }
+
+    /** EXIF orientation (1..8) of the original object; needs only a small header prefix. Null when unavailable. */
+    fun getOrientation(media: CameraMedia): Int? {
+        if (media.kind == MediaKind.VIDEO || media.kind == MediaKind.OTHER) return 1
+        val head = readPrefix(media, ORIENTATION_PREFIX_BYTES) ?: return null
+        return ExifReader.orientation(head)
+    }
 
     private fun standardThumbnail(media: CameraMedia): ByteArray? {
         val large = tryNikonLargeThumb(media.handle)

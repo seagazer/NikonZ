@@ -1,6 +1,6 @@
 # 验证报告: NikonST 1.0
 
-日期: 2026-12-21（含用户流程更正后的最终复测；22:12 真机 Z6II AP 失败分析与 ADR-012 修复后于 22:28 重新构建/冒烟）。范围: 本机 JVM 测试 + Android 模拟器端到端（模拟尼康相机，默认相机 Wi‑Fi AP 风格；兼容路径为 STA 直读+配对）+ 真实手机/真实 Z6II 的有限联调记录（§4.7 成功到 OpenSession，§4.8 失败现象与诊断）。**未包含真实相机上完成列目录/下载的 L4 验证（挂起，见 §6）**。
+日期: 2026-12-21（含用户流程更正、真机 Z6II AP 联调成功与 5 项体验修复）。范围: 本机 JVM 测试 + Android 模拟器端到端（模拟尼康相机，默认相机 Wi‑Fi AP 风格；兼容路径为 STA 直读+配对）+ 真实手机/真实 Z6II 联调（§4.7 真机到 Mac mock 握手/OpenSession；§4.8 22:12 失败与 ADR-012 修复；**§4.9 真实 Z6II 相机 AP 端到端成功（L4）**与 ADR-013 反馈修复的 L3 验证）。新构建的 UI/EXIF 真机实际表现与 5 GHz STA 吞吐仍见 §6 挂起项。
 
 > **流程更正说明 (user, 2026-12-21)**：主流程已由「手机开热点、相机加入」更正为「相机开启 Wi‑Fi 连接（显示 SSID/密码）→ 手机连接相机 Wi‑Fi → 打开 App」。本报告的 §4.1–§4.4 为更正后**主路径**（相机 AP 风格 mock：标准 PTP、无配对）的重新验证与截图；§4.5 保留原 STA 直读+配对兼容路径的验证记录；`independent-review.md` 是更正前快照的审阅记录，其发现均仍适用且已修复。
 
@@ -13,7 +13,7 @@
 | Android SDK | compileSdk 36（SDK 36.1, Android 16），build-tools 37.0.0 |
 | 模拟器 | `Pixel_10` AVD：Android 17（API 37）Google APIs Play Store 镜像，1080×2424，arm64；headless `-no-window -gpu swiftshader_indirect` |
 | 模拟相机 | `tools/mock_camera/mock_camera.py`（主机 `0.0.0.0:15740`，模拟器经 `10.0.2.2` 访问）；**默认 `--mode standard --pairing off`（相机 AP 风格）**；媒体 6 个（5 JPEG + 1 NEF 结构 TIFF），共 19.7 MB 标称 / 18.4 MB 实传集合 |
-| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（63,265,695 字节 ≈ 60.3 MiB；最终 SHA-256 `d2198d7bff60b360d589f74591d26a75dd9b377aaf0a2a613bbc1f329ee7eb1c`，2026-12-21 22:27 构建，含 ADR-011 + ADR-012：列表优先、650ms 事件通道等待、AP 网关直连、Wi‑Fi Network 绑定 socket、事件通道 Probe/Pong、诊断日志）。主路径截图/日志 01–13 采集自 21:39 构建（同主流程，当时首次连接仍发一次 `0x952B` 探测）；最终 APK 已在模拟器冒烟（`logs/final-apk-smoke-adr012.txt`，22:28）并 22:28 安装到真机（§4.7/§4.8）。前一版 `b9ae909e…`（22:02，63,198,524 字节）的真机记录见 §4.7/§4.8 |
+| 应用 | `com.nikonst.app` 1.0.0 debug，`app/build/outputs/apk/debug/app-debug.apk`（63,346,000 字节 ≈ 60.3 MiB；最终 SHA-256 `648a6dcc6b0a88cae11401029bfab9e7fbca592d473d9cfe619f7b9c972ae63c`，2026-12-21 22:51 构建，含 ADR-011/012/013）。22:56 已安装到真机；主路径截图/日志 01–13 采集自 21:39 构建，新查看器/方向/遮罩截图 14–19 采集自本构建（§4.9）。**真实 Z6II 端到端成功**由 22:27 构建 `d2198d7b…`（63,265,695 字节）完成（§4.9，`logs/real-z6ii-ap-success-2232.txt`）；22:12 失败现象见 §4.8 |
 
 ## 2. 构建（L2）
 
@@ -21,14 +21,14 @@
 $ ./gradlew :app:assembleDebug
 BUILD SUCCESSFUL
 $ ls -lh app/build/outputs/apk/debug/app-debug.apk
-60M   (63,265,695 bytes)
+60M   (63,346,000 bytes)
 $ ./gradlew :app:testDebugUnitTest
-BUILD SUCCESSFUL   (35/35)
+BUILD SUCCESSFUL   (38/38)
 $ ./gradlew :app:lintDebug
 BUILD SUCCESSFUL   (0 errors / 14 warnings / 1 hint)
 ```
 
-说明：lint 14 项警告均为版本更新提示、KTX 建议、Modifier 参数顺序、`mipmap-anydpi-v26` 目录可合并、`NsdManager.resolveService`/`allNetworks` 弃用等非阻断项；首次 lint 的 `CoarseFineLocation` 错误已通过移除未使用的 `ACCESS_FINE_LOCATION` 修复（App 不申请定位权限）。最终 APK（22:27，含 ADR-012 改动）已重新安装并在模拟器冒烟（`logs/final-apk-smoke-adr012.txt`：默认 AP 风格 mock 自动连接、`pairingProbe=false`、`initPong=true`、6 文件相册、无 FATAL）。
+说明：lint 14 项警告均为版本更新提示、KTX 建议、Modifier 参数顺序、`mipmap-anydpi-v26` 目录可合并、`NsdManager.resolveService`/`allNetworks` 弃用等非阻断项；首次 lint 的 `CoarseFineLocation` 错误已通过移除未使用的 `ACCESS_FINE_LOCATION` 修复（App 不申请定位权限；新增的 `CHANGE_WIFI_STATE` 为普通权限，仅用于传输期间 Wi‑Fi 低延迟锁）。最终 APK（22:51，含 ADR-013）已在模拟器验证方向/查看器/遮罩/本地查看器（§4.9）；前一版 `d2198d7b…`（22:27）已在本机冒烟（`logs/final-apk-smoke-adr012.txt`）并在真实 Z6II 上联调成功（§4.9）。
 
 ## 3. JVM 测试（L3）
 
@@ -40,7 +40,8 @@ BUILD SUCCESSFUL   (0 errors / 14 warnings / 1 hint)
 | `protocol.ProtocolIntegrationTest` | 8 | 进程内 `MockNikonCamera`：标准模式 0x9805 批量 + 0x90C4/0x100A + 0x1009 流式 + 0x101B；无批量回退 0x1008 + 目录递归；直读模式锁标准命令 → 0x9434/0x9421/0x9431/0x9530 与 NEF 嵌入预览；**相机 AP 风格（pairing=DISABLED）：0x952B 返回 NotSupported 后无需配对直接标准列表/缩略图**；数字配对 + 0x4008 + 同 GUID 重连 + 异 GUID `InitFail(1)`；文本配对；事件等待；**注入 SocketFactory 验证命令/事件双通道均由其创建且 `initPong=true`（ADR-012）** | 通过 |
 | `transfer.TransferEngineTest` | 6 | 直读 2 MB 上限拒绝 → 8→4→2 MB 降级完成（请求序列 `[6000000, 4MiB, 2MiB, 2MiB, 1805696]`）；直读 1.2 MB 处断链 → 重连续传完成；标准 0x101B；0x101B 被拒切 0x9431；全不支持回退 0x1009 整文件；已完成任务不重复入队 | 通过 |
 | `discovery.SubnetMathTest` | 8 | IPv4 解析/格式化、/24 与 /28 候选主机、/16 截断、**相机 AP `192.168.1.x/24` 时 `192.168.1.1` 为首个探测目标**、源地址匹配优先级、接口排序；**相机 AP 网关选择（子网内网关优先 / 无网关取 `192.168.1.1` / 拒绝非子网网关）、相机 AP 判定（NIKON SSID 或未 validated）、同子网判断（ADR-012）** | 通过 |
-| **合计** | **35** | — | **35/35 通过** |
+| `protocol.ExifReaderTest` | 3 | JPEG APP1 Exif 与 TIFF/NEF 头解析：Orientation（8/6）、Make/Model、LensModel、DateTimeOriginal、ExposureTime、FNumber、ISO、FocalLength、PixelX/Y；截断/非法输入安全回退 orientation=1（真实 Z6II JPEG 前 128 KB 另经临时脚本复核一致） | 通过 |
+| **合计** | **38** | — | **38/38 通过** |
 
 ## 4. Android 模拟器端到端（L3）
 
@@ -130,7 +131,21 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **判读（最可能原因，待真机复测确认）**: ① 裸 TCP 探测占用了 Z6II 唯一的 PTP/IP 客户端槽位，导致 23 ms 后真实连接的 `InitCommandRequest` 未被处理，相机约 5 秒超时后显示「无法连接」并退出 Wi‑Fi（E11：N-link/ZENCHE 均记录尼康单 PTP/IP 客户端与探测污染槽位）；② App 只绑定了源 IP，未把 socket 绑定到相机 Wi‑Fi `Network`（无互联网相机 AP 下蜂窝可能仍是默认路由，E11 两项目均用 `Network.getSocketFactory()`）。已排除：初始化包字段（与 libgphoto2/ZENCHE/N-link 逐字节一致）、650 ms 等待（尚未到事件通道阶段）。
 - **修复（ADR-012）**: 相机 AP 主路径直接对 Wi‑Fi 网关发起真实 PTP/IP 握手（无裸探测；仅网关 TCP 未建立时回退 mDNS/扫描）；命令/事件/扫描 socket 优先由匹配 Wi‑Fi `Network.getSocketFactory()` 创建；事件通道 InitEventAck 后立即 Probe 并等 Pong（≤1.5 s，容错），之后 `soTimeout=0`；增加 `[wifi …]`、`ap direct`、`wifiNetworkBound`、`发送 InitCommandRequest`、`initPong` 诊断日志与「相机可能已退出 Wi‑Fi 模式」提示。
 - **修复后 L3 验证**: 35/35 单测（含注入 SocketFactory 的命令/事件双通道集成测试与 3 项相机 AP 选择单测）；lint 0 errors / 14 warnings / 1 hint；新 APK（22:27，63,265,695 字节，`d2198d7b…`）模拟器主路径冒烟成功（`logs/final-apk-smoke-adr012.txt`：`scan subnets=eth0:10.0.2.15/24` → `10.0.2.2:15740` → `wifiNetworkBound=false`（模拟器为 eth0/cellular）→ `InitCommandAck` → 650 ms → `事件通道已建立 (initPong=true)` → `OpenSession 0x2001` → 6 文件）。新 APK 22:28 已 `adb install -r` 到真机。
-- **未验证（L4）**: 修复后的 AP 网关直连与 Wi‑Fi Network 绑定分支尚未在真实 Z6II 上复测（模拟器网络为 eth0/cellular，无法覆盖 Wi‑Fi 分支）；真机复测步骤与预期日志见 `parked.md` P7 与 `real-camera-checklist.md`。
+- **未验证（L4）**: 修复后的 AP 网关直连与 Wi‑Fi Network 绑定分支尚未在真实 Z6II 上复测（模拟器网络为 eth0/cellular，无法覆盖 Wi‑Fi 分支）；后续真机复测结果见 §4.9。
+
+### 4.9 真实 Z6II 相机 AP 端到端成功（L4）与 5 项反馈修复的 L3 验证（2026-12-21 22:32–22:56）
+
+- **L4 端到端成功（ADR-012 确认）**: 用户手机（Xiaomi 14 Pro）连接真实 Z6II 相机 AP `NIKON_Z_6_2_95782` 后打开 NikonST（22:27 构建 `d2198d7b…`）。日志 `logs/real-z6ii-ap-success-2232.txt`：
+  - `scan subnets=wlan0:192.168.1.2/24 [wifi local=192.168.1.2/24 gw=192.168.1.1 validated=false]` → `ap direct 192.168.1.1:15740 local=192.168.1.2`（无裸 TCP 扫描）。
+  - `命令通道已连接 … (wifiNetworkBound=true)` → `发送 InitCommandRequest 主机名=NikonST-23127PN0CC` → `InitCommandAck connection=1 camera=Z_6_2_8095782`（23 ms）→ 650 ms → `事件通道已建立 (initPong=true)` → `OpenSession 0x2001` → `GetDeviceInfo 535 字节` → `GetObjectPropList 207390 字节` → `connect ok mode=STANDARD items=176 pairingProbe=false`。
+  - `NikonGetLargeThumb` 返回 50–163 KB / 640×424 / **无 EXIF** 的 JPEG；`0x101B GetPartialObject` 以 8 MB 分块下载（日志含 50 次调用，如 `22:35:10.095 / 15.419 / 19.634 / 23.502 / 27.384 / 31.470`，每块约 3.9–4.6 s，约 1.8–2.1 MB/s）；手机 `/sdcard/Pictures/NikonST/` 见 `DSC_3823.JPG` 11,251,969 字节、`DSC_3834.JPG` 10,925,866 字节、…、`DSC_3856.MP4` 281,199,528 字节（用户确认连接成功并反馈下载/查看问题）。
+  - 实测环境：`dumpsys wifi` 记录 `Frequency: 2412 MHz, Wi‑Fi standard: legacy, Link speed: 54 Mbps`；从手机拉取原图 EXIF：6048×4024、Orientation 8（`DSC_3823`）/ 1（`DSC_3841`）、`NIKON Z 6_2`、`NIKKOR Z 24-70mm f/4 S`、f/4、1/8 s（或 1/60 s）、ISO 800、70 mm；拉取的 40 个 `0x90C4` 缓存缩略图均为 640×424/640×360 且无 Exif APP1。
+- **修复（ADR-013）**: `ExifReader` + 32 KB 原图前缀解析方向/EXIF（`.ori` 旁文件缓存）并作用于缩略图与查看器解码；查看器 `HorizontalPager` 左右滑动（移除箭头按钮）+ 双指 1–5×/双击 2.5× 缩放与放大后平移 + 缩略图占位与进度徽标；相机查看器按需取完整 JPEG（8 MB 分块 `0x101B`，失败切 `0x9431`）/RAW 最大内嵌 JPEG/已下载本地副本；照片信息底部弹层（文件名/类型/大小/分辨率/拍摄时间/相机/镜头/快门/光圈/ISO/焦距/状态或位置）；已下载网格灰黑遮罩；传输期间 Wi‑Fi 低延迟锁；App 内 2.4 GHz 速度提示与 5 GHz STA 兼容路径说明。
+- **L3 验证（新 APK `648a6dcc…`，22:51 构建）**: 38/38 单测（含 `ExifReaderTest` 3 项，并用真实 Z6II JPEG 前 128 KB 复核）；lint 0 errors / 14 warnings / 1 hint；模拟器：
+  - 标准 mock 6 文件连接/列表；点图后查看器按需取完整图（日志 `GetPartialObject 193703` / `484358` 等）并预取下一张；
+  - 把真实 Z6II 11,251,969 字节、EXIF Orientation=8 的 JPEG 经 `/tmp` 临时 mock 副本作为 DSC_1003 提供（未改仓库 `tools/mock_camera`，测试后已删除并恢复原 mock）：网格缩略图按方向旋转（对照原 `0x90C4` 横向预览）；查看器竖拍正立全图；照片信息显示 `4024 × 6048`、`2026-12-06 17:33`、`NIKON Z 6_2`、`NIKKOR Z 24-70mm f/4 S`、`1/8 s`、`f/4`、`ISO 800`、`70 mm`（截图 15–16）；
+  - 左右滑动切到下一张（索引 2/6，截图 17）；双击 2.5× 放大（截图 18）；下载后网格单元出现灰黑遮罩且勾标/选择圈保留（截图 14）；本地查看器高分辨率正立显示 1400×2097 并带详情（截图 19）。
+- **待真机复测（新构建）**: `648a6dcc…` 已于 22:56 安装到 Xiaomi 14 Pro；上述方向/查看器/遮罩与 10–13 MB 原图加载耗时、Wi‑Fi 锁在真实 Z6II 上的表现待用户复测。速度预期：Z6II AP 仍受 2412 MHz/54 Mbps 上限约束约 2 MB/s（与 SnapBridge 同级）；更高吞吐需验证「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点的兼容路径（本轮未测）。
 
 ## 5. 验证过程中发现并修复的问题
 
@@ -141,16 +156,17 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | 本地 NEF 缩略图/预览为占位 | 本地网格 NEF 显示占位图标 | 系统不解析 NEF/合成 TIFF | `loadThumbnail` 失败时用 `DirectPreviewParser` 提取内嵌 JPEG 解码 | 截图 08–09（含「RAW 原片」标签） |
 | 系统返回键直接退出 | 查看器/其他页签按返回退出 Activity | 未加返回拦截 | 根界面加 `BackHandler`（查看器→关闭；选择→清除；其他页签→连接） | 模拟器验证（§4.4） |
 | Lint `CoarseFineLocation` 错误 | `lintDebug` 报 FINE 定位权限缺少 COARSE | 清单保留了未使用的 `ACCESS_FINE_LOCATION` | 移除该权限（App 不使用定位；NSD/组播不需要） | `lintDebug --rerun-tasks` 0 errors |
-| **真机 Z6II 提示「连接未完成」** | 用户反馈：手机连相机 Wi‑Fi `NIKON_Z_6_2_95782` 后打开 App 连接失败；手机旧 APK 为 21:34 旧构建；无诊断日志 | ① 手机装的是纠正前旧 APK；② 旧版首次连接先发 `0x952B` 且 0ms 建事件通道、握手不重试（部分尼康机身在 0ms 时会复位事件通道，E10）；③ 缺日志无法确认具体子错误 | ADR-011：列表优先（仅列表被拒/空未知时重开会话先发 0x952B）；固定 650ms 事件通道等待；握手链路错误重试 1 次；App 写入 `NikonSt` logcat；模拟器回归主路径（pairingProbe=false）与配对回退（0x200F→重开→0x952B）均通过；新 APK 安装到真机并验证扫描/握手/OpenSession | 模拟器 L3 通过；真机到 Mac mock 验证到 OpenSession（锁屏冻结，§4.7）；真实 Z6II 全流程待解锁复测（P7） |
+| **真机 Z6II 提示「连接未完成」** | 用户反馈：手机连相机 Wi‑Fi `NIKON_Z_6_2_95782` 后打开 App 连接失败；手机旧 APK 为 21:34 旧构建；无诊断日志 | ① 手机装的是纠正前旧 APK；② 旧版首次连接先发 `0x952B` 且 0ms 建事件通道、握手不重试（部分尼康机身在 0ms 时会复位事件通道，E10）；③ 缺日志无法确认具体子错误 | ADR-011：列表优先（仅列表被拒/空未知时重开会话先发 0x952B）；固定 650ms 事件通道等待；握手链路错误重试 1 次；App 写入 `NikonSt` logcat；模拟器回归主路径（pairingProbe=false）与配对回退（0x200F→重开→0x952B）均通过；新 APK 安装到真机并验证扫描/握手/OpenSession | 模拟器 L3 通过；真机到 Mac mock 验证到 OpenSession（锁屏冻结，§4.7）；真实 Z6II 全流程后续于 §4.9 通过（ADR-012） |
 | 独立审阅 15 项（Critical 1 / High 5 / Medium 6 / Low 3） | 见 `independent-review.md`：`.part` 跨相机误续传、重连自我取消、断开竞态、手动断开自动扫描、已下载重复入队、MPF/EOI、配对语义/取消、失败卡重新配对、文档口径等 | 设计/实现缺陷与文档漂移 | 逐项修复（`.part` 加 cameraKey+size；重连临时 transport 仅成功后发布；非阻塞断开与挂起检查；去重；总预算重连；`BackHandler`；取消检查前移等） | 31/31 测试、lint 0 errors、模拟器回归（§4.1–4.4 与 `final-direct-e2e.log`） |
-| **真机 Z6II 相机 AP 二次失败（显示「无法连接」后退 Wi‑Fi）** | 22:02 构建 `b9ae909e…`：真实命令 socket TCP 已连到 `192.168.1.1:15740`，5 秒无 `InitCommandAck`，相机 AP 消失 → `ECONNABORTED` → 重试 `EADDRNOTAVAIL`（§4.8，`logs/real-z6ii-ap-failure-2212.txt`） | 扫描先对相机做了裸 TCP 探测并关闭，占用其唯一 PTP/IP 客户端槽位，真实握手未被处理；且 socket 仅绑源 IP、未绑相机 Wi‑Fi `Network`（E11） | ADR-012：相机 AP 网关直连真实握手（不扫描）、Wi‑Fi `Network.getSocketFactory()` 绑定、InitEventAck 后 Probe/Pong、事件通道 `soTimeout=0`、新诊断日志；APK 22:27 构建并 22:28 安装真机 | L3：35/35 测试、lint 0 errors、模拟器冒烟（`final-apk-smoke-adr012.txt`）；真机 Z6II 待复测（P7） |
+| **真机 Z6II 相机 AP 二次失败（显示「无法连接」后退 Wi‑Fi）** | 22:02 构建 `b9ae909e…`：真实命令 socket TCP 已连到 `192.168.1.1:15740`，5 秒无 `InitCommandAck`，相机 AP 消失 → `ECONNABORTED` → 重试 `EADDRNOTAVAIL`（§4.8，`logs/real-z6ii-ap-failure-2212.txt`） | 扫描先对相机做了裸 TCP 探测并关闭，占用其唯一 PTP/IP 客户端槽位，真实握手未被处理；且 socket 仅绑源 IP、未绑相机 Wi‑Fi `Network`（E11） | ADR-012：相机 AP 网关直连真实握手（不扫描）、Wi‑Fi `Network.getSocketFactory()` 绑定、InitEventAck 后 Probe/Pong、事件通道 `soTimeout=0`、新诊断日志；APK 22:27 构建并 22:28 安装真机 | L4 通过：22:32 真实 Z6II 连接/176 项列表/下载成功（§4.9，`real-z6ii-ap-success-2232.txt`） |
+| **真机反馈 5 项：缩略图方向 / 速度 / 已下载遮罩 / 查看器模糊不可缩放 / 详情与滑动** | Z6II AP 成功后用户反馈；`0x90C4` 缩略图 640×424 无 EXIF；原图 6048×4024 Orientation 1/8；旧查看器仅显示 640px 且有左右箭头；Wi‑Fi 链路 2412 MHz/54 Mbps，0x101B 实测 ~2 MB/s（§4.9） | ① 缩略图未按原图 EXIF 旋转；② 查看器只取 `0x90C4`，Pager 与箭头并存，无 EXIF 详情；③ 网格无遮罩；④ 速度受 Z6II 2.4 GHz 硬件上限 | ADR-013：原图 32 KB 前缀 EXIF + `.ori` 旁文件；查看器按需完整原图/内嵌预览 + 2560 解码 + Pager 滑动/双指/双击缩放 + 照片信息弹层；已下载遮罩；Wi‑Fi 低延迟锁 + 速度/5 GHz STA 提示；APK 22:51 构建并 22:56 安装真机 | L3：38/38 测试、lint 0 errors、模拟器用真实 Z6II JPEG 验证方向/全尺寸/详情/滑动/缩放/遮罩/本地查看器（截图 14–19）；真机复测待用户确认 |
 
 ## 6. 未验证 / 限制（不得越级声称）
 
-- **Nikon Z6II 真机复测未完成**：22:12 实测（22:02 构建）出现「扫描命中后 TCP 已连但相机 5 秒无 `InitCommandAck` 并退出 Wi‑Fi」（§4.8）；ADR-012 修复后的新 APK（22:27 构建、`d2198d7b…`）已于 22:28 安装到真机，但真实相机 AP 上完整的「连接→列表→缩略图→下载」尚未验证（P7）。结论以 `adb logcat -s NikonSt:I` 的 `ap direct` / `wifiNetworkBound=true` / `InitCommandAck` 行为准。
-- **L4 未完成**：真实 Z6II 相机 AP 尚无成功完成的 PTP/IP 握手/列表/下载记录（V11 为失败现象实测，V10 为真机到 Mac mock 的握手/OpenSession 部分验证）；相机 AP 实际网关 IP 是否总为 `192.168.1.1`、AP 模式对 `0x952B` 的实际响应、各厂商 ROM 在无互联网 Wi‑Fi 下是否自动切回移动数据/默认路由行为、真实 5 GHz/2.4 GHz 相机 Wi‑Fi 吞吐、真实 NEF 文件头结构、相机重启/休眠行为均待真机确认（`parked.md` P1/P4/P7、`assumptions.md` A3/A9/A10、`real-camera-checklist.md`）。
-- 性能数字（3.8–5.8 MB/s、约 5 秒完成 18.4 MB）来自 mock 限速（4 MB/s）与模拟器回环，只证明实现逻辑与恢复机制，不代表真机速度；P1「≥10 MB/s」是建议目标而非实测。
-- 本地图库拍摄时间在模拟器上回退为发布时间（P6）；本地查看器的「打开（系统应用）」「分享（系统分享面板）」「删除确认对话框」按钮存在并已截图，但未逐一实际点击验证。
+- **Z6II 真机（新构建 UI）复测未完成**：ADR-012 的 22:27 构建已在真实 Z6II AP 完成「连接→176 项列表→缩略图→0x101B 分块下载」（§4.9，L4）；但 ADR-013 的新构建（`648a6dcc…`，22:51 构建、22:56 安装真机）的缩略图方向、全尺寸查看器与加载进度、左右滑动/缩放、照片信息弹层、已下载遮罩、Wi‑Fi 低延迟锁只在模拟器（含真实 Z6II JPEG 临时 mock）验证（L3），待用户在真机上确认。
+- **L4 覆盖边界**：真实 Z6II 相机 AP 已实测：网关 `192.168.1.1`、标准对象命令与 `0x101B` 可用、无需配对、`0x90C4` 为 640px 无 EXIF、链路 2412 MHz / 54 Mbps、吞吐约 1.8–2.1 MB/s（未达 ≥10 MB/s 建议目标，受 2.4 GHz 硬件上限约束）；**未测试**：其他尼康机型/固件、Z6II「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点的兼容路径真实吞吐与配对、真实 NEF 文件下载与内嵌预览、相机重启/休眠、其他厂商 ROM 在无互联网 Wi‑Fi 下是否自动切回移动数据（`parked.md` P1/P4、`assumptions.md` A3/A9/A10、`real-camera-checklist.md`）。
+- 性能数字：模拟器 3.8–5.8 MB/s 来自 mock 限速（4 MB/s）与回环；真实 Z6II AP 实测约 1.8–2.1 MB/s（V13，与 SnapBridge 受同一 54 Mbps 2.4 GHz 上限约束）；P1「≥10 MB/s」仍为建议目标、未达成。
+- 本地图库网格的拍摄时间分组在模拟器上仍回退为发布时间（P6；新查看器「照片信息」已用 EXIF DateTimeOriginal 显示真实拍摄时间）；本地查看器的「打开（系统应用）」「分享（系统分享面板）」「删除确认对话框」按钮存在并已截图，但未逐一实际点击验证。
 - 审阅修复中的失败卡「重新配对」、配对确认中「取消配对」、清理缓存后的缩略图重载、`.part` 跨相机隔离等路径由代码/单测/编译覆盖，未逐项在模拟器点击复测；真机行为仍属 L4 缺口。
 - 模拟器主路径 E2E 日志 `logs/mock-ap-e2e.log` 已剔除同一主机上并行运行的其他进程（非 NikonST）连接行；其余日志为原始 mock 输出。
 - 仅亮/暗两套截图各若干；未做不同字体缩放/横屏/平板布局专项测试（竖屏手机布局）。Lint 已执行（0 errors / 14 warnings）；**release 签名构建未执行**，APK 为 debug 构建。

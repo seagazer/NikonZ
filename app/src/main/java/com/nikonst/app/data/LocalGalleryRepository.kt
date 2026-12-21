@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.DirectPreviewParser
+import com.nikonst.app.protocol.ExifReader
+import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.protocol.extractJpeg
 import com.nikonst.app.transfer.DownloadSink
 import com.nikonst.app.transfer.DownloadSinkFactory
@@ -196,8 +198,72 @@ class LocalGalleryRepository(private val context: Context) {
                 readStream(uri, pick.first, len.toInt())
             } ?: return@runCatching null
             val jpeg = extractJpeg(bytes) ?: return@runCatching null
-            ThumbnailStore.decodeSampled(jpeg, maxOf(sizePx, 960))
+            val orientation = embeddedOrientation(jpeg, head)
+            ThumbnailStore.decodeSampled(jpeg, maxOf(sizePx, 960), orientation)
         }.getOrNull()
+    }
+
+    data class LocalImagePreview(val bitmap: ImageBitmap, val exif: PhotoExif?)
+
+    /** High-resolution decode for the in-app viewer: original JPEG with EXIF orientation, or the embedded JPEG of a RAW. */
+    suspend fun loadFullImage(uri: Uri, isRaw: Boolean, isVideo: Boolean, maxDim: Int = 2560): LocalImagePreview? = withContext(Dispatchers.IO) {
+        if (isVideo) {
+            val frame = runCatching { resolver.loadThumbnail(uri, Size(maxDim, maxDim), null).asImageBitmap() }.getOrNull()
+            return@withContext frame?.let { LocalImagePreview(it, null) }
+        }
+        if (isRaw) {
+            val head = readStream(uri, 0, DirectPreviewParser.HEAD_BYTES)
+            val rawExif = head?.let { ExifReader.read(it) }
+            if (head != null) {
+                val pick = DirectPreviewParser.pickLargestJpeg(DirectPreviewParser.findEmbeddedJpegs(head), Long.MAX_VALUE)
+                if (pick != null) {
+                    val len = pick.last - pick.first + 1
+                    val bytes = if (pick.last < head.size) {
+                        head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+                    } else if (len in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES) {
+                        readStream(uri, pick.first, len.toInt())
+                    } else null
+                    val jpeg = bytes?.let { extractJpeg(it) ?: it.takeIf { b -> isJpegBytes(b) } }
+                    if (jpeg != null) {
+                        val jpegHasExif = ExifReader.hasExif(jpeg)
+                        val jpegExif = if (jpegHasExif) ExifReader.read(jpeg) else PhotoExif()
+                        val orientation = if (jpegHasExif) jpegExif.orientation else (rawExif?.orientation ?: 1)
+                        val bmp = ThumbnailStore.decodeSampled(jpeg, maxDim, orientation)
+                        if (bmp != null) return@withContext LocalImagePreview(bmp, mergeExif(jpegExif.takeIf { jpegHasExif }, rawExif))
+                    }
+                }
+            }
+        }
+        val head = readStream(uri, 0, 128 * 1024)
+        val exif = head?.let { ExifReader.read(it) }?.takeIf { it != PhotoExif() }
+        val orientation = exif?.orientation ?: 1
+        val decoded = ThumbnailStore.decodeSampled({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, maxDim, orientation)
+            ?: runCatching { resolver.loadThumbnail(uri, Size(maxDim, maxDim), null).asImageBitmap() }.getOrNull()
+        decoded?.let { LocalImagePreview(it, exif) }
+    }
+
+    private fun embeddedOrientation(jpeg: ByteArray, nefHead: ByteArray): Int =
+        if (ExifReader.hasExif(jpeg)) ExifReader.orientation(jpeg) else ExifReader.orientation(nefHead)
+
+    private fun isJpegBytes(bytes: ByteArray): Boolean =
+        bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xFF) == 0xD8
+
+    private fun mergeExif(primary: PhotoExif?, fallback: PhotoExif?): PhotoExif? {
+        if (primary == null) return fallback
+        if (fallback == null) return primary
+        return PhotoExif(
+            orientation = primary.orientation,
+            make = primary.make ?: fallback.make,
+            model = primary.model ?: fallback.model,
+            lens = primary.lens ?: fallback.lens,
+            dateTimeOriginal = primary.dateTimeOriginal ?: fallback.dateTimeOriginal,
+            exposureTimeSeconds = primary.exposureTimeSeconds ?: fallback.exposureTimeSeconds,
+            fNumber = primary.fNumber ?: fallback.fNumber,
+            iso = primary.iso ?: fallback.iso,
+            focalLengthMm = primary.focalLengthMm ?: fallback.focalLengthMm,
+            pixelWidth = primary.pixelWidth ?: fallback.pixelWidth,
+            pixelHeight = primary.pixelHeight ?: fallback.pixelHeight,
+        )
     }
 
     private fun readStream(uri: Uri, offset: Long, length: Int): ByteArray? {

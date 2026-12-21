@@ -338,6 +338,10 @@ fun SettingsSheet(vm: MainViewModel) {
                 subtitle = "主路径：相机 Wi-Fi（相机 AP，标准 PTP）· 兼容：手机热点/局域网 STA + 直读与主机配对",
             )
             SettingsRow(
+                title = "相机热点速度",
+                subtitle = "Z6II 机身热点仅 2.4 GHz，实测约 2 MB/s；如需更快，可让相机改用「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点（兼容模式）",
+            )
+            SettingsRow(
                 title = "下载位置",
                 subtitle = "系统图库 · Pictures/NikonST",
             )

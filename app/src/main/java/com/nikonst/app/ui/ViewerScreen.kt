@@ -1,7 +1,9 @@
 package com.nikonst.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
@@ -18,17 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -36,15 +39,19 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,29 +59,36 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikonst.app.CameraViewerState
 import com.nikonst.app.LocalViewerState
 import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
-import com.nikonst.app.data.LocalMedia
+import com.nikonst.app.ViewerImage
 import com.nikonst.app.ViewerState
+import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
+import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 
 @Composable
@@ -85,33 +99,92 @@ fun ViewerScreen(vm: MainViewModel, viewer: ViewerState, modifier: Modifier = Mo
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: Modifier = Modifier) {
+    val items = state.items
+    if (items.isEmpty()) return
     val snapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
     val completedIds by vm.completedIds.collectAsStateWithLifecycle()
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
-    val current = state.current
+    val images by vm.viewerImages.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
+    var zoomed by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
+            zoomed = false
+            vm.setViewerIndex(page)
+        }
+    }
+    val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
+    val current = items[currentIndex]
+    val currentKey = vm.cameraViewerKey(state.cameraKey, current)
+    val currentImage = images[currentKey]
     val taskId = TransferEngine.taskId(state.cameraKey, current)
     val task = snapshot.tasks.firstOrNull { it.id == taskId }
     val downloaded = taskId in completedIds || localMedia.any { vm.matchesMedia(it, current) }
 
-    ViewerScaffold(
-        vm = vm,
-        title = current.fileName,
-        indexText = "${state.index + 1} / ${state.items.size}",
-        hasPrev = state.index > 0,
-        hasNext = state.index < state.items.lastIndex,
-        modifier = modifier,
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black),
     ) {
-        ZoomablePreview(
-            bitmap = state.preview,
-            loading = state.loading,
-            itemKey = "${state.cameraKey}:${current.handle}:${current.size}",
-            description = "相机照片 ${current.fileName}",
-        )
-    }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 64.dp, bottom = 196.dp),
+            beyondViewportPageCount = 1,
+            userScrollEnabled = !zoomed,
+            key = { page -> items[page].let { "${it.handle}:${it.size}" } },
+        ) { page ->
+            val media = items[page]
+            val key = vm.cameraViewerKey(state.cameraKey, media)
+            val image = images[key]
+            ZoomableImage(
+                itemKey = key,
+                bitmap = image?.bitmap ?: image?.thumb,
+                usingThumb = image?.bitmap == null && image?.thumb != null,
+                loading = image == null || image.loading,
+                progress = image?.progress,
+                error = image?.error,
+                description = "相机照片 ${media.fileName}",
+                onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
+                onRetry = { vm.retryViewerImage(key) },
+            )
+        }
 
-    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = vm::closeViewer) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Color.White)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    current.fileName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${currentIndex + 1} / ${items.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+            }
+            IconButton(onClick = { showInfo = true }) {
+                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = Color.White)
+            }
+        }
+
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -150,19 +223,26 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
                         },
                         formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
                         formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
+                        "左右滑动切换",
                     )
                 )
                 Spacer(Modifier.height(14.dp))
-                CameraViewerActions(vm, state, current, task, downloaded)
+                CameraViewerActions(vm, current, task, downloaded)
             }
         }
+    }
+
+    if (showInfo) {
+        PhotoInfoSheet(
+            onDismiss = { showInfo = false },
+            rows = cameraInfoRows(current, currentImage, downloaded),
+        )
     }
 }
 
 @Composable
 private fun CameraViewerActions(
     vm: MainViewModel,
-    state: CameraViewerState,
     current: CameraMedia,
     task: TransferTask?,
     downloaded: Boolean,
@@ -268,29 +348,88 @@ private fun CameraViewerActions(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val current = state.current
+    val items = state.items
+    if (items.isEmpty()) return
+    val images by vm.viewerImages.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
+    var zoomed by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-
-    ViewerScaffold(
-        vm = vm,
-        title = current.displayName,
-        indexText = "${state.index + 1} / ${state.items.size}",
-        hasPrev = state.index > 0,
-        hasNext = state.index < state.items.lastIndex,
-        modifier = modifier,
-    ) {
-        ZoomablePreview(
-            bitmap = state.preview,
-            loading = state.loading,
-            itemKey = "local:${current.id}",
-            description = "本地照片 ${current.displayName}",
-        )
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
+            zoomed = false
+            vm.setViewerIndex(page)
+        }
     }
+    val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
+    val current = items[currentIndex]
+    val currentKey = vm.localViewerKey(current)
+    val currentImage = images[currentKey]
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 64.dp, bottom = 196.dp),
+            beyondViewportPageCount = 1,
+            userScrollEnabled = !zoomed,
+            key = { page -> items[page].let { "${it.id}:${it.size}" } },
+        ) { page ->
+            val local = items[page]
+            val key = vm.localViewerKey(local)
+            val image = images[key]
+            ZoomableImage(
+                itemKey = key,
+                bitmap = image?.bitmap ?: image?.thumb,
+                usingThumb = image?.bitmap == null && image?.thumb != null,
+                loading = image == null || image.loading,
+                progress = image?.progress,
+                error = image?.error,
+                description = "本地照片 ${local.displayName}",
+                onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
+                onRetry = { vm.retryViewerImage(key) },
+            )
+        }
+
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = vm::closeViewer) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Color.White)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    current.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${currentIndex + 1} / ${items.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+            }
+            IconButton(onClick = { showInfo = true }) {
+                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = Color.White)
+            }
+        }
+
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -326,9 +465,9 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                             current.isRaw -> "RAW 原片"
                             else -> "照片"
                         },
-                        formatDateTime(current.dateMillis),
+                        formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
                         formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-                        "Pictures/NikonST",
+                        "左右滑动切换",
                     )
                 )
                 Spacer(Modifier.height(14.dp))
@@ -371,6 +510,13 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
         }
     }
 
+    if (showInfo) {
+        PhotoInfoSheet(
+            onDismiss = { showInfo = false },
+            rows = localInfoRows(current, currentImage),
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -392,111 +538,39 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
 }
 
 @Composable
-private fun ViewerScaffold(
-    vm: MainViewModel,
-    title: String,
-    indexText: String,
-    hasPrev: Boolean,
-    hasNext: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(Color.Black),
-    ) {
-        content()
-        Row(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = vm::closeViewer) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = Color.White,
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    indexText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                )
-            }
-            Spacer(Modifier.width(48.dp))
-        }
-        if (hasPrev) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.45f),
-                contentColor = Color.White,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 8.dp),
-            ) {
-                IconButton(onClick = vm::viewerPrev) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一张")
-                }
-            }
-        }
-        if (hasNext) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.45f),
-                contentColor = Color.White,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp),
-            ) {
-                IconButton(onClick = vm::viewerNext) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "下一张")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ZoomablePreview(
-    bitmap: ImageBitmap?,
-    loading: Boolean,
+private fun ZoomableImage(
     itemKey: String,
+    bitmap: ImageBitmap?,
+    usingThumb: Boolean,
+    loading: Boolean,
+    progress: Float?,
+    error: String?,
     description: String,
+    onZoomed: (Boolean) -> Unit,
+    onRetry: () -> Unit,
 ) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(itemKey) {
-        scale = 1f
-        offset = Offset.Zero
-    }
+    var scale by remember(itemKey) { mutableFloatStateOf(1f) }
+    var offset by remember(itemKey) { mutableStateOf(Offset.Zero) }
+    var container by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(scale) { onZoomed(scale > 1.001f) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val newScale = (scale * zoomChange).coerceIn(1f, 5f)
-        val maxPan = 700f * (newScale - 1f)
-        offset = if (newScale > 1f) {
+        val maxX = container.width * (newScale - 1f) / 2f
+        val maxY = container.height * (newScale - 1f) / 2f
+        offset = if (newScale > 1.001f) {
             Offset(
-                (offset.x + panChange.x).coerceIn(-maxPan, maxPan),
-                (offset.y + panChange.y).coerceIn(-maxPan, maxPan),
+                (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                (offset.y + panChange.y).coerceIn(-maxY, maxY),
             )
-        } else Offset.Zero
+        } else {
+            Offset.Zero
+        }
         scale = newScale
     }
     Box(
         Modifier
             .fillMaxSize()
-            .padding(top = 64.dp, bottom = 176.dp, start = 8.dp, end = 8.dp),
+            .onSizeChanged { container = it },
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
@@ -504,22 +578,45 @@ private fun ZoomablePreview(
                 bitmap = bitmap,
                 contentDescription = description,
                 contentScale = ContentScale.Fit,
+                alpha = if (loading) 0.55f else 1f,
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(itemKey, container) {
+                        detectTapGestures(
+                            onDoubleTap = { tap ->
+                                if (scale > 1.001f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    val target = 2.5f
+                                    val cx = container.width / 2f
+                                    val cy = container.height / 2f
+                                    val maxX = container.width * (target - 1f) / 2f
+                                    val maxY = container.height * (target - 1f) / 2f
+                                    offset = Offset(
+                                        (-(tap.x - cx) * (target - 1f)).coerceIn(-maxX, maxX),
+                                        (-(tap.y - cy) * (target - 1f)).coerceIn(-maxY, maxY),
+                                    )
+                                    scale = target
+                                }
+                            },
+                        )
+                    }
+                    .transformable(transformState, canPan = { scale > 1.001f })
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationX = offset.x
                         translationY = offset.y
-                    }
-                    .transformable(transformState),
+                    },
             )
-        } else if (loading) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(12.dp))
-                Text("正在加载预览…", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f))
+            if (loading) {
+                LoadingBadge(progress, usingThumb)
+            } else if (error != null) {
+                RetryBadge(error, onRetry)
             }
+        } else if (loading) {
+            LoadingBadge(progress, usingThumb = false)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -529,11 +626,174 @@ private fun ZoomablePreview(
                     modifier = Modifier.size(64.dp),
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("暂时无法生成预览", style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
-                Text("仍可下载原文件后用系统应用查看", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
+                Text(
+                    error ?: "暂时无法生成预览",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick = onRetry, shape = MaterialTheme.shapes.large) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("重试")
+                }
             }
         }
     }
+}
+
+@Composable
+private fun LoadingBadge(progress: Float?, usingThumb: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Black.copy(alpha = 0.62f),
+        contentColor = Color.White,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(36.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("正在加载高清预览 ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+            } else {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(32.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(if (usingThumb) "正在加载高清预览…" else "正在加载…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RetryBadge(message: String, onRetry: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Black.copy(alpha = 0.66f),
+        contentColor = Color.White,
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
+            TextButton(onClick = onRetry) { Text("重试", color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoInfoSheet(onDismiss: () -> Unit, rows: List<Pair<String, String>>) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text("照片信息", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            rows.forEachIndexed { index, (label, value) ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(76.dp),
+                    )
+                    Text(
+                        value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun cameraInfoRows(media: CameraMedia, image: ViewerImage?, downloaded: Boolean): List<Pair<String, String>> {
+    val exif = image?.exif
+    val rows = ArrayList<Pair<String, String>>()
+    rows.add("文件名" to media.fileName)
+    rows.add(
+        "类型" to when (media.kind) {
+            MediaKind.RAW -> "RAW 原片（${media.extension}）"
+            MediaKind.VIDEO -> "视频（${media.extension}）"
+            MediaKind.PHOTO -> "JPEG 照片"
+            MediaKind.OTHER -> media.extension
+        }
+    )
+    rows.add("大小" to formatBytes(media.size))
+    orientedDimensions(exif, media.width, media.height)?.let { rows.add("分辨率" to it) }
+    (formatExifDateTime(exif?.dateTimeOriginal) ?: formatDateTime(media.captureTimeMillis).takeIf { it != "时间未知" })
+        ?.let { rows.add("拍摄时间" to it) }
+    appendExifRows(rows, exif)
+    rows.add(
+        "状态" to if (downloaded) "已下载到本机图库" else "位于相机存储卡"
+    )
+    return rows
+}
+
+private fun localInfoRows(media: LocalMedia, image: ViewerImage?): List<Pair<String, String>> {
+    val exif = image?.exif
+    val rows = ArrayList<Pair<String, String>>()
+    rows.add("文件名" to media.displayName)
+    rows.add(
+        "类型" to when {
+            media.isVideo -> "视频"
+            media.isRaw -> "RAW 原片"
+            else -> "照片"
+        }
+    )
+    rows.add("大小" to formatBytes(media.size))
+    orientedDimensions(exif, media.width, media.height)?.let { rows.add("分辨率" to it) }
+    (formatExifDateTime(exif?.dateTimeOriginal) ?: formatDateTime(media.dateMillis).takeIf { it != "时间未知" })
+        ?.let { rows.add("拍摄时间" to it) }
+    appendExifRows(rows, exif)
+    rows.add("位置" to "Pictures/NikonST")
+    return rows
+}
+
+private fun appendExifRows(rows: MutableList<Pair<String, String>>, exif: PhotoExif?) {
+    if (exif == null) return
+    exif.cameraLabel?.let { rows.add("相机" to it) }
+    exif.lens?.let { rows.add("镜头" to it) }
+    formatExposureTime(exif.exposureTimeSeconds)?.let { rows.add("快门" to it) }
+    formatAperture(exif.fNumber)?.let { rows.add("光圈" to it) }
+    exif.iso?.let { rows.add("ISO" to "ISO $it") }
+    formatFocalLength(exif.focalLengthMm)?.let { rows.add("焦距" to it) }
+}
+
+private fun orientedDimensions(exif: PhotoExif?, fallbackWidth: Int, fallbackHeight: Int): String? {
+    val w = exif?.pixelWidth?.takeIf { it > 0 }
+    val h = exif?.pixelHeight?.takeIf { it > 0 }
+    if (w != null && h != null) {
+        val swap = exif.orientation in 5..8
+        return if (swap) "$h × $w" else "$w × $h"
+    }
+    return if (fallbackWidth > 0 && fallbackHeight > 0) "$fallbackWidth × $fallbackHeight" else null
 }
 
 @Composable

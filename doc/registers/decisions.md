@@ -145,3 +145,25 @@
 - 备选: (a) 继续 TCP 扫描但加大重试间隔 —— 否决：裸探测已踩中相机单客户端槽位，重试只会更慢；(b) 把扫描命中的探测 socket 直接复用为 PTP 会话 —— 否决：扫描线程池并发下命中者未必唯一，重构面大；(c) 申请相机 Wi‑Fi `Network` 并 `bindProcessToNetwork` —— 暂缓：`getAllNetworks()` + `Network.getSocketFactory()` 已做到精确绑定，不改变进程默认网络。
 - 影响: 相机 AP 主路径连接不再产生任何裸 TCP 探测；有互联网路由器（STA 兼容）仍走 mDNS/子网扫描；无 PTP 服务的网关毫秒级拒绝后回退扫描。模拟器网络为 `eth0`/cellular，`WifiNetworks` 返回空、`wifiNetworkBound=false`，主路径回归通过；Wi‑Fi 绑定分支由 JVM 集成测试（注入 SocketFactory 验证命令+事件双通道均使用它且 `initPong=true`）覆盖。
 - 重访: 用 22:27 构建（`d2198d7b…`，63,265,695 字节，22:28 安装到真机）在 Z6II 上复测，核对 logcat 是否出现 `ap direct 192.168.1.1:15740`、`wifiNetworkBound=true`、`发送 InitCommandRequest`、`InitCommandAck`；若仍无 Ack，则排除裸探测因素，下一步抓取 SnapBridge AP 模式流量对照初始化包/主机名，或改用 Z6II「连接到 PC」兼容路径。
+
+---
+
+## ADR-013 真机 Z6II AP 成功后的体验修订：缩略图方向取原图 EXIF、查看器按需原图/缩放/滑动/详情、已下载遮罩、速度瓶颈确认
+
+- 日期: 2026-12-21 · 状态: 已采纳（L3 已验证；新构建待真机复测 UI） · 来源: 用户 Z6II 真机复测反馈（连接已成功）+ 真机 logcat（`doc/validation/logs/real-z6ii-ap-success-2232.txt`）+ 从手机拉取的 0x90C4 缩略图与原图 EXIF 分析
+- 背景:
+  1. **连接已确认**（ADR-012 L4 通过）：22:32 会话 `wifiNetworkBound=true` → `InitCommandAck connection=1 camera=Z_6_2_8095782` → `initPong=true` → `OpenSession 0x2001` → `GetObjectPropList 207390 字节` → `mode=STANDARD items=176 pairingProbe=false`；0x101B 8 MB 分段下载成功。
+  2. **缩略图方向**：Z6II `0x90C4` 大缩略图为 640×424、无 EXIF/APP1；原图 EXIF Orientation 为 1 或 8（竖拍像素未旋转），因此 App 直接显示缩略图时竖拍照片横向。
+  3. **查看器模糊且不可缩放/无详情/有箭头**：旧查看器只取 `0x90C4`（640px）并解码到 1800；手势与左右箭头按钮并存；无拍摄参数。
+  4. **速度**：手机 Wi‑Fi 状态为 `Frequency: 2412MHz, Wi‑Fi standard: legacy, Link speed: 54Mbps`；日志中 8 MB `0x101B` 稳定约 1.8–2.1 MB/s，接近 54 Mbps 物理上限，与 SnapBridge 同受限于 Z6II 机身 2.4 GHz AP。
+  5. 已下载项只有小勾标；用户希望网格中加灰黑遮罩。
+- 决策:
+  1. **缩略图方向**：`NikonCameraClient.getOrientation` 用 32 KB 前缀（标准 `0x101B` / 直读 `0x9431`）解析原图 EXIF Orientation（`ExifReader`，纯 JVM 单测）；`ThumbnailStore` 缓存 `.ori` 旁文件，旧磁盘缩略图无旁文件时补取一次方向并按 1–8 旋转/翻转；本地缩略图与查看器同样按 EXIF 方向解码。
+  2. **查看器按需高清**：`CameraSessionManager.fetchViewerImage`——JPEG 取完整原图（8 MB 分块 `0x101B`，失败切 `0x9431`；进度回调），RAW 取 256 KB 头 + 最大内嵌 JPEG（`DirectPreviewParser`），其它回退 `0x90C4`；已下载项优先本地副本。解码 ≤2560 px（`sampleSize` 按长边取 2 的幂）并应用 EXIF 方向；最多保留 3 张内存图；仅预取下一张，且传输进行时不预取。
+  3. **查看器交互**：`HorizontalPager` 左右滑动切上一张/下一张（移除左右箭头按钮）；`transformable(canPan = { scale > 1 })` 双指缩放 1–5× 与单指平移、双击 2.5×/复位；缩略图占位 + 进度徽标「正在加载高清预览 N%」。
+  4. **照片信息**：顶部信息按钮弹出 ModalBottomSheet：文件名、类型、大小、分辨率（按 EXIF Orientation 交换宽高）、拍摄时间（优先 EXIF DateTimeOriginal）、相机、镜头、快门、光圈、ISO、焦距、状态/位置；本地查看器同样显示，并仍保留「打开/分享/删除」。
+  5. **已下载遮罩**：相机网格 `CameraCell` 在图片上叠加 `Color.Black.copy(alpha = 0.46f)` 遮罩，勾标、RAW 角标与选择圈绘制在遮罩之上。
+  6. **速度**：传输期间持有 `WIFI_MODE_FULL_LOW_LATENCY` Wi‑Fi 锁（新增普通权限 `CHANGE_WIFI_STATE`）；分块维持 8 MB（请求间开销相对 4 s/块可忽略）；在设置与连接页兼容说明中注明 Z6II 机身热点 2.4 GHz 约 2 MB/s，更快可让相机走「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点（兼容 STA 直读+配对路径，已实现）。
+- 备选: (a) 增大 `0x101B` 分块到 16/32 MB —— 否决：每块 RTT 开销占比 <1%，无实证收益且部分固件可能拒绝；(b) 仅用 `0x9530` 机身预览替代原图 —— 否决：每块 10 KB 多往返、分辨率/可用性未知；(c) 为 Z6II 把主流程改回手机热点 STA —— 否决：用户明确的相机 AP 流程优先，改为在 App 内提示可选兼容路径。
+- 影响: 首次查看未下载原图需经 Wi‑Fi 传输整文件（Z6II 10–13 MB 约 5–6 s，有进度）；网格首刷每张新增 32 KB 方向读取（仅一次，之后走 `.ori`）；新增 `CHANGE_WIFI_STATE` 普通权限、`ExifReader.kt`、`WifiPerfLock.kt`；测试 38 项。
+- 重访: 真机验证新查看器/遮罩/方向与 Wi‑Fi 锁（新 APK 22:51 构建）；如需验证 5 GHz 速度收益，在 Z6II 上用「连接到 PC」+ 手机 5 GHz 热点跑兼容路径并记录吞吐；后续可评估查看器内视频播放。

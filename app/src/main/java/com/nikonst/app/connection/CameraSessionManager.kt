@@ -5,9 +5,13 @@ import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraAccessException
 import com.nikonst.app.protocol.CameraDeviceInfo
 import com.nikonst.app.protocol.CameraMedia
+import com.nikonst.app.protocol.DirectPreviewParser
+import com.nikonst.app.protocol.ExifReader
+import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.MediaListing
 import com.nikonst.app.protocol.NikonCameraClient
 import com.nikonst.app.protocol.PairingPrompt
+import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.protocol.PtpDataResult
 import com.nikonst.app.protocol.PtpInitFailException
 import com.nikonst.app.protocol.PtpIpConnection
@@ -16,13 +20,18 @@ import com.nikonst.app.protocol.PtpRc
 import com.nikonst.app.protocol.PtpSessionOpenException
 import com.nikonst.app.protocol.PtpSinkException
 import com.nikonst.app.protocol.PtpTimeoutException
+import com.nikonst.app.protocol.ViewerImageData
+import com.nikonst.app.protocol.extractJpeg
+import com.nikonst.app.protocol.isJpeg
 import com.nikonst.app.transfer.TransferCamera
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +66,7 @@ class CameraSessionManager(
         private const val PAIR_RECONNECT_BUDGET_MS = 30_000L
         private const val AUTO_RECONNECT_BUDGET_MS = 20_000L
         private const val TRANSFER_RECONNECT_BUDGET_MS = 25_000L
+        private const val MAX_VIEWER_BYTES = 48L * 1024 * 1024
     }
 
     private val _state = MutableStateFlow<CameraState>(CameraState.Idle)
@@ -637,6 +647,147 @@ class CameraSessionManager(
         } catch (_: Exception) {
             null
         }
+    }
+
+    // ---------------------------------------------------------------- viewer / EXIF (on-demand)
+
+    /** EXIF orientation (1..8) of the camera original; fetched from a small header prefix. */
+    suspend fun fetchOrientation(media: CameraMedia): Int? = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext null
+        try {
+            client.getOrientation(media)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Loads a sharp in-app preview: the full original JPEG (chunked like downloads) for photos, the largest embedded
+     * JPEG for RAW files, plus EXIF for orientation and the info sheet. Falls back to the camera's large thumbnail.
+     */
+    suspend fun fetchViewerImage(media: CameraMedia, onProgress: (Float) -> Unit = {}): ViewerImageData? = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext null
+        try {
+            when (media.kind) {
+                MediaKind.PHOTO -> fetchFullPhoto(client, media, onProgress)?.let { bytes ->
+                    ViewerImageData(bytes, ExifReader.read(bytes), fullResolution = true)
+                } ?: previewFallback(client, media)
+                MediaKind.RAW -> rawEmbeddedPreview(client, media, onProgress) ?: previewFallback(client, media)
+                else -> previewFallback(client, media)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun previewFallback(client: NikonCameraClient, media: CameraMedia): ViewerImageData? {
+        val bytes = client.getPreview(media) ?: return null
+        val exif = runCatching {
+            val head = client.readPrefix(media, 64 * 1024)
+            if (head != null) ExifReader.read(head) else ExifReader.read(bytes)
+        }.getOrElse { ExifReader.read(bytes) }
+        return ViewerImageData(bytes, exif, fullResolution = false)
+    }
+
+    private suspend fun fetchFullPhoto(client: NikonCameraClient, media: CameraMedia, onProgress: (Float) -> Unit): ByteArray? {
+        val size = media.size
+        if (size <= 0 || size > MAX_VIEWER_BYTES) return null
+        val total = size.toInt()
+        val out = ByteArray(total)
+        var written = 0
+        var lastProgress = 0f
+        var useEx = client.mode == AccessMode.DIRECT
+
+        suspend fun readChunk(length: Int): Boolean {
+            val start = written
+            val offset = written.toLong()
+            val result = try {
+                client.readRangeInto(media, offset, length, 30_000) { b, o, l ->
+                    val n = minOf(l, total - written)
+                    if (n > 0) {
+                        System.arraycopy(b, o, out, written, n)
+                        written += n
+                    }
+                    val p = written.toFloat() / total
+                    if (p - lastProgress >= 0.01f || written == total) {
+                        lastProgress = p
+                        onProgress(p)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (result != null && result.isOk && written > start) return true
+            written = start
+            onProgress(start.toFloat() / total)
+            return false
+        }
+
+        while (written < total) {
+            currentCoroutineContext().ensureActive()
+            val length = minOf(8 * 1024 * 1024, total - written)
+            if (!readChunk(length)) {
+                if (!useEx && client.mode == AccessMode.STANDARD) {
+                    useEx = true
+                    if (!readChunk(length)) return null
+                } else {
+                    return null
+                }
+            }
+        }
+        return if (written == total) out else null
+    }
+
+    private suspend fun rawEmbeddedPreview(client: NikonCameraClient, media: CameraMedia, onProgress: (Float) -> Unit): ViewerImageData? {
+        val size = media.size.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val headLen = minOf(DirectPreviewParser.HEAD_BYTES.toLong(), size).toInt()
+        val head = client.readRange(media, 0, headLen) ?: return null
+        onProgress(0.1f)
+        val rawExif = ExifReader.read(head)
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
+        val pick = DirectPreviewParser.pickLargestJpeg(ranges, if (media.size > 0) media.size else Long.MAX_VALUE)
+        if (pick != null) {
+            val len = pick.last - pick.first + 1
+            if (len in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES.toLong()) {
+                val raw = if (pick.last < head.size) {
+                    head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+                } else {
+                    client.readRange(media, pick.first, len.toInt(), 20_000)
+                }
+                val jpeg = raw?.let { extractJpeg(it) ?: it.takeIf { b -> isJpeg(b) } }
+                if (jpeg != null) {
+                    val jpegHasExif = ExifReader.hasExif(jpeg)
+                    val jpegExif = if (jpegHasExif) ExifReader.read(jpeg) else PhotoExif()
+                    onProgress(1f)
+                    return ViewerImageData(jpeg, mergeExif(jpegExif.takeIf { jpegHasExif }, rawExif), fullResolution = false)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun mergeExif(primary: PhotoExif?, fallback: PhotoExif?): PhotoExif {
+        if (primary == null) return fallback ?: PhotoExif()
+        if (fallback == null) return primary
+        return PhotoExif(
+            orientation = primary.orientation,
+            make = primary.make ?: fallback.make,
+            model = primary.model ?: fallback.model,
+            lens = primary.lens ?: fallback.lens,
+            dateTimeOriginal = primary.dateTimeOriginal ?: fallback.dateTimeOriginal,
+            exposureTimeSeconds = primary.exposureTimeSeconds ?: fallback.exposureTimeSeconds,
+            fNumber = primary.fNumber ?: fallback.fNumber,
+            iso = primary.iso ?: fallback.iso,
+            focalLengthMm = primary.focalLengthMm ?: fallback.focalLengthMm,
+            pixelWidth = primary.pixelWidth ?: fallback.pixelWidth,
+            pixelHeight = primary.pixelHeight ?: fallback.pixelHeight,
+        )
     }
 
     // ---------------------------------------------------------------- TransferCamera

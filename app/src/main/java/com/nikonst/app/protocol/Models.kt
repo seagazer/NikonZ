@@ -85,6 +85,13 @@ data class MediaListing(
     val totalBytes: Long get() = items.sumOf { it.size.coerceAtLeast(0) }
 }
 
+/** Image bytes fetched for the in-app viewer plus their EXIF; [fullResolution] is true for the original JPEG. */
+data class ViewerImageData(
+    val bytes: ByteArray,
+    val exif: PhotoExif,
+    val fullResolution: Boolean,
+)
+
 sealed interface PairingPrompt {
     /** The camera returned a short numeric code; the user retypes the code shown on the camera screen. */
     data class EnterCode(val code: String) : PairingPrompt

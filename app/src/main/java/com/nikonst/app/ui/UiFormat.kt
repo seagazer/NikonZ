@@ -1,10 +1,13 @@
 package com.nikonst.app.ui
 
+import com.nikonst.app.protocol.parsePtpDate
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
@@ -59,3 +62,34 @@ fun formatMemoryShort(millis: Long?): String {
 }
 
 fun formatDimensions(width: Int, height: Int): String = if (width > 0 && height > 0) "$width × $height" else ""
+
+fun formatExifDateTime(raw: String?): String? = parsePtpDate(raw)?.let { formatDateTime(it) }
+
+/** 1/250 s, 0.8 s, 2 s … from EXIF ExposureTime seconds. */
+fun formatExposureTime(seconds: Double?): String? {
+    val s = seconds?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+    return if (s >= 0.999) {
+        val rounded = s.roundToInt()
+        if (abs(s - rounded) < 0.05) "$rounded s" else String.format(Locale.ROOT, "%.1f s", s)
+    } else {
+        val inv = 1.0 / s
+        val rounded = inv.roundToLong()
+        if (rounded > 0 && abs(inv - rounded) / inv < 0.05) "1/$rounded s" else String.format(Locale.ROOT, "%.1f s", s)
+    }
+}
+
+/** f/4, f/2.8 … from EXIF FNumber. */
+fun formatAperture(fNumber: Double?): String? {
+    val f = fNumber?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+    val rounded = f.roundToInt()
+    val text = if (abs(f - rounded) < 0.05) rounded.toString() else String.format(Locale.ROOT, "%.1f", f)
+    return "f/$text"
+}
+
+/** 70 mm, 24.5 mm … from EXIF FocalLength (mm). */
+fun formatFocalLength(mm: Double?): String? {
+    val v = mm?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+    val rounded = v.roundToInt()
+    val text = if (abs(v - rounded) < 0.05) rounded.toString() else String.format(Locale.ROOT, "%.1f", v)
+    return "$text mm"
+}

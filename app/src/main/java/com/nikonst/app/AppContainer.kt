@@ -7,6 +7,7 @@ import com.nikonst.app.data.AndroidDownloadSinkFactory
 import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.data.LocalGalleryRepository
 import com.nikonst.app.data.ThumbnailStore
+import com.nikonst.app.data.WifiPerfLock
 import com.nikonst.app.discovery.CameraDiscovery
 import com.nikonst.app.discovery.WifiNetworks
 import com.nikonst.app.transfer.TransferEngine
@@ -20,6 +21,7 @@ class AppContainer(context: Context) {
     val prefs = AppPreferences(appContext)
     val gallery = LocalGalleryRepository(appContext)
     val thumbnails = ThumbnailStore(appContext)
+    val wifiPerfLock = WifiPerfLock(appContext)
     val discovery = CameraDiscovery(appContext)
     val session = CameraSessionManager(
         scope = appScope,
