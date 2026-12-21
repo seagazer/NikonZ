@@ -21,7 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Sequential, resumable camera-to-phone download queue.
  *
  * - Chunked reads use 8 MiB chunks, halving down to 512 KiB when the camera rejects a size.
- * - Partial bytes are kept across link drops; after reconnecting, transfers resume from the partial file.
+ * - Partial bytes are kept across link drops and pauses; after reconnecting/resuming, transfers resume from the partial file.
+ * - Cancel is destructive: it removes the task and deletes its partial file to free storage.
  * - Standard-mode 0x101B failures fall back to Nikon 0x9431 and finally to whole-object 0x1009.
  * - One active transfer at a time: the PTP/IP command channel is a single serial pipe.
  */
@@ -54,13 +55,17 @@ class TransferEngine(
     private sealed interface Outcome {
         data object Complete : Outcome
         data object Cancelled : Outcome
+        data object Paused : Outcome
         data object NeedWhole : Outcome
         data class Failed(val message: String) : Outcome
     }
 
     private val stateLock = Any()
     private val tasks = LinkedHashMap<String, TransferTask>()
+    /** Tasks of the current transfer batch ("本次传输"); shown in the summary instead of accumulated history. */
+    private val batchIds = LinkedHashSet<String>()
     private val cancelRequests = ConcurrentHashMap.newKeySet<String>()
+    private val pauseRequests = ConcurrentHashMap.newKeySet<String>()
     private val workerMutex = Mutex()
     private val emitLock = Any()
     private val speedLock = Any()
@@ -78,21 +83,26 @@ class TransferEngine(
     fun enqueue(items: List<CameraMedia>, cameraKey: String): Int {
         var changed = 0
         synchronized(stateLock) {
+            val joined = ArrayList<String>(items.size)
             for (media in items) {
                 val id = taskId(cameraKey, media)
                 val existing = tasks[id]
                 when {
                     existing == null -> {
                         tasks[id] = TransferTask(id = id, media = media, cameraKey = cameraKey)
+                        joined.add(id)
                         changed++
                     }
-                    existing.status == TransferStatus.FAILED || existing.status == TransferStatus.CANCELLED -> {
+                    existing.status == TransferStatus.FAILED || existing.status == TransferStatus.PAUSED -> {
                         cancelRequests.remove(id)
+                        pauseRequests.remove(id)
                         tasks[id] = existing.copy(status = TransferStatus.QUEUED, error = null, speedBps = 0.0)
+                        joined.add(id)
                         changed++
                     }
                 }
             }
+            if (joined.isNotEmpty()) joinBatchLocked(joined)
         }
         if (changed > 0) {
             emit(true)
@@ -101,13 +111,76 @@ class TransferEngine(
         return changed
     }
 
-    fun retry(taskId: String) {
-        val updated = synchronized(stateLock) {
-            val t = tasks[taskId] ?: return@synchronized false
-            if (t.status != TransferStatus.FAILED && t.status != TransferStatus.CANCELLED) return@synchronized false
+    fun pause(taskId: String) {
+        var changed = false
+        synchronized(stateLock) {
+            val t = tasks[taskId] ?: return
+            when (t.status) {
+                TransferStatus.QUEUED -> {
+                    tasks[taskId] = t.copy(status = TransferStatus.PAUSED, error = null, speedBps = 0.0)
+                    changed = true
+                }
+                TransferStatus.PREPARING, TransferStatus.DOWNLOADING, TransferStatus.RETRYING -> {
+                    if (taskId !in cancelRequests) pauseRequests.add(taskId)
+                }
+                else -> Unit
+            }
+        }
+        if (changed) emit(true)
+    }
+
+    fun resume(taskId: String) {
+        var changed = false
+        synchronized(stateLock) {
+            val t = tasks[taskId] ?: return
+            if (t.status != TransferStatus.PAUSED) return
             cancelRequests.remove(taskId)
+            pauseRequests.remove(taskId)
             tasks[taskId] = t.copy(status = TransferStatus.QUEUED, error = null, speedBps = 0.0)
-            true
+            joinBatchLocked(listOf(taskId))
+            changed = true
+        }
+        if (changed) {
+            emit(true)
+            kick()
+        }
+    }
+
+    /** Cancels a task and cleans up: removes it from the queue and deletes its partially downloaded file. */
+    fun cancel(taskId: String) {
+        var discarded: TransferTask? = null
+        synchronized(stateLock) {
+            val t = tasks[taskId] ?: return
+            when (t.status) {
+                TransferStatus.PREPARING, TransferStatus.DOWNLOADING, TransferStatus.RETRYING, TransferStatus.PUBLISHING -> {
+                    pauseRequests.remove(taskId)
+                    cancelRequests.add(taskId)
+                    return
+                }
+                TransferStatus.QUEUED, TransferStatus.PAUSED, TransferStatus.FAILED -> {
+                    tasks.remove(taskId)
+                    cancelRequests.remove(taskId)
+                    pauseRequests.remove(taskId)
+                    batchIds.remove(taskId)
+                    discarded = t
+                }
+                TransferStatus.COMPLETED -> return
+            }
+        }
+        discarded?.let { deletePartialQuietly(it) }
+        emit(true)
+    }
+
+    fun retry(taskId: String) {
+        var updated = false
+        synchronized(stateLock) {
+            val t = tasks[taskId] ?: return@synchronized
+            if (t.status != TransferStatus.FAILED) return@synchronized
+            cancelRequests.remove(taskId)
+            pauseRequests.remove(taskId)
+            tasks[taskId] = t.copy(status = TransferStatus.QUEUED, error = null, speedBps = 0.0)
+            joinBatchLocked(listOf(taskId))
+            updated = true
         }
         if (updated) {
             emit(true)
@@ -118,13 +191,17 @@ class TransferEngine(
     fun retryAllFailed(): Int {
         var n = 0
         synchronized(stateLock) {
+            val joined = ArrayList<String>()
             tasks.forEach { (id, t) ->
-                if (t.status == TransferStatus.FAILED || t.status == TransferStatus.CANCELLED) {
+                if (t.status == TransferStatus.FAILED) {
                     cancelRequests.remove(id)
+                    pauseRequests.remove(id)
                     tasks[id] = t.copy(status = TransferStatus.QUEUED, error = null, speedBps = 0.0)
+                    joined.add(id)
                     n++
                 }
             }
+            if (joined.isNotEmpty()) joinBatchLocked(joined)
         }
         if (n > 0) {
             emit(true)
@@ -133,40 +210,30 @@ class TransferEngine(
         return n
     }
 
-    fun cancel(taskId: String) {
-        var changed = false
-        synchronized(stateLock) {
-            val t = tasks[taskId] ?: return
-            when (t.status) {
-                TransferStatus.QUEUED -> {
-                    cancelRequests.remove(taskId)
-                    tasks[taskId] = t.copy(status = TransferStatus.CANCELLED, error = null)
-                    changed = true
-                }
-                TransferStatus.PREPARING, TransferStatus.DOWNLOADING, TransferStatus.RETRYING, TransferStatus.PUBLISHING -> {
-                    cancelRequests.add(taskId)
-                }
-                else -> Unit
-            }
-        }
-        if (changed) emit(true)
-    }
-
+    /** Removes a completed task record from the list (files already published to the gallery are untouched). */
     fun remove(taskId: String) {
         val removed = synchronized(stateLock) {
             val t = tasks[taskId] ?: return@synchronized false
-            if (t.isActive || t.status == TransferStatus.QUEUED) return@synchronized false
+            if (t.status != TransferStatus.COMPLETED) return@synchronized false
             tasks.remove(taskId)
-            cancelRequests.remove(taskId)
+            batchIds.remove(taskId)
             true
         }
         if (removed) emit(true)
     }
 
+    /** Clears finished records; failed tasks also drop their partial files since they can no longer be resumed. */
     fun clearFinished() {
+        val failed = ArrayList<TransferTask>()
         synchronized(stateLock) {
-            tasks.entries.removeAll { it.value.isFinished && it.value.status != TransferStatus.QUEUED }
+            val finished = tasks.values.filter { it.isFinished }
+            for (t in finished) {
+                tasks.remove(t.id)
+                batchIds.remove(t.id)
+                if (t.status == TransferStatus.FAILED) failed.add(t)
+            }
         }
+        failed.forEach { deletePartialQuietly(it) }
         emit(true)
     }
 
@@ -182,6 +249,20 @@ class TransferEngine(
             while (hasActiveOrQueued()) delay(20)
             true
         } ?: false
+
+    /** Adds [ids] to the current batch; starts a fresh batch when the previous one has no pending work left. */
+    private fun joinBatchLocked(ids: Collection<String>) {
+        val batchStillOpen = batchIds.any { id ->
+            val t = tasks[id]
+            t != null && (t.isActive || t.status == TransferStatus.QUEUED || t.status == TransferStatus.PAUSED)
+        }
+        if (!batchStillOpen) batchIds.clear()
+        batchIds.addAll(ids)
+    }
+
+    private fun deletePartialQuietly(task: TransferTask) {
+        runCatching { sinkFactory.deletePartial(task.cameraKey, task.media) }
+    }
 
     // ---------------------------------------------------------------- worker
 
@@ -215,8 +296,11 @@ class TransferEngine(
         resetSpeed()
         try {
             if (cancelRequests.remove(taskId)) {
-                mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = runCatching { sink.length() }.getOrDefault(it.bytesDone), speedBps = 0.0, error = null) }
-                emit(true)
+                discardActiveTask(taskId, sink)
+                return
+            }
+            if (pauseRequests.remove(taskId)) {
+                pauseActiveTask(taskId, sink)
                 return
             }
             var existing = sink.existingBytes.coerceAtLeast(0)
@@ -242,16 +326,13 @@ class TransferEngine(
             }
             when (outcome) {
                 Outcome.Complete -> publishTask(taskId, media, sink)
-                Outcome.Cancelled -> {
-                    mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = runCatching { sink.length() }.getOrDefault(it.bytesDone), speedBps = 0.0, error = null) }
-                    emit(true)
-                }
+                Outcome.Cancelled -> discardActiveTask(taskId, sink)
+                Outcome.Paused -> pauseActiveTask(taskId, sink)
                 Outcome.NeedWhole -> failTask(taskId, "当前连接无法下载该文件，请重试", runCatching { sink.length() }.getOrDefault(0))
                 is Outcome.Failed -> failTask(taskId, outcome.message, runCatching { sink.length() }.getOrDefault(0))
             }
         } catch (e: CancellationException) {
-            mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = runCatching { sink.length() }.getOrDefault(it.bytesDone), speedBps = 0.0) }
-            emit(true)
+            failTask(taskId, "下载已中断，点击重试可续传", runCatching { sink.length() }.getOrDefault(task.bytesDone))
             throw e
         } catch (e: Exception) {
             failTask(taskId, "下载失败：${e.message ?: e.javaClass.simpleName}", runCatching { sink.length() }.getOrDefault(0))
@@ -261,6 +342,32 @@ class TransferEngine(
             resetSpeed()
             emit(true)
         }
+    }
+
+    private fun discardActiveTask(taskId: String, sink: DownloadSink) {
+        runCatching { sink.discard() }
+        val removed = synchronized(stateLock) {
+            val t = tasks.remove(taskId)
+            cancelRequests.remove(taskId)
+            pauseRequests.remove(taskId)
+            batchIds.remove(taskId)
+            t
+        }
+        if (removed != null) deletePartialQuietly(removed)
+        emit(true)
+    }
+
+    private fun pauseActiveTask(taskId: String, sink: DownloadSink) {
+        val bytes = runCatching { sink.length() }.getOrNull()
+        mutateTask(taskId) {
+            it.copy(
+                status = TransferStatus.PAUSED,
+                bytesDone = (bytes ?: it.bytesDone).coerceAtLeast(0),
+                speedBps = 0.0,
+                error = null,
+            )
+        }
+        emit(true)
     }
 
     private suspend fun downloadChunked(taskId: String, media: CameraMedia, sink: DownloadSink, initialMethod: Method): Outcome {
@@ -274,6 +381,7 @@ class TransferEngine(
 
         while (true) {
             if (cancelRequests.remove(taskId)) return Outcome.Cancelled
+            if (pauseRequests.remove(taskId)) return Outcome.Paused
             if (existing >= media.size) return Outcome.Complete
             val requested = minOf(chunk.toLong(), media.size - existing).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val startOffset = existing
@@ -348,6 +456,7 @@ class TransferEngine(
                 if (written > 0) runCatching { sink.truncate(startOffset) }
                 existing = startOffset
                 if (cancelRequests.remove(taskId)) return Outcome.Cancelled
+                if (pauseRequests.remove(taskId)) return Outcome.Paused
                 reconnectLeft--
                 if (reconnectLeft < 0) return Outcome.Failed("传输协议错误：${e.message}（已保留 $existing 字节）")
                 updateStatus(taskId, TransferStatus.RETRYING, bytesDone = existing, error = "数据校验异常，正在恢复连接（剩余 $reconnectLeft 次）…")
@@ -361,6 +470,7 @@ class TransferEngine(
                 existing = startOffset + written
                 mutateTask(taskId) { it.copy(bytesDone = existing) }
                 if (cancelRequests.remove(taskId)) return Outcome.Cancelled
+                if (pauseRequests.remove(taskId)) return Outcome.Paused
                 reconnectLeft--
                 if (reconnectLeft < 0) return Outcome.Failed("网络中断（已下载 $existing / ${media.size} 字节），点击重试可续传")
                 resetSpeed()
@@ -384,6 +494,7 @@ class TransferEngine(
             mutateTask(taskId) { it.copy(bytesDone = 0, status = TransferStatus.DOWNLOADING, error = null, speedBps = 0.0) }
             emit(true)
             if (cancelRequests.remove(taskId)) return Outcome.Cancelled
+            if (pauseRequests.remove(taskId)) return Outcome.Paused
             var written = 0L
             try {
                 val res = source.fetchWhole(media, WHOLE_TIMEOUT_MS) { b, o, l ->
@@ -405,6 +516,7 @@ class TransferEngine(
                 throw e
             } catch (e: Exception) {
                 if (cancelRequests.remove(taskId)) return Outcome.Cancelled
+                if (pauseRequests.remove(taskId)) return Outcome.Paused
                 tries++
                 val got = runCatching { sink.length() }.getOrDefault(written)
                 if (tries > MAX_WHOLE_RETRIES) return Outcome.Failed("下载中断（已收到 $got 字节），点击重试将重新下载")
@@ -417,6 +529,14 @@ class TransferEngine(
     }
 
     private suspend fun publishTask(taskId: String, media: CameraMedia, sink: DownloadSink) {
+        if (cancelRequests.remove(taskId)) {
+            discardActiveTask(taskId, sink)
+            return
+        }
+        if (pauseRequests.remove(taskId)) {
+            pauseActiveTask(taskId, sink)
+            return
+        }
         val length = sink.length()
         if (media.size > 0 && length != media.size) {
             failTask(taskId, "文件大小校验失败（$length / ${media.size} 字节），请点击重试续传", length)
@@ -424,11 +544,6 @@ class TransferEngine(
         }
         if (length <= 0) {
             failTask(taskId, "下载内容为空", length)
-            return
-        }
-        if (cancelRequests.remove(taskId)) {
-            mutateTask(taskId) { it.copy(status = TransferStatus.CANCELLED, bytesDone = length, totalBytes = if (it.totalBytes > 0) it.totalBytes else length, speedBps = 0.0, error = null) }
-            emit(true)
             return
         }
         mutateTask(taskId) { it.copy(status = TransferStatus.PUBLISHING, bytesDone = length, totalBytes = if (it.totalBytes > 0) it.totalBytes else length, error = null) }
@@ -445,6 +560,8 @@ class TransferEngine(
             failTask(taskId, "保存到系统图库失败", length)
             return
         }
+        cancelRequests.remove(taskId)
+        pauseRequests.remove(taskId)
         mutateTask(taskId) {
             it.copy(
                 status = TransferStatus.COMPLETED,
@@ -540,22 +657,26 @@ class TransferEngine(
             val speed = if (activeId != null) currentSpeedBps(now) else 0.0
             val list: List<TransferTask>
             val activeCount: Int
-            val done: Long
-            val total: Long
+            val batchDone: Long
+            val batchTotal: Long
+            val batchTaskIds: Set<String>
             synchronized(stateLock) {
                 list = tasks.values.map { t ->
                     if (t.isActive) t.copy(speedBps = if (t.id == activeId) speed else 0.0) else if (t.speedBps != 0.0) t.copy(speedBps = 0.0) else t
                 }
                 activeCount = list.count { it.isActive }
-                done = list.sumOf { it.bytesDone.coerceAtLeast(0) }
-                total = list.sumOf { it.totalBytes.coerceAtLeast(0) }
+                batchTaskIds = batchIds.toSet()
+                val batchTasks = list.filter { it.id in batchTaskIds }
+                batchDone = batchTasks.sumOf { it.bytesDone.coerceAtLeast(0) }
+                batchTotal = batchTasks.sumOf { it.totalBytes.coerceAtLeast(0) }
             }
             _snapshot.value = TransferSnapshot(
                 tasks = list,
                 activeCount = activeCount,
                 speedBps = speed,
-                overallBytesDone = done,
-                overallTotalBytes = total,
+                batchTaskIds = batchTaskIds,
+                batchBytesDone = batchDone,
+                batchTotalBytes = batchTotal,
                 activeTaskId = activeId,
             )
         }

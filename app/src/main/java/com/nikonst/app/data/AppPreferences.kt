@@ -5,8 +5,16 @@ import android.os.Build
 import com.nikonst.app.connection.CameraEndpoint
 import java.security.SecureRandom
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 class AppPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nikonst_prefs", Context.MODE_PRIVATE)
+
+    var themeMode: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, null) ?: "") }.getOrDefault(ThemeMode.SYSTEM)
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
+        }
 
     fun hostGuid(): ByteArray {
         val saved = prefs.getString(KEY_HOST_GUID, null)
@@ -19,14 +27,6 @@ class AppPreferences(context: Context) {
         return created
     }
 
-    fun resetHostIdentity() {
-        val created = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        prefs.edit()
-            .putString(KEY_HOST_GUID, bytesToHex(created))
-            .putStringSet(KEY_PAIRED_CAMERAS, emptySet())
-            .apply()
-    }
-
     var hostName: String
         get() = prefs.getString(KEY_HOST_NAME, null)?.takeIf { it.isNotBlank() } ?: defaultHostName()
         set(value) {
@@ -36,7 +36,7 @@ class AppPreferences(context: Context) {
 
     private fun defaultHostName(): String {
         val model = Build.MODEL.replace(Regex("[^A-Za-z0-9-]"), "").take(12).ifBlank { "Android" }
-        return "NikonST-$model"
+        return "NikonSpeed-$model"
     }
 
     fun isCameraPaired(cameraKey: String): Boolean = pairedCameras().contains(cameraKey)
@@ -80,6 +80,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_PORT = "last_port"
         private const val KEY_LAST_LOCAL = "last_local"
         private const val KEY_LAST_NAME = "last_name"
+        private const val KEY_THEME_MODE = "theme_mode"
 
         fun bytesToHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 

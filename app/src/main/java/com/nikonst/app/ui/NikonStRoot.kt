@@ -51,13 +51,19 @@ import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
 import com.nikonst.app.MediaFilter
 import com.nikonst.app.connection.CameraState
+import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
 
 @Composable
 fun NikonStRoot(vm: MainViewModel) {
-    val darkTheme = isSystemInDarkTheme()
+    val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val darkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     NikonStTheme(darkTheme = darkTheme) {
         val sessionState by vm.sessionState.collectAsStateWithLifecycle()
         val tab by vm.tab.collectAsStateWithLifecycle()

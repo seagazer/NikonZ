@@ -167,3 +167,23 @@
 - 备选: (a) 增大 `0x101B` 分块到 16/32 MB —— 否决：每块 RTT 开销占比 <1%，无实证收益且部分固件可能拒绝；(b) 仅用 `0x9530` 机身预览替代原图 —— 否决：每块 10 KB 多往返、分辨率/可用性未知；(c) 为 Z6II 把主流程改回手机热点 STA —— 否决：用户明确的相机 AP 流程优先，改为在 App 内提示可选兼容路径。
 - 影响: 首次查看未下载原图需经 Wi‑Fi 传输整文件（Z6II 10–13 MB 约 5–6 s，有进度）；网格首刷每张新增 32 KB 方向读取（仅一次，之后走 `.ori`）；新增 `CHANGE_WIFI_STATE` 普通权限、`ExifReader.kt`、`WifiPerfLock.kt`；测试 38 项。
 - 重访: 真机验证新查看器/遮罩/方向与 Wi‑Fi 锁（新 APK 22:51 构建）；如需验证 5 GHz 速度收益，在 Z6II 上用「连接到 PC」+ 手机 5 GHz 热点跑兼容路径并记录吞吐；后续可评估查看器内视频播放。
+
+---
+
+## ADR-014 反馈 5 项：暂停/继续与取消清理、本次传输批次汇总、设置 MD3 精简与主题、更名 NikonSpeed 与图标重做
+
+- 日期: 2026-12-21 · 状态: 已采纳（L3 已验证，待真机复测） · 来源: (user, 2026-12-21) 反馈 5 项——① 传输过程点击取消删除已下载部分节省空间；② 新增暂停（可恢复），与取消（直接清理任务和文件）分离；③ 传输顶部只显示本次传输的数量和进度、不累加历史；④ 设置只保留关于/缓存管理/下载文件路径，删除本机名称/配对身份/连接方式/传输策略，新增主题设置并按 MD3 规范设计 UI；⑤ 应用名改 NikonSpeed、优化应用图片并修复安装后桌面图标显示异常
+- 背景:
+  1. 旧取消仅标记 `CANCELLED` 并保留 `.part` 供下次续传，用户无法在取消时释放空间；暂停能力缺失。
+  2. 旧 `TransferSnapshot.overall*` 与顶部文案按全部任务（含历史已完成）累加；跨多次传输后顶部数量/进度失真。
+  3. 旧设置面板展示大量不可修改的只读项（本机名称编辑、GUID、连接方式、热点速度、传输策略），且只能跟随系统亮/暗。
+  4. 旧自适应图标将金色相机前景画在半径 36 的金色环背景上，两者同色叠加成大片黄色色块（圆/方遮罩下形状粘连），单色层复用彩色前景导致主题图标无镂空成实心团，桌面图标显示异常；渲染对比见 `screenshots/26-launcher-icon-old-vs-new.png`。
+- 决策:
+  1. **暂停/继续与取消清理（`TransferEngine`）**：新增 `TransferStatus.PAUSED` 与 `pause/resume`；暂停保留 `.part` 与已下载字节、不占传输状态（释放常亮/Wi‑Fi 锁），继续从 `.part` 偏移续传；取消为破坏性清理——排队/暂停/失败任务立即移除并删除 `.part`，进行中/保存中置 `cancelRequests`，worker 在分块边界（或发布前）`sink.discard()` 删除 `.part` 并移除任务；删除 `CANCELLED` 状态；`clearFinished` 同时删除失败任务 `.part`；`DownloadSink` 增加 `discard()`，`DownloadSinkFactory` 增加 `deletePartial()`。
+  2. **本次传输批次汇总**：`TransferEngine` 用 `batchIds` 维护当前批次；入队/重试/继续时若旧批次已无进行中/排队/暂停任务则新开批次，否则并入；取消/移除/清除已结束移出批次。`TransferSnapshot` 改为 `batchTaskIds / batchBytesDone / batchTotalBytes / batchProgress`（移除 `overall*`），传输页 TopAppBar 副标题与汇总卡只显示本次批次；历史任务仅在下方的全部任务列表中按筛选查看。
+  3. **设置 MD3 重做 + 主题**：`ModalBottomSheet` 内用分区标题 + `ListItem` + `SingleChoiceSegmentedButtonRow/SegmentedButton` + `FilledTonalButton` 重写，仅保留 外观（主题：跟随系统/浅色/深色）、存储（下载文件路径 `内部存储/Pictures/NikonST`、缩略图缓存管理+清理）、关于（NikonSpeed / 版本 / 说明与免责声明）。`AppPreferences` 新增 `themeMode`（`theme_mode` 键）持久化，`NikonStRoot` 按模式计算 `darkTheme` 并同步状态栏明暗；删除 `MainViewModel.updateHostName/hostName/hostGuidHex/resetHostIdentity` 与 `AppPreferences.resetHostIdentity`。
+  4. **更名 NikonSpeed**：`strings.xml app_name`、`AppPreferences` 默认主机名 `NikonSpeed-<型号>`、连接引导第三步与设置关于文案更新；`applicationId` 保持 `com.nikonst.app`、图库目录保持 `Pictures/NikonST/`、logcat tag 保持 `NikonSt`，避免升级后丢失已下载照片、GUID/配对与既有排障命令。
+  5. **自适应图标重做**：`ic_launcher_background` = 径向渐变（`#30312A`→`#0E0F0B`）+ 淡金细环（r=30）；`ic_launcher_foreground` = 66dp 安全区内暖金相机（凸起/机身/镜头/闪光点，镜头内闪电）；新增 `ic_launcher_monochrome` = 同一造型的 `evenOdd` 镂空单色层；`ic_launcher.xml`/`ic_launcher_round.xml` 均引用新单色层。
+- 备选: (a) 取消/暂停时强行中断 PTP 数据事务以立即响应 —— 否决：会打乱帧同步并关闭连接，存在占用尼康唯一 PTP/IP 客户端槽位的风险，保持分块边界生效（与旧取消语义一致）；(b) 取消仍保留 `.part` —— 否决：与用户“删除已下载部分节省空间/取消直接清理任务和文件”直接冲突；(c) 顶部继续累加历史 —— 否决：用户明确要求只显示本次传输；(d) 设置保留只读项或折叠 —— 否决：用户明确要求删除不可改项；(e) 同步改包名/图库目录为 NikonSpeed —— 否决：会生成新应用/丢失既有下载可见性，目录名保持不变，用户如需可再迁移；(f) 仅调整旧图标配色 —— 否决：根因是前景与背景同色叠加及单色层无镂空，必须重构层几何。
+- 影响: `TransferEngine/TransferModels/TransferScreen/ViewerScreen/LocalGalleryRepository/AppPreferences/MainViewModel/NikonStRoot/Dialogs/ConnectScreen` 与图标资源改动；`TransferEngineTest` 新增 5 项（共 43 项）；取消/暂停在分块边界生效（8 MB 块在真机 ~2 MB/s 下最多等待约数秒）；暂停中的任务不计入活动数、不阻止缩略图/查看器加载。
+- 重访: 真机验证暂停/取消延迟与主题切换观感；如用户希望图库目录同步更名为 `Pictures/NikonSpeed`，可先让本地图库兼容查询旧目录再迁移新下载路径；如后续需要后台任务持久化（B2），PAUSED 状态可随之持久化。

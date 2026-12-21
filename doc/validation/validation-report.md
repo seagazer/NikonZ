@@ -28,6 +28,19 @@ $ ./gradlew :app:lintDebug
 BUILD SUCCESSFUL   (0 errors / 14 warnings / 1 hint)
 ```
 
+**反馈 5 项后（ADR-014，2026-12-21 23:18 构建）**：
+
+```text
+$ ./gradlew :app:testDebugUnitTest
+BUILD SUCCESSFUL   (43/43；TransferEngineTest 由 6 项增至 11 项)
+$ ./gradlew :app:assembleDebug :app:lintDebug
+BUILD SUCCESSFUL   (lint 0 errors / 14 warnings)
+$ ls -l app/build/outputs/apk/debug/app-debug.apk
+63,363,898 bytes；SHA-256 52d6a6df33d65ebb236094a37b6ab449ed2faa8bea3cdea1008a7fc30a83c154
+$ aapt2 dump badging app-debug.apk | grep application-label
+application-label:'NikonSpeed'
+```
+
 说明：lint 14 项警告均为版本更新提示、KTX 建议、Modifier 参数顺序、`mipmap-anydpi-v26` 目录可合并、`NsdManager.resolveService`/`allNetworks` 弃用等非阻断项；首次 lint 的 `CoarseFineLocation` 错误已通过移除未使用的 `ACCESS_FINE_LOCATION` 修复（App 不申请定位权限；新增的 `CHANGE_WIFI_STATE` 为普通权限，仅用于传输期间 Wi‑Fi 低延迟锁）。最终 APK（22:51，含 ADR-013）已在模拟器验证方向/查看器/遮罩/本地查看器（§4.9）；前一版 `d2198d7b…`（22:27）已在本机冒烟（`logs/final-apk-smoke-adr012.txt`）并在真实 Z6II 上联调成功（§4.9）。
 
 ## 3. JVM 测试（L3）
@@ -38,10 +51,10 @@ BUILD SUCCESSFUL   (0 errors / 14 warnings / 1 hint)
 |---|---|---|---|
 | `protocol.PtpDatasetsTest` | 13 | PTP 字符串、DeviceInfo、ObjectInfo 固定字段偏移、0x9805 带/不带 count 前缀与截断回退、配对数字/文本解析、0x9434 元数据、PTP 日期、媒体类别/占位名、嵌入预览（EXIF IFD1、NEF MakerNote PreviewIFD 超出头部、封闭 JPEG 段选择、MPF Entry 表、独立 EOI 边界）、JPEG 截取 | 通过 |
 | `protocol.ProtocolIntegrationTest` | 8 | 进程内 `MockNikonCamera`：标准模式 0x9805 批量 + 0x90C4/0x100A + 0x1009 流式 + 0x101B；无批量回退 0x1008 + 目录递归；直读模式锁标准命令 → 0x9434/0x9421/0x9431/0x9530 与 NEF 嵌入预览；**相机 AP 风格（pairing=DISABLED）：0x952B 返回 NotSupported 后无需配对直接标准列表/缩略图**；数字配对 + 0x4008 + 同 GUID 重连 + 异 GUID `InitFail(1)`；文本配对；事件等待；**注入 SocketFactory 验证命令/事件双通道均由其创建且 `initPong=true`（ADR-012）** | 通过 |
-| `transfer.TransferEngineTest` | 6 | 直读 2 MB 上限拒绝 → 8→4→2 MB 降级完成（请求序列 `[6000000, 4MiB, 2MiB, 2MiB, 1805696]`）；直读 1.2 MB 处断链 → 重连续传完成；标准 0x101B；0x101B 被拒切 0x9431；全不支持回退 0x1009 整文件；已完成任务不重复入队 | 通过 |
+| `transfer.TransferEngineTest` | 11 | 原 6 项：直读 2 MB 上限拒绝 → 8→4→2 MB 降级完成（请求序列 `[6000000, 4MiB, 2MiB, 2MiB, 1805696]`）；直读 1.2 MB 处断链 → 重连续传完成；标准 0x101B；0x101B 被拒切 0x9431；全不支持回退 0x1009 整文件；已完成任务不重复入队。**反馈 5 项新增 5 项**：`pause_thenResume_keepsPartialAndContinuesFromOffset`、`cancel_duringTransfer_removesTaskAndDeletesPartialFile`、`cancel_pausedTask_removesTaskAndDeletesPartialFile`、`cancel_failedTask_deletesPartialFile`、`snapshot_batchProgress_coversOnlyCurrentBatch` | 通过 |
 | `discovery.SubnetMathTest` | 8 | IPv4 解析/格式化、/24 与 /28 候选主机、/16 截断、**相机 AP `192.168.1.x/24` 时 `192.168.1.1` 为首个探测目标**、源地址匹配优先级、接口排序；**相机 AP 网关选择（子网内网关优先 / 无网关取 `192.168.1.1` / 拒绝非子网网关）、相机 AP 判定（NIKON SSID 或未 validated）、同子网判断（ADR-012）** | 通过 |
 | `protocol.ExifReaderTest` | 3 | JPEG APP1 Exif 与 TIFF/NEF 头解析：Orientation（8/6）、Make/Model、LensModel、DateTimeOriginal、ExposureTime、FNumber、ISO、FocalLength、PixelX/Y；截断/非法输入安全回退 orientation=1（真实 Z6II JPEG 前 128 KB 另经临时脚本复核一致） | 通过 |
-| **合计** | **38** | — | **38/38 通过** |
+| **合计** | **43** | — | **43/43 通过**（2026-12-21 23:18 反馈 5 项后；此前 38/38） |
 
 ## 4. Android 模拟器端到端（L3）
 
@@ -147,6 +160,16 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
   - 左右滑动切到下一张（索引 2/6，截图 17）；双击 2.5× 放大（截图 18）；下载后网格单元出现灰黑遮罩且勾标/选择圈保留（截图 14）；本地查看器高分辨率正立显示 1400×2097 并带详情（截图 19）。
 - **待真机复测（新构建）**: `648a6dcc…` 已于 22:56 安装到 Xiaomi 14 Pro；上述方向/查看器/遮罩与 10–13 MB 原图加载耗时、Wi‑Fi 锁在真实 Z6II 上的表现待用户复测。速度预期：Z6II AP 仍受 2412 MHz/54 Mbps 上限约束约 2 MB/s（与 SnapBridge 同级）；更高吞吐需验证「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点的兼容路径（本轮未测）。
 
+### 4.10 反馈 5 项（取消清理 / 暂停恢复 / 本次批次汇总 / 设置 MD3 + 主题 / 更名 NikonSpeed 与图标）L3 验证（2026-12-21 23:18–23:26）
+
+- **构建与测试（L2/L3）**：`./gradlew :app:testDebugUnitTest` **43/43**（`TransferEngineTest` 新增 5 项，见 §3）；`./gradlew :app:assembleDebug :app:lintDebug` BUILD SUCCESSFUL，lint 0 errors / 14 warnings；APK 63,363,898 字节（SHA-256 `52d6a6df…`）；`aapt2 dump badging` 显示 `application-label:'NikonSpeed'`。
+- **环境**：Pixel_10 模拟器（Android 17，1080×2424，headless）；mock `15741`（`--throttle-bps 1200000`）与 `15742`（`--throttle-bps 150000`）；15740 上的既有 mock（无节流）仅用于首屏连接/设置截图。模拟器装新 APK、`pm clear` 后启动自动连接并进入相机页。
+- **设置 MD3 与主题**：连接页齿轮打开设置底部面板（截图 `20-settings-md3-light.png`）：`SingleChoiceSegmentedButtonRow` 主题（跟随系统/浅色/深色，选中带勾）、`ListItem` 下载文件路径（等宽 `内部存储/Pictures/NikonST`）、缓存管理（缩略图缓存 582 KB + 清理）、关于（NikonSpeed 1.0.0 + 说明/声明）；已无本机名称/GUID/连接方式/热点速度/传输策略。点「深色」后设置面板与背景立即切换为暗色（截图 `21-settings-md3-dark.png`），关闭面板后连接页/状态栏为暗色主题；`am force-stop` 后重启仍为深色（`SharedPreferences.theme_mode` 持久化）且自动重连上次手动端点。
+- **传输暂停/继续（15741，1.2 MB/s）**：手动 IP `10.0.2.2:15741` 连接 → 勾选 `DSC_1004.NEF`（12.6 MB）+`DSC_1006.JPG`（6.2 MB）→ 传输页顶部显示「本次传输 0 / 2 项」，汇总卡显示 1.1 MB/s、`已完成 0 / 2 项 · 2.9 MB / 17.9 MB`、16%，任务卡带暂停/取消按钮（截图 `22-transfer-active-pause-cancel.png`）。对正在下载的 `DSC_1006.JPG` 点暂停：在当前 6.2 MB 分块结束时生效，任务变为「已暂停 · 100%」，`files/pending` 保留 `…_DSC_1006.JPG.part` 6,200,000 字节且未发布（截图 `23-transfer-paused.png`）；点继续后从 `.part` 直接发布，`files/pending` 清空，汇总「全部完成 2/2 · 17.9 MB / 17.9 MB」。
+- **本次批次汇总 + 取消清理（15742，150 KB/s）**：手动 IP 改端口 `15742` 连接 → 勾选 `DSC_1005.JPG`（706 KB）→ 传输页顶部显示「本次传输 0 / 1 项」、汇总卡 `320 KB / 690 KB · 46%`（不累加此前已完成的 17.9 MB 历史），任务列表仍显示两条历史已完成记录。点取消后：分块结束（约 4.7 s）时任务被移除，`files/pending` 由 393,216 字节增长至块尾后**清空**（`.part` 被删除、无本地副本/已下载角标），汇总卡随批次清空隐藏，列表仅剩 2 条历史已完成（截图 `24-transfer-cancel-cleaned.png`）。
+- **更名与图标**：桌面抽屉显示应用名 `NikonSpeed` 与新的圆形自适应图标（暗底金相机 + 镜头闪电，截图 `25-launcher-nikonspeed.png` 及其裁剪）；旧/新图标在圆/方遮罩下的无头 Chrome 渲染对比见 `26-launcher-icon-old-vs-new.png`（旧版金环与金色相机粘成黄色大团，新版层次清晰）；单色层 `evenOdd` 镂空另用无头 Chrome 验证为相机剪影 + 透明镜头环/闪电。
+- **局限（L3，不越级）**：全部为模拟器 + 限速 mock + 无头 Chrome 渲染，**未在真机验证**；暂停/取消在分块边界生效（8 MB 块在 Z6II ~2 MB/s 下最坏约数秒延迟），真机延迟/观感待用户复测；15740 既有 mock 进程未被修改或终止。原始日志：`logs/feedback5-e2e-logcat.txt`、`logs/feedback5-mock-15741.log`、`logs/feedback5-mock-15742.log`。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -160,10 +183,12 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | 独立审阅 15 项（Critical 1 / High 5 / Medium 6 / Low 3） | 见 `independent-review.md`：`.part` 跨相机误续传、重连自我取消、断开竞态、手动断开自动扫描、已下载重复入队、MPF/EOI、配对语义/取消、失败卡重新配对、文档口径等 | 设计/实现缺陷与文档漂移 | 逐项修复（`.part` 加 cameraKey+size；重连临时 transport 仅成功后发布；非阻塞断开与挂起检查；去重；总预算重连；`BackHandler`；取消检查前移等） | 31/31 测试、lint 0 errors、模拟器回归（§4.1–4.4 与 `final-direct-e2e.log`） |
 | **真机 Z6II 相机 AP 二次失败（显示「无法连接」后退 Wi‑Fi）** | 22:02 构建 `b9ae909e…`：真实命令 socket TCP 已连到 `192.168.1.1:15740`，5 秒无 `InitCommandAck`，相机 AP 消失 → `ECONNABORTED` → 重试 `EADDRNOTAVAIL`（§4.8，`logs/real-z6ii-ap-failure-2212.txt`） | 扫描先对相机做了裸 TCP 探测并关闭，占用其唯一 PTP/IP 客户端槽位，真实握手未被处理；且 socket 仅绑源 IP、未绑相机 Wi‑Fi `Network`（E11） | ADR-012：相机 AP 网关直连真实握手（不扫描）、Wi‑Fi `Network.getSocketFactory()` 绑定、InitEventAck 后 Probe/Pong、事件通道 `soTimeout=0`、新诊断日志；APK 22:27 构建并 22:28 安装真机 | L4 通过：22:32 真实 Z6II 连接/176 项列表/下载成功（§4.9，`real-z6ii-ap-success-2232.txt`） |
 | **真机反馈 5 项：缩略图方向 / 速度 / 已下载遮罩 / 查看器模糊不可缩放 / 详情与滑动** | Z6II AP 成功后用户反馈；`0x90C4` 缩略图 640×424 无 EXIF；原图 6048×4024 Orientation 1/8；旧查看器仅显示 640px 且有左右箭头；Wi‑Fi 链路 2412 MHz/54 Mbps，0x101B 实测 ~2 MB/s（§4.9） | ① 缩略图未按原图 EXIF 旋转；② 查看器只取 `0x90C4`，Pager 与箭头并存，无 EXIF 详情；③ 网格无遮罩；④ 速度受 Z6II 2.4 GHz 硬件上限 | ADR-013：原图 32 KB 前缀 EXIF + `.ori` 旁文件；查看器按需完整原图/内嵌预览 + 2560 解码 + Pager 滑动/双指/双击缩放 + 照片信息弹层；已下载遮罩；Wi‑Fi 低延迟锁 + 速度/5 GHz STA 提示；APK 22:51 构建并 22:56 安装真机 | L3：38/38 测试、lint 0 errors、模拟器用真实 Z6II JPEG 验证方向/全尺寸/详情/滑动/缩放/遮罩/本地查看器（截图 14–19）；真机复测待用户确认 |
+| **反馈 5 项：取消不删已下载部分 / 无暂停 / 顶部累加历史 / 设置冗余无主题 / 桌面图标异常** | 用户 2026-12-21 反馈；旧图标无头渲染显示金环与金色相机叠加成黄色色块、单色层无镂空；旧设置面板含本机名称/GUID/连接方式/热点速度/传输策略且仅跟随系统主题 | ① `cancel` 仅置 `CANCELLED` 保留 `.part`，无暂停状态；② 快照/顶部按全部任务累加；③ 设置未精简、无主题持久化；④ 图标前景/背景同色叠加且单色层复用彩色前景 | ADR-014：`PAUSED` + pause/resume（`.part` 保留续传）；取消删除任务与 `.part`（`sink.discard()` + `deletePartial()`）；`batchIds` 批次快照；设置 MD3 重写（主题 SegmentedButton / 下载路径 / 缓存 / 关于）；更名 NikonSpeed + 新三层自适应图标（含 evenOdd 单色层） | L3：43/43 测试、lint 0 errors；模拟器暂停→继续发布、取消→`files/pending` 清空、本次批次不累加历史、主题切换与重启保留、桌面新图标（§4.10，截图 20–26）；真机待复测 |
 
 ## 6. 未验证 / 限制（不得越级声称）
 
 - **Z6II 真机（新构建 UI）复测未完成**：ADR-012 的 22:27 构建已在真实 Z6II AP 完成「连接→176 项列表→缩略图→0x101B 分块下载」（§4.9，L4）；但 ADR-013 的新构建（`648a6dcc…`，22:51 构建、22:56 安装真机）的缩略图方向、全尺寸查看器与加载进度、左右滑动/缩放、照片信息弹层、已下载遮罩、Wi‑Fi 低延迟锁只在模拟器（含真实 Z6II JPEG 临时 mock）验证（L3），待用户在真机上确认。
+- **反馈 5 项构建待真机确认**：ADR-014 构建（`52d6a6df…`，23:18）的暂停/继续、取消清理、本次批次汇总、设置 MD3 与主题切换、NikonSpeed 名称与新图标仅在模拟器（Pixel_10 + 限速 mock）与无头 Chrome 图标渲染验证（§4.10，L3），尚未安装到真机；暂停/取消在分块边界生效，真机 8 MB 分块下可能等待约数秒。
 - **L4 覆盖边界**：真实 Z6II 相机 AP 已实测：网关 `192.168.1.1`、标准对象命令与 `0x101B` 可用、无需配对、`0x90C4` 为 640px 无 EXIF、链路 2412 MHz / 54 Mbps、吞吐约 1.8–2.1 MB/s（未达 ≥10 MB/s 建议目标，受 2.4 GHz 硬件上限约束）；**未测试**：其他尼康机型/固件、Z6II「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点的兼容路径真实吞吐与配对、真实 NEF 文件下载与内嵌预览、相机重启/休眠、其他厂商 ROM 在无互联网 Wi‑Fi 下是否自动切回移动数据（`parked.md` P1/P4、`assumptions.md` A3/A9/A10、`real-camera-checklist.md`）。
 - 性能数字：模拟器 3.8–5.8 MB/s 来自 mock 限速（4 MB/s）与回环；真实 Z6II AP 实测约 1.8–2.1 MB/s（V13，与 SnapBridge 受同一 54 Mbps 2.4 GHz 上限约束）；P1「≥10 MB/s」仍为建议目标、未达成。
 - 本地图库网格的拍摄时间分组在模拟器上仍回退为发布时间（P6；新查看器「照片信息」已用 EXIF DateTimeOriginal 显示真实拍摄时间）；本地查看器的「打开（系统应用）」「分享（系统分享面板）」「删除确认对话框」按钮存在并已截图，但未逐一实际点击验证。

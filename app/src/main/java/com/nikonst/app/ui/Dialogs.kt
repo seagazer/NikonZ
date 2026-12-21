@@ -18,7 +18,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,9 +30,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -51,8 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nikonst.app.BuildConfig
 import com.nikonst.app.MainViewModel
 import com.nikonst.app.connection.CameraState
+import com.nikonst.app.data.LocalGalleryRepository
+import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.protocol.PairingPrompt
 
 @Composable
@@ -284,8 +296,7 @@ fun ManualIpDialog(vm: MainViewModel) {
 @Composable
 fun SettingsSheet(vm: MainViewModel) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var hostName by rememberSaveable { mutableStateOf(vm.hostName()) }
-    var confirmReset by remember { mutableStateOf(false) }
+    val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     var cacheBytes by remember { mutableStateOf(vm.thumbCacheBytes()) }
 
     ModalBottomSheet(
@@ -296,134 +307,109 @@ fun SettingsSheet(vm: MainViewModel) {
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 30.dp),
+                .padding(horizontal = 8.dp)
+                .padding(bottom = 28.dp),
         ) {
-            Text("设置", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = hostName,
-                    onValueChange = { hostName = it.take(24) },
-                    modifier = Modifier.weight(1f),
-                    label = { Text("本机名称") },
-                    supportingText = { Text("显示在相机的配对/连接列表中，下次连接生效") },
-                    singleLine = true,
-                )
-                Spacer(Modifier.width(10.dp))
-                FilledTonalButton(
-                    onClick = {
-                        vm.updateHostName(hostName)
-                        hostName = vm.hostName()
-                    },
-                    modifier = Modifier.padding(bottom = 20.dp),
-                ) { Text("保存") }
-            }
-            Spacer(Modifier.height(6.dp))
             Text(
-                "配对与连接",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(vertical = 6.dp),
+                "设置",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
-            SettingsRow(
-                title = "本机配对身份 (GUID)",
-                subtitle = vm.hostGuidHex(),
-                monoSubtitle = true,
-                actionLabel = "重置",
-                onAction = { confirmReset = true },
-            )
-            SettingsRow(
-                title = "连接方式",
-                subtitle = "主路径：相机 Wi-Fi（相机 AP，标准 PTP）· 兼容：手机热点/局域网 STA + 直读与主机配对",
-            )
-            SettingsRow(
-                title = "相机热点速度",
-                subtitle = "Z6II 机身热点仅 2.4 GHz，实测约 2 MB/s；如需更快，可让相机改用「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点（兼容模式）",
-            )
-            SettingsRow(
-                title = "下载位置",
-                subtitle = "系统图库 · Pictures/NikonST",
-            )
-            SettingsRow(
-                title = "传输策略",
-                subtitle = "自动识别：尼康直读 0x9431（8 MB 分段）或标准 PTP 0x101B/0x1009 · 失败降级 · 断点续传 · 断线重连",
-            )
-            SettingsRow(
-                title = "缩略图缓存",
-                subtitle = "已占用 ${formatBytes(cacheBytes)}",
-                actionLabel = "清理",
-                onAction = {
-                    vm.clearThumbCache()
-                    cacheBytes = vm.thumbCacheBytes()
+
+            SettingsSectionTitle("外观")
+            SingleChoiceSegmentedButtonRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = themeMode == mode,
+                        onClick = { vm.setThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
+                        icon = { SegmentedButtonDefaults.Icon(active = themeMode == mode) },
+                        label = { Text(themeModeLabel(mode)) },
+                    )
+                }
+            }
+
+            SettingsSectionTitle("存储")
+            ListItem(
+                headlineContent = { Text("下载文件路径") },
+                supportingContent = {
+                    Text(
+                        "内部存储/${LocalGalleryRepository.RELATIVE_DIR}",
+                        fontFamily = FontFamily.Monospace,
+                    )
                 },
+                leadingContent = { Icon(Icons.Rounded.Folder, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("NikonST 1.0.0", style = MaterialTheme.typography.titleSmall)
-            }
-            Spacer(Modifier.height(6.dp))
+            ListItem(
+                headlineContent = { Text("缓存管理") },
+                supportingContent = { Text("缩略图缓存已占用 ${formatBytes(cacheBytes)}") },
+                leadingContent = { Icon(Icons.Rounded.CleaningServices, contentDescription = null) },
+                trailingContent = {
+                    FilledTonalButton(
+                        onClick = {
+                            vm.clearThumbCache()
+                            cacheBytes = vm.thumbCacheBytes()
+                        },
+                    ) { Text("清理") }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            SettingsSectionTitle("关于")
+            ListItem(
+                headlineContent = {
+                    Text("NikonSpeed", style = MaterialTheme.typography.titleMedium)
+                },
+                supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") },
+                leadingContent = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
             Text(
-                "通过 PTP/IP 直连尼康相机：主路径为手机连接相机 Wi-Fi（相机 AP，标准 PTP 对象模式）；同时兼容手机热点 / 同一局域网下「连接到计算机 / 连接到 PC」STA 直读模式。所有照片均在本机与相机之间直接传输，不上传云端。\n\n本应用为独立第三方工具，与尼康公司无关；SnapBridge 是尼康公司的商标。",
+                "通过 PTP/IP 直连尼康相机，原图仅在手机与相机之间直接传输，不上传云端。\n\n本应用为独立第三方工具，与尼康公司无关；SnapBridge 是尼康公司的商标。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
-    }
-
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text("重置配对身份？") },
-            text = { Text("将生成新的主机 GUID 并忘记已配对的相机。相机上的旧主机配置也需要在相机菜单中删除并重新创建，之后才能重新配对。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmReset = false
-                        vm.resetHostIdentity()
-                    },
-                ) { Text("重置", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("取消") }
-            },
-        )
     }
 }
 
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.LIGHT -> "浅色"
+    ThemeMode.DARK -> "深色"
+}
+
 @Composable
-private fun SettingsRow(
-    title: String,
-    subtitle: String,
-    monoSubtitle: Boolean = false,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = if (monoSubtitle) MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.width(10.dp))
-            TextButton(onClick = onAction) { Text(actionLabel) }
-        }
-    }
+private fun SettingsSectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+    )
 }

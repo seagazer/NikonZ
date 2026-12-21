@@ -33,7 +33,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -268,22 +270,67 @@ private fun CameraViewerActions(
                     .height(6.dp),
             )
             Spacer(Modifier.height(8.dp))
+            Text(
+                "${formatBytes(task.bytesDone)} / ${formatBytes(task.totalBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (task.status != TransferStatus.PUBLISHING) {
+                    TextButton(onClick = { vm.pauseTask(task.id) }) {
+                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("暂停")
+                    }
+                }
+                TextButton(onClick = { vm.cancelTask(task.id) }) { Text("取消下载") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("传输队列") }
+            }
+        }
+        task != null && task.status == TransferStatus.PAUSED && !downloaded -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${formatBytes(task.bytesDone)} / ${formatBytes(task.totalBytes)}",
+                    "已暂停 · 已下载 ${formatBytes(task.bytesDone)} / ${formatBytes(task.totalBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { vm.cancelTask(task.id) }) { Text("取消下载") }
-                TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("传输队列") }
+                Text("${(task.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { task.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { vm.resumeTask(task.id) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("继续下载")
+                }
+                OutlinedButton(
+                    onClick = { vm.cancelTask(task.id) },
+                    modifier = Modifier.height(48.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) { Text("取消") }
+                TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("队列") }
             }
         }
-        task != null && (task.status == TransferStatus.FAILED || task.status == TransferStatus.CANCELLED) && !downloaded -> {
+        task != null && task.status == TransferStatus.FAILED && !downloaded -> {
             Text(
-                task.error ?: "下载已取消，已下载的部分会保留，可继续续传",
+                task.error ?: "下载失败，点击重试可续传",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (task.status == TransferStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.error,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

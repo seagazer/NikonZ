@@ -4,7 +4,7 @@ import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.PtpDataResult
 
-enum class TransferStatus { QUEUED, PREPARING, DOWNLOADING, RETRYING, PUBLISHING, COMPLETED, FAILED, CANCELLED }
+enum class TransferStatus { QUEUED, PREPARING, DOWNLOADING, RETRYING, PUBLISHING, PAUSED, COMPLETED, FAILED }
 
 data class TransferTask(
     val id: String,
@@ -23,7 +23,7 @@ data class TransferTask(
         get() = status == TransferStatus.PREPARING || status == TransferStatus.DOWNLOADING ||
             status == TransferStatus.RETRYING || status == TransferStatus.PUBLISHING
     val isFinished: Boolean
-        get() = status == TransferStatus.COMPLETED || status == TransferStatus.FAILED || status == TransferStatus.CANCELLED
+        get() = status == TransferStatus.COMPLETED || status == TransferStatus.FAILED
     val progress: Float
         get() = if (totalBytes > 0) (bytesDone.toDouble() / totalBytes).coerceIn(0.0, 1.0).toFloat() else 0f
 }
@@ -32,14 +32,18 @@ data class TransferSnapshot(
     val tasks: List<TransferTask> = emptyList(),
     val activeCount: Int = 0,
     val speedBps: Double = 0.0,
-    val overallBytesDone: Long = 0L,
-    val overallTotalBytes: Long = 0L,
+    /** Tasks belonging to the current transfer batch (the most recent enqueue/resume wave), not history. */
+    val batchTaskIds: Set<String> = emptySet(),
+    val batchBytesDone: Long = 0L,
+    val batchTotalBytes: Long = 0L,
     val activeTaskId: String? = null,
 ) {
     val isTransferring: Boolean get() = activeCount > 0
     val hasQueued: Boolean get() = tasks.any { it.status == TransferStatus.QUEUED }
-    val overallProgress: Float
-        get() = if (overallTotalBytes > 0) (overallBytesDone.toDouble() / overallTotalBytes).coerceIn(0.0, 1.0).toFloat() else 0f
+    val hasPaused: Boolean get() = tasks.any { it.status == TransferStatus.PAUSED }
+    val batchTasks: List<TransferTask> get() = tasks.filter { it.id in batchTaskIds }
+    val batchProgress: Float
+        get() = if (batchTotalBytes > 0) (batchBytesDone.toDouble() / batchTotalBytes).coerceIn(0.0, 1.0).toFloat() else 0f
 }
 
 data class PublishedFile(val uri: String, val id: Long)
@@ -51,11 +55,16 @@ interface DownloadSink {
     fun append(buffer: ByteArray, offset: Int, length: Int)
     fun truncate(length: Long)
     suspend fun publish(media: CameraMedia): PublishedFile?
+    /** Closes the sink and deletes its partial file (cancel cleanup). */
+    fun discard()
     fun close()
 }
 
-fun interface DownloadSinkFactory {
+interface DownloadSinkFactory {
     fun open(cameraKey: String, media: CameraMedia): DownloadSink
+
+    /** Deletes any partial file for [media] when no sink is currently open. */
+    fun deletePartial(cameraKey: String, media: CameraMedia)
 }
 
 /** Camera operations used by [TransferEngine]; implemented on-device by the session manager. */

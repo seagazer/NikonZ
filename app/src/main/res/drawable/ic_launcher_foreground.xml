@@ -4,20 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- viewfinder hump -->
+    <path
+        android:fillColor="#F2D24B"
+        android:pathData="M47,30 H61 A3,3 0 0 1 64,33 V37 A3,3 0 0 1 61,40 H47 A3,3 0 0 1 44,37 V33 A3,3 0 0 1 47,30 Z" />
     <!-- camera body -->
     <path
-        android:fillColor="#FFD60A"
-        android:pathData="M30,38h9l4,-6h22l4,6h9a6,6 0,0 1,6 6v25a6,6 0,0 1,-6 6h-48a6,6 0,0 1,-6 -6v-25a6,6 0,0 1,6 -6z" />
-    <!-- lens -->
+        android:fillColor="#F2D24B"
+        android:pathData="M38,40 H70 A8,8 0 0 1 78,48 V66 A8,8 0 0 1 70,74 H38 A8,8 0 0 1 30,66 V48 A8,8 0 0 1 38,40 Z" />
+    <!-- lens barrel -->
     <path
-        android:fillColor="#10110D"
-        android:pathData="M54,45a12,12 0,1 0,0 24a12,12 0,1 0,0 -24zM54,50a7,7 0,1 1,0 14a7,7 0,1 1,0 -14z" />
-    <!-- flash / indicator -->
+        android:fillColor="#12130F"
+        android:pathData="M54,46a11,11 0,1 0,0 22a11,11 0,1 0,0 -22z" />
+    <!-- lens glass with speed bolt cutout -->
     <path
-        android:fillColor="#10110D"
-        android:pathData="M71,42h5v4h-5z" />
-    <!-- transfer bolt -->
+        android:fillColor="#F2D24B"
+        android:pathData="M54,50.2a6.8,6.8 0,1 0,0 13.6a6.8,6.8 0,1 0,0 -13.6z" />
     <path
-        android:fillColor="#FFD60A"
-        android:pathData="M52,29l-9,13h6l-2,9l10,-14h-6z" />
+        android:fillColor="#12130F"
+        android:pathData="M55.6,51.2 L49.6,58.2 H53.4 L52.4,62.8 L58.4,55.8 H54.6 Z" />
+    <!-- flash indicator -->
+    <path
+        android:fillColor="#12130F"
+        android:pathData="M70,45a2,2 0,1 0,0 4a2,2 0,1 0,0 -4z" />
 </vector>

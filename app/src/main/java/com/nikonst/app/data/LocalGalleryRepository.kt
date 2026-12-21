@@ -312,6 +312,11 @@ class AndroidDownloadSink(
         return PublishedFile(local.uri.toString(), local.id)
     }
 
+    override fun discard() {
+        runCatching { raf.close() }
+        runCatching { tempFile.delete() }
+    }
+
     override fun close() {
         runCatching { raf.close() }
     }
@@ -326,12 +331,20 @@ class AndroidDownloadSinkFactory(
         pruneOldPartFiles()
     }
 
-    override fun open(cameraKey: String, media: CameraMedia): DownloadSink {
-        dir.mkdirs()
+    private fun partFile(cameraKey: String, media: CameraMedia): File {
         val cam = cameraKey.filter { it.isLetterOrDigit() }.take(32).ifBlank { "cam" }
         val safe = media.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
         // cameraKey + size isolate temp files so another camera reusing a handle/number can never resume stale bytes.
-        return AndroidDownloadSink(File(dir, "${cam}_${media.handle}_${media.size}_$safe.part"), repository)
+        return File(dir, "${cam}_${media.handle}_${media.size}_$safe.part")
+    }
+
+    override fun open(cameraKey: String, media: CameraMedia): DownloadSink {
+        dir.mkdirs()
+        return AndroidDownloadSink(partFile(cameraKey, media), repository)
+    }
+
+    override fun deletePartial(cameraKey: String, media: CameraMedia) {
+        runCatching { partFile(cameraKey, media).delete() }
     }
 
     private fun pruneOldPartFiles() {

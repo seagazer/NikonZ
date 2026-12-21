@@ -1,4 +1,4 @@
-# 设计文档: NikonST 1.0
+# 设计文档: NikonSpeed 1.0（原 NikonST）
 
 日期: 2026-12-21。关联: `requirements.md`（需求基线）、`registers/decisions.md`（ADR）、`registers/evidence.md`（证据）。本文档描述**已实现**的设计；目标与实测严格区分。
 
@@ -9,7 +9,7 @@
 | 编号 | 验收项 | 测量/判定方法 | 级别 | 结果 |
 |---|---|---|---|---|
 | A1 | 工程可构建 | `./gradlew :app:assembleDebug` 退出码 0，生成 APK | L2 | 通过 |
-| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、协议数字/文本、日期、JPEG 提取、嵌入预览、EXIF Orientation/相机/镜头/曝光与截断容错 | L3 | 13/13 + ExifReader 3/3；全套 38/38 |
+| A2 | 协议编解码/解析正确 | JVM 单测：DeviceInfo、ObjectInfo、0x9805（带/不带 count 前缀）、0x9434、协议数字/文本、日期、JPEG 提取、嵌入预览、EXIF Orientation/相机/镜头/曝光与截断容错 | L3 | 13/13 + ExifReader 3/3；全套 43/43（反馈 5 项后） |
 | A3 | 标准（主路径）与直读（兼容）协议会话 | 进程内 Mock 相机集成测试：相机 AP 风格（`pairing=DISABLED`）下列表优先直接标准列表/缩略图；直读受限命令 → 0x9434/0x9421/0x9431/0x9530；标准 0x9805 批量与 0x1008 回退；数字/文本配对 + GUID 拒绝异主；事件 0x4008；注入 SocketFactory 验证命令/事件双通道与 InitEventAck 后 Probe/Pong（ADR-012） | L3 | 8/8 通过 |
 | A4 | 传输正确性/续传/降级 | Mock 相机集成：2 MB 上限拒绝 → 6 MB 从 8→4→2 MB 降级完成；1.2 MB 处断链 → 重连续传完成；0x101B 正常/被拒切 0x9431/切 0x1009；已完成任务不重复入队 | L3 | 6/6 通过 |
 | A5 | 发现算法与相机 AP 选择 | `SubnetMath` 单测：/24、/28、/16 截断、源地址匹配优先级、接口排序、相机 AP 网关选择、NIKON/未 validated 判定、同子网判断 | L3 | 8/8 通过 |
@@ -18,6 +18,8 @@
 | A7b | 兼容路径（手机热点/局域网 STA：直读 + 配对码） | mock `--mode direct --pairing digits`：4 位配对码 4821 → 事件 0x4008 → 同 GUID 重连 → 0x9434 直读列表 → 0x9431 注入断线续传 → 落盘；配对文本形态与降级由单测覆盖 | L3 | 通过（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、`compat-sta-*.png`） |
 | A8 | MD3 视觉与交互 | 13 张主路径截图 + 2 张兼容路径截图（亮/暗、引导、弹窗、底部面板、队列、本地 NEF） | L3（模拟器视觉） | 通过，非设计稿评审 |
 | A9 | 真机相机 Wi‑Fi（相机 AP）吞吐与兼容性 | 真机执行 `real-camera-checklist.md`；记录 SSID/网关 IP、切网行为、字节/墙钟、成功率、日志 | L4 | **未验证（挂起 P1）** |
+| A10 | 传输暂停/继续、取消清理与本次批次汇总 | JVM 单测：暂停后 `.part` 保留并从暂停偏移续传、传输中取消删除任务与 `.part`、取消暂停/失败任务删除 `.part`、批次快照只含当前批次；模拟器 + 限速 mock：暂停→继续发布、取消后 `files/pending` 空、汇总不累加历史（`validation-report.md` §4.10） | L3 | 通过（43/43 测试；`screenshots/22`–`24`） |
+| A11 | 设置 MD3/主题切换、应用更名与图标 | 模拟器：设置面板亮/暗截图、切换深色立即生效且强杀重启保留；`aapt2` 标签 `NikonSpeed`；桌面抽屉显示新自适应图标与名称（图标旧/新对比经无头 Chrome 渲染复核，含单色层） | L3 | 通过（`screenshots/20`–`21`、`25`–`26`） |
 
 > “吞吐快”的用户要求在本设计中被拆成可检查的机制指标（P2–P4：批量元数据 1 RTT、8 MB 分段、断线可恢复），真机绝对吞吐仍待 L4。
 
@@ -91,7 +93,7 @@
 ### 3.3 配对状态与两种形态（ADR-008；仅当相机要求时触发）
 
 - 主路径（相机 Wi‑Fi AP / 智能设备模式）通常**无需主机配对**，且列表优先（ADR-011）：首次连接直接 `GetDeviceInfo` + `listMedia`，不发送 `0x952B`；只有列表被拒（`CameraAccessException`）或返回空且模式 UNKNOWN 时，才关闭并重开全新会话，把 `0x952B` 作为 OpenSession 后第一笔发送探测主机配对；只有返回有效配对提示时才进入配对弹窗（兼容「连接到计算机 / 连接到 PC」STA 模式）。手动「重新配对」直接在新会话先发 `0x952B`。
-- 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；`0x935A` 确认成功后即写入（此时相机已记住本机 GUID，即使相机重启网络导致重连稍慢，下次连接也应跳过配对探测），之后成功重连并列出媒体时会再次写入；未探测配对而直接列表成功时也写入。设置里可重置身份（新 GUID + 清空配对表）。
+- 已配对判定：`prefs.isCameraPaired(cameraGuidHex)`；`0x935A` 确认成功后即写入（此时相机已记住本机 GUID，即使相机重启网络导致重连稍慢，下次连接也应跳过配对探测），之后成功重连并列出媒体时会再次写入；未探测配对而直接列表成功时也写入。设置中已移除身份重置入口（ADR-014：`AppPreferences.resetHostIdentity` 与对应界面删除）。
 - 需要探测配对/手动重新配对时，在**新会话 OpenSession 后第一笔**发 `0x952B`：
   - 返回 `u32 n + n 个 0..9 字节` → `PairingPrompt.EnterCode(code)`；UI 要求输入相机屏幕显示的 n 位数字，本地比对一致才发 `0x935A(param=0x2001)`；成功后等待事件 `0x4008`（最长 8 秒），随后不 CloseSession 直接断开。
   - 非数字 → `decodePairingText` 解析 UTF-16（优先从偏移 8）→ `PairingPrompt.CameraConfirm(text)`；用户点「我已在相机确认」后等待 8.5 秒、发 `0x935A`，非 OK 重试 2 次（1.5 秒间隔）后断开。
@@ -137,7 +139,9 @@
 
 ### 5.1 任务与状态
 
-`QUEUED → PREPARING → DOWNLOADING → (RETRYING ⇄ DOWNLOADING) → PUBLISHING → COMPLETED`，旁路 `FAILED` / `CANCELLED`。任务 ID = `cameraKey|handle|size|fileName`；已完成不重复入队；失败/取消可重试（保留 `.part`）。
+`QUEUED → PREPARING → DOWNLOADING → (RETRYING ⇄ DOWNLOADING) → PUBLISHING → COMPLETED`；旁路 `PAUSED`（从 QUEUED 或进行中分块边界进入，可 `resume` 回 QUEUED）与 `FAILED`。**取消不再产生任务状态**：`cancel` 直接移除任务并删除 `.part`（ADR-014）。任务 ID = `cameraKey|handle|size|fileName`；已完成不重复入队；失败可重试（保留 `.part`）、暂停可继续（保留 `.part`）、两者再次入队等价于重新排队。
+
+**本次传输批次（`batchIds`）**：引擎用 `LinkedHashSet` 维护当前批次；`enqueue/retry/retryAllFailed/resume` 加入任务前，若当前批次已无「进行中/排队/已暂停」任务则清空旧批次再新建，否则并入。`cancel/remove/clearFinished` 把移除的任务移出批次。`emit` 产出 `TransferSnapshot(batchTaskIds, batchBytesDone, batchTotalBytes, batchProgress)`，UI 顶部与汇总卡只统计批次内任务，不累加历史（ADR-014）。
 
 ### 5.2 下载算法
 
@@ -151,6 +155,7 @@ else → chunked(PARTIAL_101B) → NeedWhole? → downloadWhole
 chunked(method):
   chunk=8MB, reconnectLeft=4
   loop until existing==size:
+    cancelRequested → Cancelled；pauseRequested → Paused
     requested = min(chunk, size-existing)
     try fetch(method, offset=existing, requested, timeout=30s) → sink.append + progress
       OK:
@@ -165,18 +170,19 @@ chunked(method):
         NIKON_EX + DIRECT → chunk>512KB ? chunk/=2 重试 : FAILED
         NIKON_EX + STANDARD → NeedWhole
     catch sink write error → FAILED（不重试）
-    catch protocol error → 回滚本块；reconnectLeft--；重连后续传；耗尽则 FAILED
-    catch link/timeout → 保留已写字节；reconnectLeft--；重连后续传（DIRECT 重置 chunk=8MB）；耗尽则 FAILED（提示可重试）
+    catch protocol/link error → cancel/pause 检查优先；否则回滚/保留字节后重连续传；耗尽则 FAILED
 ```
 
-- **整文件回退** `0x1009 GetObject`：每次从头写；失败重试 2 次（可重连）；OK 时校验写入长度（已知大小必须相等）；不支持 >2 GB 续传但可整文件下载。
-- **取消**：排队任务立即取消；worker 取到任务后、开始第一个分块前以及开始发布前都会检查 `cancelRequests`，避免“刚开始/正在发布”被取消请求覆盖；传输中在分块边界生效；整文件下载仅在事务结束后生效。
-- **进度/速度**：`onBytes` 单调更新 `bytesDone`；2 秒滑动窗口用 `nanoTime` 采样计算速度；80 ms 节流 emit；重连/切换任务时清空窗口；`TransferSnapshot` 汇总完成数/总字节/整体进度。
+- **整文件回退** `0x1009 GetObject`：每次从头写；失败重试 2 次（可重连）；OK 时校验写入长度（已知大小必须相等）；不支持 >2 GB 续传但可整文件下载；暂停后继续会从头重下。
+- **暂停**：`pause(taskId)` 对 QUEUED 立即置 PAUSED；对进行中置 `pauseRequests`，在分块边界（或异常分支/发布前）返回 `Outcome.Paused`，任务转 PAUSED，`bytesDone = sink.length()`，保持 `.part`；`resume` 将 PAUSED 改回 QUEUED 并 `kick()`，重新打开同一 `.part` 续传；PAUSED 不占 `activeCount`、`isTransferring=false`（释放屏幕常亮与 Wi‑Fi 锁），`hasActiveOrQueued()=false`。
+- **取消（清理）**：`cancel(taskId)` 对 QUEUED/PAUSED/FAILED 立即移除任务、移出批次并调用 `sinkFactory.deletePartial()` 删除 `.part`；对 PREPARING/DOWNLOADING/RETRYING/PUBLISHING 置 `cancelRequests`（并清除 pause 请求），worker 在分块边界/异常分支/发布前检查到后调用 `sink.discard()`（关闭并删除 `.part`）、移除任务与批次项；COMPLETED 忽略（用 `remove` 移除记录）。不保留「已取消」任务与续传入口。
+- **清理**：`clearFinished` 移除 COMPLETED/FAILED 记录并移出批次，`FAILED` 任务的 `.part` 一并删除。
+- **进度/速度**：`onBytes` 单调更新 `bytesDone`；2 秒滑动窗口用 `nanoTime` 采样计算速度；80 ms 节流 emit；重连/切换任务时清空窗口；`TransferSnapshot` 汇总当前活动数与批次字节/进度。
 - **UI 协作**：`snapshot.isTransferring` 为真时根界面加 `FLAG_KEEP_SCREEN_ON`；缩略图与查看器预览在传输期间等待（每 300/250 ms 轮询）避免抢占单命令通道。
 
 ### 5.3 落盘与发布
 
-- 临时文件：`filesDir/pending/<cameraKey>_<handle>_<size>_<安全文件名>.part`（`AndroidDownloadSink`，`RandomAccessFile`，支持 append/truncate）；文件名带相机 key、句柄与大小，避免不同相机复用句柄/文件名时误续传旧数据；启动时清理超过 14 天的 `.part`。进度回调直接 `append`，失败时按语义保留或截断。
+- 临时文件：`filesDir/pending/<cameraKey>_<handle>_<size>_<安全文件名>.part`（`AndroidDownloadSink`，`RandomAccessFile`，支持 append/truncate/discard）；文件名带相机 key、句柄与大小，避免不同相机复用句柄/文件名时误续传旧数据；启动时清理超过 14 天的 `.part`。进度回调直接 `append`，失败时按语义保留或截断；`AndroidDownloadSink.discard()` 关闭句柄并删除 `.part`；`AndroidDownloadSinkFactory.deletePartial()` 按同一命名规则删除未打开的 `.part`。
 - 发布：`publish()` fsync 后复制到 `MediaStore.Images.Media`（图片/RAW）或 `MediaStore.Video.Media`（视频）的 `VOLUME_EXTERNAL_PRIMARY`，`RELATIVE_PATH=Pictures/NikonST/`，`IS_PENDING=1→0`；重名 `name (n).ext`；失败删除刚插入行并保留 `.part`；成功后删除 `.part`。
 - 查询：`MediaStore.Files` 过滤 `RELATIVE_PATH LIKE 'Pictures/NikonST/%'` 且 MIME 为 image/video，`DATE_TAKEN` 优先、否则 `DATE_MODIFIED`。
 
@@ -185,6 +191,7 @@ chunked(method):
 ### 6.1 设计 token
 
 - 单一强调色：暖金（暗色 primary `#F2D24B` / 亮色 primary `#6A5B00`，容器 `#554700`/`#F7E36A` 等），中性面为暖调炭黑/暖纸白（`surfaceContainerLowest..Highest` 完整 MD3 角色）。语义色仅 error 系用于失败。无外部字体（系统默认），无动态取色（品牌一致）。
+- 应用图标（`res/drawable/ic_launcher_*`，108dp 自适应图标）：背景层为径向渐变（`#30312A`→`#0E0F0B`）+ 半径 30 的淡金细环；前景层为暖金相机（机身/取景器凸起/镜头/闪光点 + 镜头内闪电）居中于 66dp 安全区；单色层用 `evenOdd` 镂空镜头孔、闪光与镜头内闪电供 Material You 主题图标使用（ADR-014）。
 - 形状：extraSmall 6 dp / small 10 / medium 14 / large 20 / extraLarge 28 dp；卡片 20 dp、弹窗 28 dp、查看器底部面板顶部 28 dp；网格单元圆角 12 dp。
 - 字号：`headlineMedium` 28 Bold（主标题/速度）、`titleLarge` 22 SemiBold、`titleMedium` 16、`bodyMedium` 14、`bodySmall` 12、`labelLarge` 14。
 - 组件使用：`TopAppBar`、`NavigationBar/NavigationBarItem`、`BadgedBox/Badge`、`Card/ElevatedCard/OutlinedCard`、`FilterChip`、`AssistChip`、`Filled/Outlined/TextButton`、`FilledTonalButton`、`OutlinedTextField`、`AlertDialog`、自定义 MD3 `Dialog`、`ModalBottomSheet`、`LinearProgressIndicator(progress lambda)`、`CircularProgressIndicator`、`SnackbarHost`、`HorizontalDivider`、`DropdownMenu`。
@@ -193,17 +200,17 @@ chunked(method):
 
 | 页签 | 关键内容 | 关键交互 |
 |---|---|---|
-| 连接 | 标题区「让手机连接相机 Wi‑Fi」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP（默认预填 `192.168.1.1` 或上次端点）；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡（相机开启 Wi‑Fi 连接显示 SSID/密码 → 手机 WLAN 连接该 SSID → 打开 NikonST 自动连接） | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
+| 连接 | 标题区「让手机连接相机 Wi‑Fi」；状态卡（Connected/Busy/Failed）；搜索相机/手动 IP（默认预填 `192.168.1.1` 或上次端点）；上次连接卡；发现设备卡；扫描进度+网段 Chip；三步引导卡（相机开启 Wi‑Fi 连接显示 SSID/密码 → 手机 WLAN 连接该 SSID → 打开 NikonSpeed 自动连接） | 自动扫描；点卡片/连接；失败重试/重搜；设置齿轮 |
 | 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标；已下载项覆盖半透明灰黑遮罩（勾标、角标、选择圈在遮罩之上） | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
-| 传输 | 汇总卡（速度/状态/总进度/完成计数）；筛选 Chip；任务卡（缩略图、状态行、进度条、字节、取消/重试/移除） | 取消/重试/移除；重试全部失败；清除已结束；点已完成→本地查看器 |
+| 传输 | TopAppBar（标题 + 「本次传输 x / y 项」）；本次批次汇总卡（速度/状态/批次进度条/完成计数/正在下载或已暂停文件）；筛选 Chip（全部/进行中/未完成/已完成）；任务卡（缩略图、状态行、进度条、字节，进行中/排队显示暂停+取消，已暂停显示继续+取消，失败显示清除+重试，已完成显示移除记录） | 暂停/继续/取消并清理/重试/移除记录；重试全部失败；清除已结束；点已完成→本地查看器 |
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
 
-- 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号/信息按钮）+ `HorizontalPager` 左右滑动切换上一张/下一张（**无左右箭头按钮**）+ 每页 `ZoomableImage`（缩略图占位 + 进度徽标；双指缩放 1–5×、双击 2.5×/复位、放大后单指平移；未放大时单指滑动交给 Pager）+ 底部面板（文件名、大小、信息胶囊含「左右滑动切换」、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度+取消+传输队列）/ 失败（继续下载+传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
+- 查看器（相机/本地）：黑底 + 顶栏（返回/文件名/序号/信息按钮）+ `HorizontalPager` 左右滑动切换上一张/下一张（**无左右箭头按钮**）+ 每页 `ZoomableImage`（缩略图占位 + 进度徽标；双指缩放 1–5×、双击 2.5×/复位、放大后单指平移；未放大时单指滑动交给 Pager）+ 底部面板（文件名、大小、信息胶囊含「左右滑动切换」、操作区）。相机查看器操作区随任务状态变化：下载原图 / 进行中（进度 + 暂停 + 取消下载 + 传输队列）/ 已暂停（进度 + 继续下载 + 取消 + 队列）/ 失败（继续下载 + 传输队列）/ 已保存（查看本地原图）。本地查看器：打开/分享/删除（确认弹窗）。
 - 照片信息弹层（`ModalBottomSheet`）：文件名、类型、大小、分辨率（按 EXIF 方向）、拍摄时间（优先 EXIF DateTimeOriginal）、相机、镜头、快门、光圈、ISO、焦距、状态或位置；数据来自当前查看器图的 `PhotoExif`（加载完成后实时出现）。
 - 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案 + 「取消配对」；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
 - 连接失败卡：`needsReset` 提示重建相机配置；有上次端点时提供「重试连接」「重新配对」「重新搜索」，无端点时提供「重新搜索」。
 - 去重与手动断开：已下载（完成任务或本地同名同大小副本）的照片在批量/单张下载时自动跳过并提示；手动断开后不自动扫描/重连，回到连接页仅显示搜索/上次连接/发现卡片。
-- 设置底部面板：本机名称编辑/保存、GUID 展示/重置（二次确认）、连接方式（主路径相机 Wi‑Fi AP / 兼容 STA+直读+配对）、相机热点速度说明（Z6II 2.4 GHz 约 2 MB/s；更快可走「连接到 PC」+ 5 GHz 热点）、下载位置、传输策略、缩略图缓存大小/清理、版本与免责声明。
+- 设置底部面板（MD3，ADR-014）：标题「设置」+ 分区小标题（titleSmall / primary）+ `ListItem` 列表。**外观**：`SingleChoiceSegmentedButtonRow` + `SegmentedButton`（跟随系统 / 浅色 / 深色，选中带勾选图标；选择立即生效并写入 `SharedPreferences.theme_mode`，`NikonStRoot` 据此切换 `NikonStTheme` 与状态栏明暗）。**存储**：`ListItem`「下载文件路径」副标题等宽 `内部存储/Pictures/NikonST`；`ListItem`「缓存管理」副标题「缩略图缓存已占用 X」+ `FilledTonalButton`「清理」。**关于**：`ListItem` NikonSpeed / 版本（`BuildConfig.VERSION_NAME`）+ 说明与第三方声明正文。已删除：本机名称编辑、GUID 展示/重置、连接方式、相机热点速度、传输策略。
 - 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
 - 文案：简体中文；主引导按相机 Wi‑Fi 流程（「连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接」→ 手机 WLAN 连 SSID/密码 → 打开 App）；兼容说明保留「连接到计算机（连接到 PC）」双写法；错误提示围绕相机 Wi‑Fi 保持连接、勿自动切移动数据与相机等待画面给出下一步。
 

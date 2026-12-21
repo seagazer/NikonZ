@@ -8,8 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.nikonst.app.connection.CameraEndpoint
 import com.nikonst.app.connection.CameraSessionManager
 import com.nikonst.app.connection.CameraState
-import com.nikonst.app.data.AppPreferences
 import com.nikonst.app.data.LocalMedia
+import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.discovery.LocalSubnet
 import com.nikonst.app.discovery.SubnetMath
@@ -144,6 +144,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(prefs.themeMode)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _thumbEpoch = MutableStateFlow(0)
     val thumbEpoch: StateFlow<Int> = _thumbEpoch.asStateFlow()
@@ -589,6 +592,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryTask(id: String) = transfer.retry(id)
+    fun pauseTask(id: String) = transfer.pause(id)
+    fun resumeTask(id: String) = transfer.resume(id)
     fun cancelTask(id: String) = transfer.cancel(id)
     fun removeTask(id: String) = transfer.remove(id)
     fun retryAllFailed() {
@@ -872,23 +877,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showSettings.value = false
     }
 
-    fun updateHostName(name: String) {
-        prefs.hostName = name
-        toast("本机名称已保存，将在下次连接时生效")
-    }
-
-    fun hostName(): String = prefs.hostName
-    fun hostGuidHex(): String = AppPreferences.bytesToHex(prefs.hostGuid())
-
-    fun resetHostIdentity() {
-        prefs.resetHostIdentity()
-        closeViewer()
-        _viewerImages.value = emptyMap()
-        session.disconnect()
-        pendingNavigateOnConnect = false
-        _tab.value = MainTab.CONNECT
-        _showSettings.value = false
-        toast("已重置配对身份，请重新搜索连接相机")
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.themeMode = mode
+        _themeMode.value = mode
     }
 
     fun clearThumbCache() {

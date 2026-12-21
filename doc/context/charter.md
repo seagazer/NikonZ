@@ -1,4 +1,4 @@
-# 项目章程: NikonST 1.0
+# 项目章程: NikonSpeed 1.0（原 NikonST）
 
 日期: 2026-12-21。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App。
 
@@ -14,8 +14,8 @@
 |---|---|---|
 | G1 | 核心流程完整 | 相机开启 Wi‑Fi 连接并显示 SSID/密码 → 手机连接相机 Wi‑Fi → 打开 App 自动发现并连接 → 相机相册缩略图/大图预览 → 勾选下载原图 → 本地图库查看/分享 |
 | G2 | 传输快 | 主路径走标准 PTP 对象模式：`0x9805` 一次取全卡元数据、`0x90C4` 大缩略图、`0x101B` 8 MB 分段流式下载；兼容直读模式用 `0x9434` + `0x9431` 8 MB 分段。避免逐文件 RTT 与小包往返。 |
-| G3 | 传输稳 | 扫描与 PTP/IP socket 绑定 Wi‑Fi 源地址（相机 Wi‑Fi 无互联网、Android 默认路由可能留在蜂窝）；命令/事件双通道 + 心跳；8→4→2→1→0.5 MB 分块降级；`.part` 临时文件断点续传；断线自动重连后从已落盘偏移继续；失败可手动重试；传输期间保持屏幕常亮并给缩略图加载让路。 |
-| G4 | MD3 UI | Jetpack Compose + Material 3：NavigationBar、TopAppBar、Card、FilterChip、FilledButton、ModalBottomSheet、Dialog、Badge、LinearProgressIndicator；暖金色单一强调色；亮/暗双主题；系统字体。 |
+| G3 | 传输稳 | 扫描与 PTP/IP socket 绑定 Wi‑Fi 源地址（相机 Wi‑Fi 无互联网、Android 默认路由可能留在蜂窝）；命令/事件双通道 + 心跳；8→4→2→1→0.5 MB 分块降级；`.part` 临时文件断点续传；断线自动重连后从已落盘偏移继续；失败可手动重试；**暂停保留进度可恢复，取消直接清理任务并删除已下载部分**；顶部汇总只统计本次传输批次；传输期间保持屏幕常亮并给缩略图加载让路。 |
+| G4 | MD3 UI | Jetpack Compose + Material 3：NavigationBar、TopAppBar、Card、FilterChip、FilledButton、ModalBottomSheet、Dialog、Badge、LinearProgressIndicator、ListItem、SegmentedButton；暖金色单一强调色；主题设置（跟随系统/浅色/深色）；系统字体；NikonSpeed 新自适应图标（背景/前景/单色层）。 |
 | G5 | 可验证、可复现 | 纯 JVM 协议核心 + 可注入故障的模拟尼康相机；JVM 单测/集成测试 + Android 模拟器真实安装 E2E；文档与证据分级。 |
 
 ## 3. 范围
@@ -25,9 +25,9 @@
 - PTP/IP 双通道握手、会话、心跳；GUID 持久化。
 - 标准 PTP 对象路径（主路径）：`0x9805` 批量元数据 + `0x1008` 逐条兜底 + 目录递归；`0x90C4`/`0x100A` 缩略图；`0x101B` 分段下载（8 MB 起步，失败切 `0x9431` → `0x1009`）。
 - 兼容路径（手机热点/局域网 + 相机 STA/PC 模式）：尼康直读 `0x9434/0x9421/0x9431/0x9530` + 内嵌 JPEG 解析；主机配对 `0x952B/0x935A`（数字配对码与相机确认两种形态），仅在相机要求时弹窗。
-- 原图下载：队列、流式写盘、8 MB 分段、PTP 错误降级、断线重连续传、进度/速度/ETA、取消/重试/移除；已下载去重。
+- 原图下载：队列、流式写盘、8 MB 分段、PTP 错误降级、断线重连续传、进度/速度/ETA、**暂停/继续、取消清理（删除 `.part`）**、重试/移除；本次传输批次汇总；已下载去重。
 - 系统图库落盘 `Pictures/NikonST`（MediaStore Images/Video），本地图库、大图查看、分享、打开、删除；RAW 本地缩略图/预览用内嵌 JPEG 兜底。
-- 设置：本机名称、配对身份（GUID）查看/重置（兼容需要主机配对的模式）、连接方式/传输策略说明、缓存清理。
+- 设置（MD3）：主题（跟随系统/浅色/深色）、下载文件路径、缩略图缓存管理、关于（NikonSpeed 版本/说明/免责声明）；应用显示名 NikonSpeed 与新自适应图标（ADR-014）。
 
 **不做（v1.0）**
 - 蓝牙 BLE 配对、常连保活、自动 2MP 回传。
@@ -46,10 +46,10 @@
 ## 5. 交付物
 
 1. Android 工程与可安装 Debug APK：`./gradlew :app:assembleDebug`。
-2. 38 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎、子网/相机 AP 选择与 Wi‑Fi 绑定工具）。
+2. 43 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎含暂停/取消清理/批次汇总、子网/相机 AP 选择与 Wi‑Fi 绑定工具）。
 3. 模拟尼康相机工具 `tools/mock_camera/`（**默认模拟相机 Wi‑Fi AP 标准模式**；可选直读+配对兼容、限速、故障注入）。
 4. 文档：SnapBridge 分析、需求、架构设计、ADR/证据/假设/挂起项、验证报告、独立审阅、真机验收清单、README。
-5. 模拟器实拍截图 13 张（主路径）+ 2 张（兼容 STA 路径）与原始 mock 日志（`doc/validation/`）。
+5. 模拟器实拍截图与原始 mock 日志（`doc/validation/`；`screenshots/20`–`26` 为反馈 5 项）。
 
 ## 6. 成功判据
 
