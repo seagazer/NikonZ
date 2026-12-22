@@ -1,6 +1,8 @@
 # NikonSpeed
 
-> 为「相机开启 Wi‑Fi 连接（显示 SSID/密码）→ 手机连接相机 Wi‑Fi → 打开 App 预览相机照片 → 勾选下载原图」重做的尼康无线快传 Android App。原生 Kotlin + Jetpack Compose，Material 3 设计，PTP/IP 直连，无云端、无登录、无第三方 SDK。
+> 为「相机开启 Wi‑Fi 连接（显示 SSID/密码）→ 手机连接相机 Wi‑Fi → 打开 App 预览相机照片 → 勾选下载原图」重做的尼康无线快传 Android App。原生 Kotlin + Jetpack Compose，Material 3 设计，PTP/IP 与 PTP/USB 直连，无云端、无登录、无第三方 SDK。
+>
+> **2026-12-22 新增 USB 有线连接方式**：用支持数据传输的 USB‑C 数据线直连相机与手机（Android USB Host），走 PIMA 15740 PTP/USB 容器协议；Z6II 等 Wi‑Fi 上限低（实测 ~2 MB/s）的老机型可通过 USB 突破无线瓶颈，相册、查看器、下载/暂停/取消、本地图库等全部模块与 Wi‑Fi 完全一致（调研见 [`doc/context/nikon-usb-research.md`](doc/context/nikon-usb-research.md)）。
 
 > 应用显示名已改为 **NikonSpeed**（原 NikonST）；包名保持 `com.nikonst.app`、系统图库目录保持 `Pictures/NikonST/`、诊断日志 tag 保持 `NikonSt`，以免升级后丢失已下载照片与既有配置。
 
@@ -9,8 +11,9 @@
 ## 功能亮点
 
 - **相机 Wi‑Fi 直连（主路径）**：相机进入「连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接」并显示 SSID/密码；手机在系统 WLAN 设置中连接该相机 Wi‑Fi 后打开 NikonSpeed，App 直接向相机 Wi‑Fi 网关（常见 `192.168.1.1:15740`）发起真实 PTP/IP 握手（**不再先做 TCP 扫描探测**，避免占用尼康机身唯一的 PTP/IP 客户端槽位；命令/事件 socket 优先由相机 Wi‑Fi `Network.getSocketFactory()` 创建，避免无互联网时误走蜂窝），仅网关无 PTP 服务时回退 mDNS `_ptp._tcp.` / `_nikon._tcp.` 与绑定源地址的子网扫描，并支持手动 IP 兜底。相机 AP 模式下走**标准 PTP 对象模式**，无需主机配对即可浏览下载。
+- **USB 有线连接（新增，更快）**：连接页点「USB 连接相机」或检测到的「USB 相机」卡片 → 系统弹窗授权 → 通过 Android USB Host + `UsbDeviceConnection.bulkTransfer`（16 KB 分块）走 PIMA 15740 PTP/USB（12 字节小端容器：Command/Data/Response；`OpenSession` txid 0；无 `InitCommand`/事件通道/主机配对）。按尼康 VID `0x04B0` 优先、Still Image 类（0x06/子类 1/协议 1）识别设备（尼康设备仅回退 class 6/vendor-specific 批量接口，排除 mass storage 等）；Z6II 等 USB 上不提供 `0x9805` 时自动回退 `0x1008` 逐条列表（批量可用则直接用 `0x9805`），缩略图 `0x90C4`→`0x100A`→`0x9530`，下载 `0x101B` 8 MB 分块（失败回退 `0x9431`→`0x1009`），其余快预览/全分辨率/完整 EXIF/断点续传/暂停取消/批次汇总/本地图库与 Wi‑Fi 完全一致；拔出数据线（`ACTION_USB_DEVICE_DETACHED`）立即给出 USB 断开提示（传输 I/O 中断仍自动重连）；USB 端点不写入「上次连接」，`cameraKey` 由 VID/PID+序列号（不可得时相机显示名）派生；系统授权 60 秒未响应或设备拔出自动结束挂起状态。**真机 USB 吞吐待 L4 实测（预期数十 MB/s）**。
 - **兼容「连接到计算机 / 连接到 PC」STA 模式**：手机热点或同一局域网下，支持尼康直读指令（`0x9434` 一次全卡大小/拍摄时间、`0x9421`、`0x9431` 分段下载、`0x9530` 机身预览）以及主机配对（`0x952B`/`0x935A`，兼容 4 位数字配对码与相机端确认两种形态；GUID 持久化）。
-- **传输快与速度边界**：单事务流式写盘；初始 8 MB 分段（标准模式 `0x101B` 与直读 `0x9431` 相同）；元数据尽量 1 次往返（`0x9805` 批量属性 / `0x9434`）；传输期间缩略图/预览/高清查看器加载让路、屏幕常亮并持有 Wi‑Fi 低延迟锁（`WIFI_MODE_FULL_LOW_LATENCY`）。**实测 Z6II 机身热点为 2412 MHz / 54 Mbps，0x101B 8 MB 分块约 1.8–2.1 MB/s（与 SnapBridge 同级，受机身 2.4 GHz 硬件上限约束）**；如需更快，可让相机走「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点（兼容路径，App 内有提示）。
+- **传输快与速度边界**：单事务流式写盘；初始 8 MB 分段（标准模式 `0x101B` 与直读 `0x9431` 相同）；元数据尽量 1 次往返（`0x9805` 批量属性 / `0x9434`）；传输期间缩略图/预览/高清查看器加载让路、屏幕常亮并持有 Wi‑Fi 低延迟锁（`WIFI_MODE_FULL_LOW_LATENCY`，USB 传输不持有）。**实测 Z6II 机身热点为 2412 MHz / 54 Mbps，0x101B 8 MB 分块约 1.8–2.1 MB/s（与 SnapBridge 同级，受机身 2.4 GHz 硬件上限约束）**；如需更快，可改用 **USB 有线连接**（新增）或让相机走「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点（兼容路径，App 内有提示）。
 - **传输稳与可控**：分块失败自动降级 8→4→2→1→0.5 MB；相机忙退避；链路异常保留已写字节、自动重连（同 GUID）并从 `.part` 当前偏移续传（标准模式 `0x101B` → `0x9431` → `0x1009` 回退）；协议错乱回滚本块再试；**暂停**保留 `.part` 可点击继续恢复，**取消**直接移除任务并删除已下载的 `.part` 释放空间（失败任务也可重试续传或清理）；`.part` 文件名含相机 key + 句柄 + 大小，避免跨相机误续传。传输页顶部汇总只统计**本次传输批次**的数量与进度，不累加历史任务。
 - **相册、方向与查看器**：3 列日期分组网格（全部/照片/RAW/视频筛选、多选/全选）；**已下载项叠加半透明灰黑遮罩**并保留勾标；缩略图方向取原图 EXIF（Z6II 机身 640px 大缩略图无 EXIF，App 读原图 32 KB 头解析 Orientation 并缓存到 `.ori`），竖拍照片正确旋转；**全屏查看器**支持左右滑动切换上一张/下一张（无箭头按钮）、双指 1–5× 缩放、双击 2.5×/复位、放大后平移。**快速清晰预览（不再转圈等整图）**：相机 JPEG 只读 256 KB 头解析 MPF 后按区间取机内 1620×1080 内嵌预览（约 0.7 MB，Z6II 约 0.4 s）；RAW 用 512 KB 预览头取 1620×1080 内嵌预览（旧 256 KB 头看不到 ~289 KB 处的 SubIFD，只拿到 640×424 导致模糊）；已下载项优先本地原图；随后当前页在后台以 1 MB 分块拉完整原图（滑动可在分块间即时取消，底部仅小胶囊提示进度、不遮暗画面；RAW 取 6048×4024 全尺寸内嵌 JPEG 约 3 MB），失败保留清晰预览。基础图解码 ≤2560 px 并按 EXIF 方向旋转；**全分辨率位图**在堆预算内解码（Z6II 6048×4024），放大超过基础位图分辨率时自动启用，内存不足自动退回。顶部「照片信息」显示**完整 EXIF**：文件名、类型、大小、分辨率（附 MP）、拍摄时间（含秒与时区）、相机/厂商、镜头、快门、光圈、ISO、曝光补偿、曝光程序、测光模式、闪光灯、白平衡、焦距、等效焦距、色彩空间、机身/镜头序列号、固件/软件、GPS（如有）、状态或位置。
 - **MD3 界面**：亮/暗双主题 + 设置内主题切换（跟随系统/浅色/深色，持久化）、单一暖金强调色、系统字体；连接 / 相机 / 传输 / 本地 四个页签（**图标互不相同**：相机=相机机身 `PhotoCamera`，本地=图库叠片 `PhotoLibrary`）+ 全屏查看器 + 配对/手动 IP 对话框 + 设置 ModalBottomSheet + 系统返回键语义。
@@ -33,7 +36,7 @@
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-运行单元/集成测试（49 项，纯 JVM，无需模拟器）：
+运行单元/集成测试（58 项，纯 JVM，无需模拟器）：
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -50,6 +53,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 5. 传输期间保持手机连接相机 Wi‑Fi、相机开机；相机 Wi‑Fi 通常无互联网，属于正常现象。
 
 > **兼容流程（手机热点 / 局域网 + 相机「连接到计算机 / 连接到 PC」STA 或「连接至智能设备」STA）**：按原方式让相机加入同一网络后点「搜索相机」；若弹出 4 位配对码，输入相机屏幕显示的验证码（相机未要求配对时不会弹窗）。该路径支持直读 opcode 与主机配对，详见协议说明与验证报告。
+
+### USB 连接步骤（更快，适合 Z6II 等老机型）
+
+1. **连接数据线**：用支持数据传输的 USB‑C 数据线直连相机与手机（手机需支持 USB Host/OTG；部分机型需要 USB‑C 转接）；相机保持开机。首次建议先关闭相机 Wi‑Fi 模式。
+2. **确认相机 USB 设置**：若相机菜单中有「USB」或「USB 数据连接」（Z8/Z9/Z6III/Z5II 等网络菜单）请选择 **MTP/PTP**；Z6II 等机型插线开机即可。
+3. **在 App 中连接**：打开 NikonSpeed 连接页，检测到设备后可点「USB 相机」卡片（或直接点「USB 连接相机」），在系统弹窗中**允许访问 USB 设备**，随后自动进入相册。相册、预览/查看器、下载队列（暂停/继续/取消清理/续传）、本地图库与设置与 Wi‑Fi 连接完全一致。
+4. 传输期间保持数据线连接、相机开机；若传输中断或拔线，App 会提示 USB 连接已断开并可重试续传。`adb logcat -s NikonSt:I` 可查看 `usb attached` / `usb permission` / `usb pipe opened` / `usb: OpenSession` 等诊断日志。
 
 ### 用模拟相机体验/验收（无需实体相机）
 
@@ -79,19 +89,20 @@ python3 tools/mock_camera/mock_camera.py --mode direct --pairing digits --code 4
 
 ```text
 app/src/main/java/com/nikonst/app/
-├── protocol/       纯 JVM PTP/IP：帧与事务、数据集解析、直读/标准媒体操作、内嵌 JPEG 解析
+├── protocol/       纯 JVM PTP：帧与事务（PTP/IP）、PIMA 15740 USB 容器（PtpUsbConnection/PtpUsbPipe）、PtpTransport 接口、数据集解析、直读/标准媒体操作、内嵌 JPEG/EXIF 解析
+├── usb/            Android USB Host：UsbCameraManager（尼康/PTP 设备枚举、系统授权、attach/detach）、AndroidUsbPtpPipe（16 KB 分块 bulkTransfer）
 ├── transfer/       队列/分块降级/续传/重连/速度统计（纯 Kotlin，可单测）
-├── connection/     会话编排：连接、GUID 配对（两种形态）、断线重连、TransferCamera
+├── connection/     会话编排：连接（Wi‑Fi/USB 按 CameraLink 分支）、GUID 配对（两种形态）、断线重连、TransferCamera
 ├── discovery/      WifiNetworks（相机 AP 网关直连候选 + Wi‑Fi Network SocketFactory 绑定）+ 子网扫描回退 + NsdManager mDNS
 ├── data/           SharedPreferences、MediaStore 发布/查询、缩略图缓存
 ├── ui/             MD3 主题、连接/相机/传输/本地/查看器/弹窗/设置
 ├── MainViewModel.kt / AppContainer.kt / NikonStApp.kt / MainActivity.kt
 app/src/test/java/com/nikonst/app/
-├── protocol/       数据集/EXIF 解析测试、进程内 Mock 相机集成测试、MockNikonCamera.kt
+├── protocol/       数据集/EXIF 解析测试、进程内 Mock 相机集成测试、MockNikonCamera.kt、USB 模拟相机 MockUsbPtpCamera.kt 与 PtpUsbConnectionTest.kt
 ├── transfer/       传输引擎故障注入测试
 └── discovery/      SubnetMath 测试
 tools/mock_camera/  独立 Python 模拟相机（默认相机 AP 风格）、媒体准备脚本与样本
-doc/                需求分析、设计、ADR/证据/假设/挂起项、验证报告、审阅与截图日志
+doc/                需求分析（含 nikon-usb-research.md）、设计、ADR/证据/假设/挂起项、验证报告、审阅与截图日志
 ```
 
 ## 协议与兼容性要点（实现依据）
@@ -99,12 +110,14 @@ doc/                需求分析、设计、ADR/证据/假设/挂起项、验证
 - PTP/IP（CIPA DC-X005 / ISO 15740）：8 字节小端帧头，类型 1–14；命令 + 事件双 TCP；OpenSession 事务号 0；事件通道 Probe/Ping(13)↔Pong(14) 心跳。
 - **主路径（相机 Wi‑Fi AP / 智能设备 STA 标准对象模式）**：`0x1004` 存储卡 → `0x1007` 句柄 → `0x9805` 批量属性（缺项 `0x1008` + 目录递归）→ `0x90C4`/`0x100A` 缩略图 → `0x101B` 分段（失败 `0x9431`→`0x1009`）→ 发布到 `Pictures/NikonST/`。**列表优先**：首次连接直接 `GetDeviceInfo` + 列表，不发送 `0x952B`；只有列表被拒或返回空的未知模式时，才重开全新会话把 `0x952B` 作为第一笔探测主机配对（相机 AP 通常无需配对）。**连接时序（ADR-012）**：相机 AP 直接向网关发起 `InitCommandRequest`（不做裸 TCP 扫描探测，避免占用尼康唯一的 PTP/IP 客户端槽位）；socket 优先由相机 Wi‑Fi `Network.getSocketFactory()` 创建；`InitCommandAck` 后固定等 650 ms 再建事件通道，`InitEventAck` 后立即 Probe 并最多等 1.5 s Pong，随后事件通道无限阻塞读。
 - **兼容路径（尼康「连接到计算机 / 连接到 PC」STA 直读）**：需要配对时在新会话 OpenSession 后第一笔发 `0x952B`；`0x935A(0x2001)`；事件 `0x4008`；不发送 CloseSession 直接断开并用同一 GUID 重连；数字/文本两种响应均支持（ADR-008/ADR-011）。直读模式下 `0x1008/0x100A/0x101B/0x9805` 被固件锁成 `0x200F`，改用 `0x9434` 元数据、`0x9421` 大小、`0x9431` 分段读、`0x9530` 生成预览；占位文件名 `DSC_<handle 低16位>.<ext>`。
+- **USB 连接（R22/ADR-016，新增）**：USB Still Image Capture 类（class 6/子类 1；尼康 VID `0x04B0`）批量 OUT/IN 端点；PIMA 15740 12 字节小端容器（`length/type/code/txId`，type 1 Command/2 Data/3 Response/4 Event）；`OpenSession` txid 0（`0x201E` 残留会话先 `CloseSession` 重试）→ 后续 txid 递增；数据阶段可被 error Response 直接代替（链路保持）；`length` 声明数据总长、流式读取；`bulkTransfer` 单次 ≤16 KB（Android 旧版超长截断）；`claimInterface(force=true)` 解除内核驱动；`requestPermission`（Android 12+ `FLAG_MUTABLE`）；USB 无 `0x952B` 主机配对；Z6II USB 不提供 `0x9805` → 复用现有 `0x1008` 逐条回退，`0x90C4`/`0x101B`/`0x9431`/`0x9434` 均复用。依据：libgphoto2 `ptp.h/usb.c`、gphoto-devel Z6II V1.50 USB 调试日志、尼康官方手册、Android USB Host 文档（E12/E13）。
 - 落盘：`.part` 临时文件（`<cameraKey>_<handle>_<size>_<name>.part`）+ 发布到 `MediaStore.Images/Video`（`Pictures/NikonST/`）。Android 16/17 上向通用 `MediaStore.Files` 写入 `Pictures/` 会被拒，已由实测修正（ADR-006）。
-- 依据来源：gphoto/libgphoto2 issue #1314 / #1135、N-link（MIT）协议文档与实机经验、ZENCHE PTP/IP 文档、mmattes/ptpip、CIPA DC-X005 摘要、SnapBridge 官方功能说明与 ZRelay 社区实践。详见 [`doc/registers/evidence.md`](doc/registers/evidence.md)。
+- 依据来源：gphoto/libgphoto2 issue #1314 / #1135 与 `ptp2/usb.c`、N-link（MIT）协议文档与实机经验、ZENCHE PTP/IP 文档、mmattes/ptpip、CIPA DC-X005、PIMA 15740 / ISO 15740、尼康官方手册、Android USB Host 文档、SnapBridge 官方功能说明与 ZRelay 社区实践。详见 [`doc/registers/evidence.md`](doc/registers/evidence.md) 与 [`doc/context/nikon-usb-research.md`](doc/context/nikon-usb-research.md)。
 
 ## 验证与边界（务必阅读）
 
-- **已验证（L2/L3）**：Debug 构建与 lint（0 errors / 14 warnings / 1 hint）；**43 项 JVM 测试全绿**；Android 模拟器 + 模拟相机：
+- **已验证（L2/L3）**：Debug 构建与 lint（0 errors / 14 warnings / 1 hint）；**58 项 JVM 测试全绿**（USB 增量新增 9 项）；Android 模拟器 + 模拟相机：
+  - **USB 连接（2026-12-22，ADR-016）**：`PtpUsbConnectionTest` 9 项（Z6II 风格 USB 模拟相机：无 `0x9805`、有 `0x90C4`/`0x101B`/`0x9431`/`0x9434`/`0x1008`/`0x1009`）覆盖 OpenSession txid 0/无 `0x952B`、`0x1008` 列表、1 KB 分片 bulk IN 下 0x101B 分块下载、0x9431 回退/区间读、0x1009 整文件、数据阶段 error Response、0x201E 残留会话重试、声明长度超限、数据中途断开仅一次 `onLinkLost`、外部拔出、cameraKey 派生；构建 63,710,117 字节（SHA-256 `f42b0799…`）；模拟器连接页展示「USB 连接相机」按钮、无设备 Snackbar 提示、「USB 有线连接（更快）」引导步骤与已连接提示（`screenshots/38`–`41`）；**Wi‑Fi mock 回归（最终构建）**（自动搜索连接 `10.0.2.2:15740` → `0x9805` 6 项列表 → 下载 `DSC_1005.JPG` 690 KB（`GetPartialObject 706520 字节`）完成并落盘，`logs/usb-wifi-regression-logcat.txt`）。**真实 Z6II USB 真机尚未验证（L4 挂起 P7/B6）**。
   - **主路径（相机 AP 风格：标准 PTP、列表优先、无需配对）**：空态引导 → 点搜索自动发现 `10.0.2.2:15740` → 直接 `GetDeviceInfo`/`0x9805` 列表 6 文件 19.7 MB（不发送 `0x952B`，`pairingProbe=false`，事件通道 `initPong=true`）→ 预览 → 多选 3 文件 18.4 MB → 注入 2.5 MB 断线 → 自动重连并从 `0x2625a0` 续传 → 全部完成落盘 `Pictures/NikonST/` → 本地图库/NEF 预览；手动断开不自动重连、已下载去重、手动 IP 对话框、设置、深色主题、返回键均验证（`logs/mock-ap-e2e.log`、`logs/final-apk-smoke-adr012.txt`）。
   - **反馈 5 项（方向/查看器/遮罩/本地查看器）**：38 项测试含 `ExifReader` 3 项；模拟器用**真实 Z6II 10.7 MB JPEG（EXIF Orientation=8）**经临时 mock 验证：网格缩略图按原图方向旋转、查看器竖拍正立全尺寸显示、照片信息显示 `4024 × 6048` / `NIKON Z 6_2` / `NIKKOR Z 24-70mm f/4 S` / `1/8 s` / `f/4` / `ISO 800` / `70 mm`、左右滑动切换、双击 2.5× 缩放、已下载灰黑遮罩、本地查看器高分辨率（`screenshots/14`–`19`，`validation-report.md` §4.9）。
   - **反馈 5 项（取消清理 / 暂停恢复 / 本次批次汇总 / 设置 MD3 + 主题 / 更名 NikonSpeed 与图标）**：43 项测试（`TransferEngineTest` 新增 5 项：暂停后从 `.part` 偏移续传、传输中取消删除任务与 `.part`、取消暂停任务清理文件、取消失败任务清理文件、批次汇总只含当前批次不累加历史）；lint 0 errors / 14 warnings / 1 hint；模拟器 + 限速 mock 实测：暂停→继续发布成功、取消→任务移除且 `files/pending` 清空、切换深色立即生效且重启保留、桌面显示 NikonSpeed 新图标（`logs/feedback5-*`、`validation-report.md` §4.10、`screenshots/20`–`26`）。
@@ -112,14 +125,14 @@ doc/                需求分析、设计、ADR/证据/假设/挂起项、验证
   - **兼容路径（STA 直读 + 配对码）**：列表被拒（0x200F）→ 重开会话 → `0x952B` → 4 位配对码 4821 → `0x935A` → `0x4008` → 同 GUID 重连 → 直读 `0x9434/0x9431/0x9530` → 注入断线续传（`logs/mock-direct-e2e.log`、`logs/final-direct-e2e.log`、截图 `compat-sta-pairing-dialog.png` 等）。
   - 详见 [`doc/validation/validation-report.md`](doc/validation/validation-report.md) 与 [`doc/validation/independent-review.md`](doc/validation/independent-review.md)。
 - **真实 Z6II 相机 AP 已打通（L4）**：22:32 真机日志（`doc/validation/logs/real-z6ii-ap-success-2232.txt`）显示 `wifiNetworkBound=true` → `InitCommandAck camera=Z_6_2_8095782` → `initPong=true` → `OpenSession 0x2001` → `0x9805` 批量列表 **176 项** → `0x101B` 8 MB 分块下载成功（手机 `/sdcard/Pictures/NikonST/` 有 10–13 MB JPEG 与 281 MB MP4）。实测链路 2412 MHz / 54 Mbps、吞吐约 1.8–2.1 MB/s；`0x90C4` 大缩略图为 640×424 且无 EXIF（原图 Orientation 1/8）。
-- **未验证 / 限制**：**反馈 6 构建**（63,603,365 字节，SHA-256 `7957e53f702dabce…`；E2E 验证于 `867fd70e…` 构建，仅差一处入口取消检查）的快预览/后台原图升级/全分辨率放大/滑动取消/RAW 512 KB 预览头/本地高清修复/完整 EXIF 目前仅在**模拟器 + 真实 Z6II JPEG 与真机布局 NEF 样本临时 mock** 验证（§4.11），真实 Z6II 相机 AP 上的耗时、内存与观感待用户真机确认（真实 NEF 用 raw.pixls.us 同型号样本验证结构）；反馈 5 项构建（23:18，63,363,898 字节，SHA-256 `52d6a6df…`）的取消清理/暂停恢复/本次批次汇总/主题切换/设置 MD3/新图标目前仅在**模拟器**验证（§4.10），真机实际体验待确认；上一构建（22:51，`648a6dcc…`，22:56 已安装真机）的方向/全尺寸查看器/滑动/缩放/信息弹层/遮罩/Wi‑Fi 锁同样只验证到模拟器（§4.9）；暂停与取消在分块边界生效（最多等待当前分块完成，真机 8 MB 分块约数秒）。其他尼康机型/固件、Z6II「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点兼容路径的真实配对与吞吐、真实 NEF 文件下载/内嵌预览、各厂商 ROM 在「无互联网 Wi‑Fi」下是否自动切移动数据均待按 [`doc/validation/real-camera-checklist.md`](doc/validation/real-camera-checklist.md) 验证。吞吐目标 ≥10 MB/s 未在 2.4 GHz 相机 AP 上达成，需 5 GHz STA 路径再测；模拟器里的 3.8–5.8 MB/s 来自 mock 限速，不代表真机性能。
+- **未验证 / 限制**：**USB 连接**（2026-12-22，R22/ADR-016）仅完成 L2/L3（58/58 测试、构建/lint、模拟器 UI 与 Wi‑Fi mock 回归），模拟器无法直通 USB PTP 相机，**真实 Z6II + 真机手机的 USB 枚举、系统授权、`claimInterface(force=true)`、`0x1008` 列表耗时、0x90C4/0x101B/0x9431 真机行为、USB 吞吐（P7 ≥10 MB/s 为建议目标）与拔出重连均未实测（L4 挂起 P7/B6，见 `real-camera-checklist.md` USB 章节）**；**反馈 6 构建**（63,603,365 字节，SHA-256 `7957e53f702dabce…`；E2E 验证于 `867fd70e…` 构建，仅差一处入口取消检查）的快预览/后台原图升级/全分辨率放大/滑动取消/RAW 512 KB 预览头/本地高清修复/完整 EXIF 目前仅在**模拟器 + 真实 Z6II JPEG 与真机布局 NEF 样本临时 mock** 验证（§4.11），真实 Z6II 相机 AP 上的耗时、内存与观感待用户真机确认（真实 NEF 用 raw.pixls.us 同型号样本验证结构）；反馈 5 项构建（23:18，63,363,898 字节，SHA-256 `52d6a6df…`）的取消清理/暂停恢复/本次批次汇总/主题切换/设置 MD3/新图标目前仅在**模拟器**验证（§4.10），真机实际体验待确认；上一构建（22:51，`648a6dcc…`，22:56 已安装真机）的方向/全尺寸查看器/滑动/缩放/信息弹层/遮罩/Wi‑Fi 锁同样只验证到模拟器（§4.9）；暂停与取消在分块边界生效（最多等待当前分块完成，真机 8 MB 分块约数秒）。其他尼康机型/固件、Z6II「连接到计算机 / 连接到 PC」+ 手机 5 GHz 热点兼容路径的真实配对与吞吐、真实 NEF 文件下载/内嵌预览、各厂商 ROM 在「无互联网 Wi‑Fi」下是否自动切移动数据均待按 [`doc/validation/real-camera-checklist.md`](doc/validation/real-camera-checklist.md) 验证。吞吐目标 ≥10 MB/s 未在 2.4 GHz 相机 AP 上达成，需 USB 或 5 GHz STA 路径再测；模拟器里的 3.8–5.8 MB/s 来自 mock 限速，不代表真机性能。
 - 非目标（v1）：蓝牙 BLE、自动 2MP 回传、遥控拍摄/实时取景、相机设置/时钟/GPS、云上传、多相机管理、iOS/桌面端。
 - 后台/息屏：v1 仅前台传输（传输时保持屏幕常亮）；切后台可能被系统冻结，重试可续传。未实现 ForegroundService。
 - 其他挂起项：本地图库拍摄时间可能回退为发布时间；直读文件名占位规则；相机 AP 模式无互联网时系统自动切网需用户配合保持连接。见 [`doc/registers/parked.md`](doc/registers/parked.md)。
 
 ## 文档索引
 
-- 产品/协议分析：[`doc/context/snapbridge-analysis.md`](doc/context/snapbridge-analysis.md)
+- 产品/协议分析：[`doc/context/snapbridge-analysis.md`](doc/context/snapbridge-analysis.md) · **USB 方案调研**：[`doc/context/nikon-usb-research.md`](doc/context/nikon-usb-research.md)
 - 项目章程：[`doc/context/charter.md`](doc/context/charter.md) · 需求基线：[`doc/context/requirements.md`](doc/context/requirements.md)
 - 设计文档：[`doc/plan/design.md`](doc/plan/design.md)
 - 决策/证据/假设/挂起：[`doc/registers/`](doc/registers/)

@@ -43,3 +43,20 @@
 
 - 审阅发现的 1 项 Critical、5 项 High、6 项 Medium、3 项 Low 均已完成修复或明确降级/转挂起；修复后重新执行 31 项 JVM 测试（全绿）、lint（0 errors）、Debug 构建、模拟器直读重连续传/手动断开/已下载去重/最终 APK 冒烟。
 - 在**模拟器 + 模拟相机**范围内，文档与实现一致、证据级别标注诚实；**真机与真实性能仍未验证（L4 挂起）**，交付说明已保持该边界。
+
+---
+
+## 5. 2026-12-22 USB 连接增量独立审阅（R22 / ADR-016）
+
+审阅方式：对 USB 增量（PtpTransport 抽取、`PtpUsbConnection`/`PtpUsbPipe`、`usb/UsbCameraManager`+`AndroidUsbPtpPipe`、`CameraState`/`CameraSessionManager`/`MainViewModel`/`ConnectScreen` 改动、测试 `MockUsbPtpCamera`/`PtpUsbConnectionTest`）做只读独立审阅，重点检查 PTP/USB 容器帧、会话生命周期、并发与 Android USB Host 用法、对既有 Wi‑Fi 路径的回归风险；随后逐项核实并修复。审阅确认：12 字节小端容器、OpenSession txid 0、txid 校验、0x201E 重试、错误响应无数据阶段、分片 bulk IN 缓冲、声明长度/maxBytes 校验、单次 `onLinkLost`、16 KB 分块、`FLAG_MUTABLE`/`RECEIVER_NOT_EXPORTED` 授权、Wi‑Fi 配对跳过逻辑均正确；文档与实现一致、证据级别未越级。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| UR-1 | High | `AndroidUsbPtpPipe.close()` 持有 `ioLock` 等待在途 `bulkTransfer`（超时 10–30 s）；`PtpUsbConnection.failLink` 同步 `pipe.close()`，而 `MainViewModel` 拔出广播收集器在主线程调用 `session.onUsbDeviceDetached`，`session.connect` 也在主线程调用 `closeActiveTransport(graceful=true)`（USB `rePair` 等价重连时）→ 主线程可能被阻塞（ANR 风险） | 拔出事件收集切到 `Dispatchers.IO`；`CameraSessionManager.connect()` 整体在 `Dispatchers.IO` 执行（关闭旧传输/CloseSession 不再在主线程）；显式拔出时 `handleLinkLost` 直接置 Failed（不再启动自动重连接触管道）；`PtpUsbConnection.open()` 置于 `commandLock` 内避免与并发 `close()` 交错 | 已修复（`MainViewModel.kt`、`CameraSessionManager.kt`、`PtpUsbConnection.kt`） |
+| UR-2 | Medium | 接口识别只看 class 6/subclass 1，未校验 protocol=PTP，且尼康 VID 回退接受任意带批量端点的接口（可能误选 mass storage 等）；`connectUsb(null)` 取列表首个设备 | Still Image 需 `class 6 & subclass 1 & protocol 1 (PIMA 15740)`；尼康回退仅允许 class 6 或 vendor-specific (0xFF) 且带批量 IN/OUT 的接口；`UsbCameraManager` 排序与 `connectUsb(null)` 均优先尼康设备 | 已修复（`UsbCameraManager.kt`、`MainViewModel.kt`） |
+| UR-3 | Medium | 序列号不可得时 `cameraKey` 回退到设备路径 `/dev/bus/usb/BBB/DDD`，重新插拔/换口后 key 变化 → 缩略图缓存、已完成去重、`.part` 续传孤立 | 回退改为稳定材料：`usbSerial ?: displayName ?: usbDeviceName`（`UsbCameraIdentity.guid(vid, pid, …)` SHA‑256 截 16 字节）；同步更新设计/ADR/需求/README | 已修复（`CameraSessionManager.kt` + 文档） |
+| UR-4 | Medium | USB 授权结果广播若丢失/设备拔出，`pendingPermissions` 与 `_usbPendingDeviceId` 不会清理，UI 永久停在「等待 USB 授权…」 | `ACTION_USB_DEVICE_DETACHED` 时取出挂起回调并回调 `false`；`requestPermission` 加 60 秒超时（按回调对象身份 `remove(key, callback)` 防误删新请求）；拒绝/超时/断开统一提示「未获得 USB 访问授权或设备已断开」 | 已修复（`UsbCameraManager.kt`、`MainViewModel.kt`） |
+| UR-5 | Low | `WiFiPerfLock` 采集器以 `Connected` 状态判断是否 Wi‑Fi；链路丢失进入 `Reconnecting` 时下一次传输快照（RETRYING）会提前释放 Wi‑Fi 低延迟锁 | 改为按当前会话端点判定（`session.lastEndpoint?.isUsb == true` 不获取，否则传输中保持） | 已修复（`MainViewModel.kt`） |
+| UR-6 | Low | `writeTimeoutMs` 构造参数未使用；`open()` 未持命令锁；显式拔出触发必然失败的 4 次重连（约 9.5 s）延迟错误卡 | `sendCommand` 使用 `min(timeout, writeTimeoutMs)`；`open()` 纳入 `commandLock`；显式拔出（消息含「已断开」）在 `handleLinkLost` 直接 Failed 并保留 USB 提示（传输 I/O 异常仍走自动重连） | 已修复（`PtpUsbConnection.kt`、`CameraSessionManager.kt`） |
+
+修复后回归：`./gradlew :app:testDebugUnitTest` 58/58 通过、`assembleDebug` 与 `lintDebug`（0 errors / 14 warnings / 1 hint）通过（最终 APK 数值见 `validation-report.md` §4.12 / `evidence.md` V17）。保留边界：USB 真机 L4 未验证（P7/B6），模拟器无法直通 USB PTP 相机；`UsbCameraManager` 的 Android USB Host 真机路径仍只有编译与走查证据。

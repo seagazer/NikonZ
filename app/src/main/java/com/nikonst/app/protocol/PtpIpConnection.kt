@@ -24,8 +24,8 @@ import kotlin.concurrent.withLock
  * probe heartbeat and link-loss notification. Higher layers run this on Dispatchers.IO.
  */
 class PtpIpConnection(
-    val host: String,
-    val port: Int = PtpIp.DEFAULT_PORT,
+    override val host: String,
+    override val port: Int = PtpIp.DEFAULT_PORT,
     private val localAddress: InetAddress? = null,
     guid: ByteArray,
     hostName: String,
@@ -40,7 +40,7 @@ class PtpIpConnection(
     private val log: (String) -> Unit = {},
     private val onEvent: (PtpEvent) -> Unit = {},
     private val onLinkLost: (Throwable) -> Unit = {},
-) {
+) : PtpTransport {
     private val hostGuid: ByteArray = guid.copyOf()
     private val initiatorName: String = hostName
 
@@ -66,11 +66,11 @@ class PtpIpConnection(
 
     var connectionId: Int = -1
         private set
-    var cameraGuid: ByteArray = ByteArray(0)
+    override var cameraGuid: ByteArray = ByteArray(0)
         private set
-    var cameraName: String = ""
+    override var cameraName: String = ""
         private set
-    val isOpen: Boolean get() = openFlag.get() && !closingFlag.get()
+    override val isOpen: Boolean get() = openFlag.get() && !closingFlag.get()
 
     companion object {
         private const val MAX_CONTROL_PAYLOAD = 64 * 1024 * 1024
@@ -87,7 +87,8 @@ class PtpIpConnection(
         }
     }
 
-    fun open(sessionId: Int = randomSessionId(random)): PtpResponse {
+    override fun open(): PtpResponse {
+        val sessionId = randomSessionId(random)
         check(!closingFlag.get()) { "连接已关闭" }
         try {
             val cmd = createSocket()
@@ -178,7 +179,7 @@ class PtpIpConnection(
     }
 
     /** Sends a command-only transaction and returns the camera response. PTP error codes are not exceptions. */
-    fun command(opcode: Int, params: List<Long> = emptyList(), timeoutMs: Int = 0): PtpResponse =
+    override fun command(opcode: Int, params: List<Long>, timeoutMs: Int): PtpResponse =
         commandRaw(opcode, params, txId = -1, timeoutMs = timeoutMs)
 
     private fun commandRaw(opcode: Int, params: List<Long>, txId: Int, timeoutMs: Int = 0): PtpResponse =
@@ -218,11 +219,11 @@ class PtpIpConnection(
      * Runs a data-in transaction, streaming payload bytes into [onData] (which may write to disk).
      * PTP error responses are returned in [PtpDataResult.code]; transport/protocol errors are thrown.
      */
-    fun dataIn(
+    override fun dataIn(
         opcode: Int,
-        params: List<Long> = emptyList(),
+        params: List<Long>,
         maxBytes: Long,
-        timeoutMs: Int = 0,
+        timeoutMs: Int,
         onData: (ByteArray, Int, Int) -> Unit,
     ): PtpDataResult = commandLock.withLock {
         ensureUsable()
@@ -316,7 +317,7 @@ class PtpIpConnection(
     }
 
     /** Closes the connection. When [closeSession] is true a best-effort CloseSession is sent first. */
-    fun close(closeSession: Boolean = true) {
+    override fun close(closeSession: Boolean) {
         if (!closingFlag.compareAndSet(false, true)) return
         if (closeSession && openFlag.get()) {
             try {

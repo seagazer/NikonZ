@@ -56,6 +56,8 @@ application-label:'NikonSpeed'
 | `protocol.ExifReaderTest` | 3 | JPEG APP1 Exif 与 TIFF/NEF 头解析：Orientation（8/6）、Make/Model、LensModel、DateTimeOriginal、ExposureTime、FNumber、ISO、FocalLength、PixelX/Y；截断/非法输入安全回退 orientation=1（真实 Z6II JPEG 前 128 KB 另经临时脚本复核一致） | 通过 |
 | **合计** | **43** | — | **43/43 通过**（2026-12-21 23:18 反馈 5 项后；此前 38/38） |
 
+> 后续增量：反馈 6（ADR-015）后 **49/49**（新增 `ExifReaderTest` 2、`PtpDatasetsTest` 3、`ProtocolIntegrationTest` 1）；2026-12-22 USB 增量（ADR-016）后 **58/58**（`PtpUsbConnectionTest` 9 项、`PtpDatasetsTest` 共 16、`ProtocolIntegrationTest` 共 9、`ExifReaderTest` 共 5、`TransferEngineTest` 11、`SubnetMathTest` 8），构建 63,710,117 字节（SHA-256 `f42b0799…`），`lintDebug` 0 errors / 14 warnings / 1 hint，详见 §4.12 与 V17。
+
 ## 4. Android 模拟器端到端（L3）
 
 > 全部为**模拟相机**与**模拟器回环网络**；用于验证实现逻辑、UI 流程与落盘，不代表真实相机 Wi‑Fi / 真机性能。原始日志见 `doc/validation/logs/`，截图见 `doc/validation/screenshots/`。
@@ -187,6 +189,29 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
   - **页签图标**：底部导航相机（相机机身）与本地（图库叠片）图标明显不同（截图 27）。
 - **局限（L3，不越级）**：以上为模拟器 + 限速 mock + 真实 Z6II JPEG/按真机布局组装 NEF，**未在真实 Z6II 相机 AP 上复测**；模拟器堆增长上限 192 MB 下全分辨率位图已可解码（Native Heap 峰值 ~147 MB），真机（Xiaomi 14 Pro heap 512 MB）余量更大但实际观感/耗时待用户确认；真实 NEF 的 512 KB 预览头经 raw.pixls.us 同型号样本验证，未用用户自拍 NEF 实测。
 
+### 4.12 USB 连接方式（R22 / ADR-016）L2/L3 验证（2026-12-22 10:20–10:40）
+
+- **背景**：用户 2026-12-22 提出 Z6II 等老机型 Wi‑Fi 传输上限低，新增 USB 连接方式并保持其他模块功能一致，先调研尼康 USB 方案再基于现有实现扩展。调研见 `doc/context/nikon-usb-research.md`（E12/E13）。
+- **实现概要（ADR-016）**：抽取 `PtpTransport` 接口（`PtpIpConnection` 与新增 `PtpUsbConnection` 共用），`NikonCameraClient`/`CameraSessionManager`/`TransferEngine`/查看器/本地图库复用；`PtpUsbConnection` 实现 PIMA 15740 12 字节容器协议（OpenSession txid 0、残留会话 0x201E 先 CloseSession 再重试、Data 流式读取、error Response 无数据阶段、16 KB 缓冲拼接分片 bulk IN、断链仅一次 `onLinkLost`、CloseSession 收尾，无 0x952B 配对/事件通道/心跳）；`usb/UsbCameraManager` 枚举尼康 VID `0x04B0` 优先 / Still Image 类（0x06/子类 1/协议 1）PTP 接口（尼康设备仅回退 class 6/vendor-specific 批量接口）、尼康设备优先排序、系统授权（`FLAG_MUTABLE`+`RECEIVER_NOT_EXPORTED`，60 秒超时/设备拔出兜底）、attach/detach 广播、`openDevice`+`claimInterface(force=true)`、16 KB 分块 `bulkTransfer`（`AndroidUsbPtpPipe`）；`connect()` 在 `Dispatchers.IO` 执行、拔出事件在 IO 处理且显式拔出立即 Failed；`CameraEndpoint` 增加 `CameraLink.USB` 与临时 USB 字段、`cameraKey` 由 VID/PID+serial/deviceName 派生、USB 跳过配对/不写「上次连接」/不持 Wi‑Fi 锁、拔出触发断链与自动重连；连接页新增「USB 连接相机」按钮、检测到的「USB 相机」卡片、USB 引导步骤与 USB 已连接提示，失败卡对 USB 隐藏「重新配对」。
+- **构建与单测（L2/L3）**：`./gradlew :app:testDebugUnitTest` **58/58** 通过（新增 `PtpUsbConnectionTest` 9 项，`MockUsbPtpCamera` 按 Z6II USB 能力裁剪：不提供 `0x9805`，提供 `0x90C4`/`0x101B`/`0x9431`/`0x9434`/`0x1008`/`0x1009`）：
+  1. `z6IILikeUsbSession_listsWithObjectInfo_readsLargeThumbPreviewAndPartialDownloads`：OpenSession txid 0、首笔非 0x952B、DeviceInfo（Z 6_2 V1.50、无 0x9805 声明）、`0x1008` 逐条列表 3 项、`0x90C4` 大缩略图、512 B/4 KB 头读取、1 KB 分片 bulk IN 下 64 KB×N 0x101B 下载逐字节一致、0x9431 区间读、0x1009 整文件、关闭发送 CloseSession。
+  2. `errorResponseWithoutDataPhase_isReturnedAndLinkRemainsUsable`：无效句柄错误响应无数据阶段、0x952B 返回不支持且链路保持可用、txid 递增不重复。
+  3. `partiallyReadRange_fallsBackToNikonExWhenStandardPartialIsRejected`：0x101B 被拒 → 0x9431 回退。
+  4. `propListCapableFirmware_usesBulkMetadataOverUsb`：0x9805 可用时走批量。
+  5. `dropMidData_throwsLinkExceptionAndNotifiesLinkLostOnce`：数据中途断开（声明 180 KB、仅发 50 KB）得 `PtpLinkException`、已收回调 50,000 字节、`onLinkLost` 1 次、后续快速失败。
+  6. `declaredLengthOverMaxBytes_failsProtocolTransactionAndReportsLinkLost`：声明长度超 `maxBytes` 得 `PtpProtocolException` + 断链。
+  7. `staleCameraSession_closesThenRetriesOpenSession`：0x201E → CloseSession → OpenSession。
+  8. `externalDetach_mapsToLinkLost`：拔出通知只触发一次。
+  9. `usbCameraIdentity_isStable16BytesAndDistinctPerCamera`。
+  - 原有 49 项（Exif 5、PtpDatasets 16、ProtocolIntegration 9、TransferEngine 11、SubnetMath 8）全部通过，Wi‑Fi/配对/传输引擎无回归。
+  - `./gradlew :app:assembleDebug` 成功：`app-debug.apk` 63,710,117 字节，SHA-256 `f42b0799367719ca1b91b220a485d4a0106d767283ffe34300f675743dcb5a5c`；`lintDebug` 0 errors / 14 warnings / 1 hint。
+- **模拟器 UI 与日志（L3）**：Pixel_10（Android 17，1080×2424，headless）安装新 APK：
+  - 连接页显示标题「连接尼康相机」、副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」、按钮「搜索相机 / 手动输入相机 IP / USB 连接相机」；无 USB 设备时点击「USB 连接相机」弹出 Snackbar「未检测到 USB 相机：请用支持数据传输的 USB 数据线连接相机与手机，并打开相机电源」（截图 38、40）。
+  - 引导卡含 Wi‑Fi 三步 + 分隔线 + 「USB 有线连接（更快）」三步（连接数据线 / 打开相机电源（如有 USB 菜单选 MTP/PTP）/ 在 App 中授权连接）（截图 39）。
+  - 已连接卡底部提示更新为 USB 相关提示（截图 41）。
+  - **Wi‑Fi 回归（最终构建）**：与宿主 mock `10.0.2.2:15740`（Z 8 Mock，标准 PTP）自动搜索连接：`GetDeviceInfo`、`GetStorageIDs`、`GetObjectHandles`、`GetObjectPropList 908 字节` → `mode=STANDARD items=6`；相册勾选 `DSC_1005.JPG` → `GetPartialObject -> 0x2001 (706520 字节)` → 传输页「已完成 1 / 1 项 · 690 KB / 690 KB」并落盘（`logs/usb-wifi-regression-logcat.txt`）；随后「断开」回到连接页、点击「USB 连接相机」弹无设备提示、滚动查看 USB 引导（截图 38–41 为最终构建重拍）。
+- **局限（L3，不越级）**：模拟器无 USB PTP 相机直通，**真实 USB 枚举/系统授权弹窗/`claimInterface(force=true)`/`0x1008` 列表耗时/`0x90C4`/`0x101B` 真机行为/吞吐（P7 ≥10 MB/s 建议目标）/拔出重连均未实测**；USB 协议层仅由内存模拟管道（按 Z6II 能力裁剪）+ 公开文档验证；`UsbCameraManager` 的设备识别/授权/打开逻辑只有编译与代码走查证据（L1/L2）。真机 Z6II + Xiaomi 14 Pro 的 USB L4 待执行（`real-camera-checklist.md` USB 章节、`parked.md` P7）。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -202,9 +227,11 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | **真机反馈 5 项：缩略图方向 / 速度 / 已下载遮罩 / 查看器模糊不可缩放 / 详情与滑动** | Z6II AP 成功后用户反馈；`0x90C4` 缩略图 640×424 无 EXIF；原图 6048×4024 Orientation 1/8；旧查看器仅显示 640px 且有左右箭头；Wi‑Fi 链路 2412 MHz/54 Mbps，0x101B 实测 ~2 MB/s（§4.9） | ① 缩略图未按原图 EXIF 旋转；② 查看器只取 `0x90C4`，Pager 与箭头并存，无 EXIF 详情；③ 网格无遮罩；④ 速度受 Z6II 2.4 GHz 硬件上限 | ADR-013：原图 32 KB 前缀 EXIF + `.ori` 旁文件；查看器按需完整原图/内嵌预览 + 2560 解码 + Pager 滑动/双指/双击缩放 + 照片信息弹层；已下载遮罩；Wi‑Fi 低延迟锁 + 速度/5 GHz STA 提示；APK 22:51 构建并 22:56 安装真机 | L3：38/38 测试、lint 0 errors、模拟器用真实 Z6II JPEG 验证方向/全尺寸/详情/滑动/缩放/遮罩/本地查看器（截图 14–19）；真机复测待用户确认 |
 | **反馈 5 项：取消不删已下载部分 / 无暂停 / 顶部累加历史 / 设置冗余无主题 / 桌面图标异常** | 用户 2026-12-21 反馈；旧图标无头渲染显示金环与金色相机叠加成黄色色块、单色层无镂空；旧设置面板含本机名称/GUID/连接方式/热点速度/传输策略且仅跟随系统主题 | ① `cancel` 仅置 `CANCELLED` 保留 `.part`，无暂停状态；② 快照/顶部按全部任务累加；③ 设置未精简、无主题持久化；④ 图标前景/背景同色叠加且单色层复用彩色前景 | ADR-014：`PAUSED` + pause/resume（`.part` 保留续传）；取消删除任务与 `.part`（`sink.discard()` + `deletePartial()`）；`batchIds` 批次快照；设置 MD3 重写（主题 SegmentedButton / 下载路径 / 缓存 / 关于）；更名 NikonSpeed + 新三层自适应图标（含 evenOdd 单色层） | L3：43/43 测试、lint 0 errors；模拟器暂停→继续发布、取消→`files/pending` 清空、本次批次不累加历史、主题切换与重启保留、桌面新图标（§4.10，截图 20–26）；真机待复测 |
 | **反馈 6：页签图标相同 / 相机查看器转圈且部分模糊 / 本地查看器模糊缺高清与完整 EXIF** | 用户 2026-12-21 深夜反馈；真机样本分析见 §4.11 | ① 相机 `PhotoLibrary` 与本地 `Collections` 字形相同；② 旧查看器必须整张下载 10–13 MB 才清晰，且 RAW 只用 256 KB 头看不到 ~289 KB 处 SubIFD 而取 640×424 预览；③ `decodeSampled(open)` 边界探测恒返回 null → 本地查看器回退 ~160 px 缩略图，NEF 同样 640 预览，EXIF 仅 11 字段 | ADR-015：图标区分；MPF/内嵌 1620 快预览 + 后台 1 MB 分块原图升级（可取消、不遮暗）+ 堆预算内全分辨率位图放大；RAW/本地 NEF 改用 512 KB 预览头；修复边界探测 bug；完整 EXIF 解析与展示 | L3：49/49 测试、lint 0 errors、模拟器 + 2 MB/s mock + 真实 Z6II JPEG/NEF 样本验证（§4.11，截图 27–37，`logs/feedback6-*`）；真机待复测 |
+| **Z6II 等老机型 Wi‑Fi 上限低，缺 USB 连接方式** | 用户 2026-12-22 提出；Z6II 相机 AP 实测 2412 MHz / 54 Mbps、0x101B 约 1.8–2.1 MB/s（V13/P1）；调研确认 Z6II USB 为标准 PTP USB 设备、无 0x9805 但 0x101B/0x9431/0x90C4 可用（E12/E13） | 仅有 PTP/IP 传输，`CameraSessionManager`/`NikonCameraClient` 直接依赖 `PtpIpConnection`，无法接入 USB | ADR-016：抽取 `PtpTransport`；新增 `PtpUsbConnection`（PIMA 15740 容器/OpenSession/流式 Data/错误响应/断链一次回调）、`UsbCameraManager`+`AndroidUsbPtpPipe`（枚举/授权/claim/16 KB 分块/attach-detach）、`CameraEndpoint` USB 字段与会话分支（跳过配对、不持久化上次端点、USB 错误提示、拔出重连）、连接页 USB 按钮/卡片/引导/提示；其他模块复用不变 | L2/L3：58/58 测试（新增 9 项）、assembleDebug/lint、模拟器截图 38–41、Wi‑Fi mock 回归（§4.12、`logs/usb-wifi-regression-logcat.txt`）；**真实 Z6II USB 真机 L4 待测（P7/B6）** |
 
 ## 6. 未验证 / 限制（不得越级声称）
 
+- **USB 连接（R22/ADR-016，2026-12-22）仅有 L2/L3 证据**：`assembleDebug` 63,710,117 字节（SHA-256 `f42b0799…`）、58/58 JVM 测试、lint 0 errors、模拟器连接页 USB 入口/提示/引导（截图 38–41）与 Wi‑Fi mock 回归通过（§4.12）；**真实 Z6II + 真机手机的 USB 枚举、系统授权、`claimInterface(force=true)`、0x1008 列表耗时、0x90C4/0x101B/0x9431 真机行为、USB 吞吐（P7）、拔出/传输中断线重连均未实测（L4 挂起 P7/B6）**；模拟器无法直通 USB PTP 相机，`UsbCameraManager` 真机路径仅 L1/L2。
 - **反馈 6 构建（反馈 3 项）待真机复测**：ADR-015 构建（63,603,365 字节，SHA-256 `7957e53f702dabce…`；E2E 用 `867fd70e…` 构建，差异仅一处入口取消检查）的快预览/后台原图升级/全分辨率放大/滑动取消/本地高清/完整 EXIF 仅在模拟器（Pixel_10 + 2 MB/s 临时 mock + 真实 Z6II JPEG 与真机布局 NEF 样本）验证（§4.11，L3）；真实 Z6II 相机 AP 上的预览返回耗时、内存与观感待用户在真机确认；真机 NEF 未用用户自拍文件实测（用 raw.pixls.us 同型号样本验证结构）。
 - **Z6II 真机（新构建 UI）复测未完成**：ADR-012 的 22:27 构建已在真实 Z6II AP 完成「连接→176 项列表→缩略图→0x101B 分块下载」（§4.9，L4）；但 ADR-013 的新构建（`648a6dcc…`，22:51 构建、22:56 安装真机）的缩略图方向、全尺寸查看器与加载进度、左右滑动/缩放、照片信息弹层、已下载遮罩、Wi‑Fi 低延迟锁只在模拟器（含真实 Z6II JPEG 临时 mock）验证（L3），待用户在真机上确认。
 - **反馈 5 项构建待真机确认**：ADR-014 构建（`52d6a6df…`，23:18）的暂停/继续、取消清理、本次批次汇总、设置 MD3 与主题切换、NikonSpeed 名称与新图标仅在模拟器（Pixel_10 + 限速 mock）与无头 Chrome 图标渲染验证（§4.10，L3），尚未安装到真机；暂停/取消在分块边界生效，真机 8 MB 分块下可能等待约数秒。

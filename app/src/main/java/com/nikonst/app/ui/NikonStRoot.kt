@@ -75,6 +75,8 @@ fun NikonStRoot(vm: MainViewModel) {
         val filter by vm.mediaFilter.collectAsStateWithLifecycle()
         val showManualIp by vm.showManualIp.collectAsStateWithLifecycle()
         val showSettings by vm.showSettings.collectAsStateWithLifecycle()
+        val usbCameras by vm.usbCameras.collectAsStateWithLifecycle()
+        val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
 
         val view = LocalView.current
@@ -133,7 +135,7 @@ fun NikonStRoot(vm: MainViewModel) {
                             .padding(padding),
                     ) {
                         when (tab) {
-                            MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint)
+                            MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
                             MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState)
                             MainTab.TRANSFER -> TransferScreen(vm)
                             MainTab.LOCAL -> LocalScreen(vm)

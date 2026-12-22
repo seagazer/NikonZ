@@ -7,7 +7,7 @@
 - **现象**: Z6II 相机 AP 真实端到端已通过（V13：握手/176 项列表/缩略图/0x101B 下载），但实测吞吐约 1.8–2.1 MB/s；手机 Wi‑Fi 侧记录 `2412 MHz / legacy / 54 Mbps`，与 SnapBridge 体验接近。
 - **已排除**: App 分块/协议开销（8 MB `0x101B` 连续请求、块间无空闲等待、日志显示每块 ~4 s 均匀传输，请求开销 <1%）；增大分块无实证收益。
 - **影响**: 相机 AP 主路径受 Z6II 机身 2.4 GHz 无线硬件上限约束，软件侧无法显著突破；目标 ≥10 MB/s 仅可能在相机走 5 GHz STA（「连接到计算机 / 连接到 PC」接入手机 5 GHz 热点，兼容直读+配对路径）时达成。
-- **下一步**: 在 Z6II 上用「连接到计算机 / 连接到 PC → 创建配置文件 → 搜索 Wi‑Fi 网络」加入手机 5 GHz 热点，按兼容路径（首次配对码/相机确认）连接并记录吞吐；新构建已加入传输期间 Wi‑Fi 低延迟锁（`WIFI_MODE_FULL_LOW_LATENCY`）与 App 内速度提示。
+- **下一步**: 在 Z6II 上用「连接到计算机 / 连接到 PC → 创建配置文件 → 搜索 Wi‑Fi 网络」加入手机 5 GHz 热点，按兼容路径（首次配对码/相机确认）连接并记录吞吐；新构建已加入传输期间 Wi‑Fi 低延迟锁（`WIFI_MODE_FULL_LOW_LATENCY`）与 App 内速度提示。**2026-12-22 起新增 USB 连接方式（R22/ADR-016）绕过该上限，见 P7。**
 
 ## P2 后台/息屏持续下载（Foreground Service）
 
@@ -41,3 +41,10 @@
 - **已排除**: 不影响文件正确性/大小/名称；查看器详情已不受影响。
 - **影响**: 本地网格按“下载日期”分组而非“拍摄日期”；仅观感问题。
 - **下一步**: 为 JPEG 发布时写入/修正 MediaStore `DATE_TAKEN`（或写入 EXIF DateTimeOriginal），使本地网格分组也使用拍摄时间。
+
+## P7 USB 连接真机 L4 未验证（枚举/授权/协议行为/吞吐）
+
+- **现象**: USB 连接方式（R22/ADR-016）已完成代码、JVM 测试（`PtpUsbConnectionTest` 9 项 + 全套 58/58）、构建/lint 与模拟器 UI 验证（截图 38–41，V17），但本机无实体 Z6II 与 USB Host 真机可用，模拟器也无法直通 USB PTP 相机；真实 USB 枚举、系统授权弹窗、`claimInterface(force=true)`、`0x1008` 列表耗时、`0x90C4`/`0x101B` 真机行为、USB 吞吐（P7）与拔出重连均未实测。
+- **已排除**: 协议编解码/错误响应/残留会话/分片流式读取/断链一旦回调已由内存模拟相机（Z6II 能力裁剪）覆盖（L3）；`bulkTransfer` 16 KB 分块与 `FLAG_MUTABLE`/`RECEIVER_NOT_EXPORTED` 按平台文档与 AOSP 约定实现（L1/L2）；Wi‑Fi 主路径在新构建回归通过（V17）。
+- **影响**: 若真机 `claimInterface` 被 ROM 拒绝、固件接口类/端点与假设不符、或 `0x1008` 逐条列表在大卡上偏慢，用户可能看到连接失败/列表慢；真实吞吐未知（设计预期数十 MB/s）。
+- **下一步**: 用真实 Z6II + Xiaomi 14 Pro（USB-C OTG 数据线）按 `doc/validation/real-camera-checklist.md` USB 章节执行：记录 `adb logcat -s NikonSt:I` 中 `usb attached`、`usb permission requested/granted`、`usb pipe opened … iface/out/in`、`usb: OpenSession 成功`、`GetObjectInfo`/`GetObjectPropList` 行为、`0x101B` 分块耗时与速度；测试拔出/重插/传输中拔线/拒绝授权/屏幕锁定；回填 §4.12 与 V17/P7。

@@ -1,6 +1,6 @@
 # 项目章程: NikonSpeed 1.0（原 NikonST）
 
-日期: 2026-12-21。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App。
+日期: 2026-12-21（2026-12-22 增量：USB 有线连接 R22/ADR-016）。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App；**USB 增量 (user, 2026-12-22)**：Z6II 等老机器 Wi‑Fi 传输上限低，新增 USB 连接方式，其他模块功能保持一致，先调研尼康 USB 方案再基于当前实现扩展。
 
 ## 1. 背景与问题
 
@@ -17,11 +17,13 @@
 | G3 | 传输稳 | 扫描与 PTP/IP socket 绑定 Wi‑Fi 源地址（相机 Wi‑Fi 无互联网、Android 默认路由可能留在蜂窝）；命令/事件双通道 + 心跳；8→4→2→1→0.5 MB 分块降级；`.part` 临时文件断点续传；断线自动重连后从已落盘偏移继续；失败可手动重试；**暂停保留进度可恢复，取消直接清理任务并删除已下载部分**；顶部汇总只统计本次传输批次；传输期间保持屏幕常亮并给缩略图加载让路。 |
 | G4 | MD3 UI | Jetpack Compose + Material 3：NavigationBar、TopAppBar、Card、FilterChip、FilledButton、ModalBottomSheet、Dialog、Badge、LinearProgressIndicator、ListItem、SegmentedButton；暖金色单一强调色；主题设置（跟随系统/浅色/深色）；系统字体；NikonSpeed 新自适应图标（背景/前景/单色层）。 |
 | G5 | 可验证、可复现 | 纯 JVM 协议核心 + 可注入故障的模拟尼康相机；JVM 单测/集成测试 + Android 模拟器真实安装 E2E；文档与证据分级。 |
+| G6 | USB 有线连接（2026-12-22 增量） | Android USB Host 直连 PTP USB 相机（PIMA 15740 容器，尼康 VID 0x04B0 / Still Image 类），绕过 Z6II 2.4 GHz Wi‑Fi 上限；相册/预览/下载/暂停取消/续传/本地图库/设置与 Wi‑Fi 完全一致（ADR-016）。 |
 
 ## 3. 范围
 
 **做（v1.0）**
 - 相机 Wi‑Fi 直连（相机 AP）发现：本机 IPv4 子网绑定源地址扫描 15740（`192.168.1.1` 优先）+ mDNS 辅助 + 手动 IP（默认预填 `192.168.1.1`）。
+- USB 有线连接（2026-12-22 增量）：`UsbCameraManager` 枚举尼康/PTP USB 相机并申请系统授权；`PtpUsbConnection` 实现 PIMA 15740 PTP/USB 容器协议（无配对、无 0x952B）；抽取 `PtpTransport` 使 `NikonCameraClient`/`CameraSessionManager`/`TransferEngine`/查看器/本地图库全部复用；连接页新增 USB 入口、检测卡片、引导与 USB 提示。
 - PTP/IP 双通道握手、会话、心跳；GUID 持久化。
 - 标准 PTP 对象路径（主路径）：`0x9805` 批量元数据 + `0x1008` 逐条兜底 + 目录递归；`0x90C4`/`0x100A` 缩略图；`0x101B` 分段下载（8 MB 起步，失败切 `0x9431` → `0x1009`）。
 - 兼容路径（手机热点/局域网 + 相机 STA/PC 模式）：尼康直读 `0x9434/0x9421/0x9431/0x9530` + 内嵌 JPEG 解析；主机配对 `0x952B/0x935A`（数字配对码与相机确认两种形态），仅在相机要求时弹窗。
@@ -41,15 +43,16 @@
 - 开发机为 macOS arm64，无实体尼康相机；真实相机兼容性与射频吞吐只能标记为 **L4 待实测**。
 - 协议依据来自公开 PTP/IP 规范与社区逆向资料（gphoto/libgphoto2 issue #1314、#1135；CIPA DC-X005 摘要；N-link 的 `nikon-conn-kit` 文档与实现；mmattes/ptpip；ZENCHE 协议文档），详见 `doc/registers/evidence.md`。N-link 记录 AP 模式无主机注册门控、标准对象命令不被锁；ZENCHE/社区视频显示相机 AP 地址常为 `192.168.1.1:15740`，SnapBridge STA 模式需连接同一 SSID。
 - 仅支持 Android 10+（minSdk 29，MediaStore Scoped Storage 与 `loadThumbnail` 所需）；targetSdk/compileSdk 36（SDK 36.1）。
+- USB 事实基线：Z6II USB 为标准 USB Still Image/PTP 设备（class 6/子类 1、VID 0x04B0），PTP/USB 无主机配对、无 `0x9805`（`0x1008` 回退），`0x90C4/0x101B/0x9431/0x9434` 可用；Android `bulkTransfer` 单次 ≤16 KB、授权需系统弹窗（详情见 `doc/context/nikon-usb-research.md`、`evidence.md` E12/E13）。
 - 所有传输在相机 Wi‑Fi / 本地网络内完成，不依赖云端，不上传任何照片或遥测。
 
 ## 5. 交付物
 
 1. Android 工程与可安装 Debug APK：`./gradlew :app:assembleDebug`。
-2. 43 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎含暂停/取消清理/批次汇总、子网/相机 AP 选择与 Wi‑Fi 绑定工具）。
+2. 58 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎含暂停/取消清理/批次汇总、子网/相机 AP 选择与 Wi‑Fi 绑定工具、USB PTP/USB 容器与模拟相机 9 项）。
 3. 模拟尼康相机工具 `tools/mock_camera/`（**默认模拟相机 Wi‑Fi AP 标准模式**；可选直读+配对兼容、限速、故障注入）。
 4. 文档：SnapBridge 分析、需求、架构设计、ADR/证据/假设/挂起项、验证报告、独立审阅、真机验收清单、README。
-5. 模拟器实拍截图与原始 mock 日志（`doc/validation/`；`screenshots/20`–`26` 为反馈 5 项）。
+5. 模拟器实拍截图与原始 mock 日志（`doc/validation/`；`screenshots/20`–`26` 为反馈 5 项，`screenshots/38`–`41` 为 USB 连接入口/引导/提示，`logs/usb-wifi-regression-logcat.txt` 为 Wi‑Fi 回归）。
 
 ## 6. 成功判据
 

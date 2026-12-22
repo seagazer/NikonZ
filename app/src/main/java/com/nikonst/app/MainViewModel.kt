@@ -23,6 +23,8 @@ import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
+import com.nikonst.app.usb.UsbCameraDevice
+import com.nikonst.app.usb.UsbCameraEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,6 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val gallery = container.gallery
     private val thumbnails = container.thumbnails
     private val discoveryClient = container.discovery
+    private val usbCamera = container.usb
 
     val sessionState: StateFlow<CameraState> = session.state
     val transferSnapshot: StateFlow<TransferSnapshot> = transfer.snapshot
@@ -164,6 +167,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastEndpoint = MutableStateFlow<CameraEndpoint?>(prefs.loadLastEndpoint())
     val lastEndpoint: StateFlow<CameraEndpoint?> = _lastEndpoint.asStateFlow()
 
+    private val _usbCameras = MutableStateFlow<List<UsbCameraDevice>>(emptyList())
+    val usbCameras: StateFlow<List<UsbCameraDevice>> = _usbCameras.asStateFlow()
+    private val _usbPendingDeviceId = MutableStateFlow<Int?>(null)
+    val usbPendingDeviceId: StateFlow<Int?> = _usbPendingDeviceId.asStateFlow()
+
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val uiMessages: SharedFlow<String> = _uiMessages.asSharedFlow()
 
@@ -196,10 +204,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            usbCamera.cameras.collect { _usbCameras.value = it }
+        }
+        viewModelScope.launch {
+            usbCamera.events.collect { event ->
+                if (event is UsbCameraEvent.Detached) {
+                    // Closing the USB pipe may wait for an in-flight bulkTransfer; keep it off the main thread.
+                    withContext(Dispatchers.IO) { session.onUsbDeviceDetached(event.deviceId) }
+                }
+            }
+        }
+        viewModelScope.launch {
             session.state.collect { state ->
                 if (state is CameraState.Connected) {
                     cameraThumbsFailed.value = emptySet()
-                    _lastEndpoint.value = state.endpoint
+                    if (!state.endpoint.isUsb) _lastEndpoint.value = state.endpoint
                     if (pendingNavigateOnConnect) {
                         pendingNavigateOnConnect = false
                         _tab.value = MainTab.CAMERA
@@ -228,7 +247,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             transfer.snapshot.collect { snap ->
-                if (snap.isTransferring) container.wifiPerfLock.acquire() else container.wifiPerfLock.release()
+                // Key off the session endpoint (not Connected) so a Wi-Fi reconnect mid-transfer keeps the lock.
+                val usb = session.lastEndpoint?.isUsb == true
+                if (snap.isTransferring && !usb) {
+                    container.wifiPerfLock.acquire()
+                } else {
+                    container.wifiPerfLock.release()
+                }
             }
         }
         refreshLocal()
@@ -356,7 +381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectTo(endpoint: CameraEndpoint) {
-        Log.i("NikonSt", "connectTo ${endpoint.host}:${endpoint.port} local=${endpoint.localAddress ?: "-"} source=${endpoint.source}")
+        Log.i("NikonSt", "connectTo ${endpoint.logLabel} local=${endpoint.localAddress ?: "-"} source=${endpoint.source} link=${endpoint.link}")
         scanJob?.cancel()
         scanJob = null
         runCatching { mdnsClose?.close() }
@@ -365,6 +390,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pendingNavigateOnConnect = true
         viewModelScope.launch {
             session.connect(endpoint, manualPairing = false)
+        }
+    }
+
+    /**
+     * USB connection entry (Connect page USB button / detected-device card). When permission is not granted
+     * yet the system dialog is shown first, then the session connects over PTP/USB.
+     */
+    fun connectUsb(deviceId: Int? = null) {
+        val state = session.state.value
+        if (state is CameraState.Connected || state is CameraState.Connecting || state is CameraState.Reconnecting ||
+            state is CameraState.PairingRequired || state is CameraState.PairingConfirming
+        ) return
+        if (_usbPendingDeviceId.value != null) return
+        val devices = _usbCameras.value
+        val target = if (deviceId != null) {
+            devices.firstOrNull { it.deviceId == deviceId }
+        } else {
+            devices.firstOrNull { it.isNikon } ?: devices.firstOrNull()
+        }
+        if (target == null) {
+            toast("未检测到 USB 相机：请用支持数据传输的 USB 数据线连接相机与手机，并打开相机电源")
+            return
+        }
+        _usbPendingDeviceId.value = target.deviceId
+        Log.i("NikonSt", "usb connect requested device=${target.deviceId} ${target.deviceName} vid=0x%04X pid=0x%04X".format(target.vendorId, target.productId))
+        usbCamera.requestPermission(target.deviceId) { granted ->
+            _usbPendingDeviceId.value = null
+            if (!granted) {
+                toast("未获得 USB 访问授权或设备已断开，无法连接相机")
+                return@requestPermission
+            }
+            val fresh = _usbCameras.value.firstOrNull { it.deviceId == target.deviceId } ?: target
+            connectTo(usbCamera.endpointFor(fresh))
         }
     }
 
@@ -419,6 +477,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rePair() {
         val state = session.state.value as? CameraState.Connected ?: return
+        // PTP/USB has no host pairing handshake: simply reconnect.
+        if (state.endpoint.isUsb) {
+            connectTo(state.endpoint)
+            return
+        }
         pendingNavigateOnConnect = true
         viewModelScope.launch {
             session.connect(state.endpoint, manualPairing = true)
@@ -428,6 +491,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Re-opens the last endpoint and probes host pairing before anything else (used from the error card). */
     fun rePairFailed() {
         val ep = session.lastEndpoint ?: _lastEndpoint.value ?: return
+        if (ep.isUsb) {
+            connectTo(ep)
+            return
+        }
         scanJob?.cancel()
         scanJob = null
         runCatching { mdnsClose?.close() }

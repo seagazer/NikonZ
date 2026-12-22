@@ -4,13 +4,13 @@ import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 /**
- * High-level Nikon camera operations on top of [PtpIpConnection]:
+ * High-level Nikon camera operations on top of a [PtpTransport] (PTP/IP or PTP/USB):
  * standard object model (GetObjectInfo / 0x9805 bulk metadata / 0x100A / 0x90C4)
- * plus the vendor direct-read path used when the camera runs "Connect to PC" in STA mode
+ * plus the vendor direct-read path used when the camera locks standard ops
  * (0x9434 bulk metadata, 0x9421 size, 0x9431 ranged reads, 0x9530 generated preview).
  */
 class NikonCameraClient(
-    val transport: PtpIpConnection,
+    val transport: PtpTransport,
     private val log: (String) -> Unit = {},
 ) {
     companion object {
@@ -131,7 +131,7 @@ class NikonCameraClient(
 
         val code = standard?.lastError?.takeIf { it != 0 } ?: fetch.errorCode.takeIf { it != 0 } ?: PtpRc.ACCESS_DENIED
         val message = when (code) {
-            PtpRc.ACCESS_DENIED -> "相机拒绝了媒体访问（0x200F）。请确认手机连接的是相机 Wi-Fi 且相机处于 Wi-Fi 等待连接画面；若相机要求主机配对，请按弹窗完成配对。"
+            PtpRc.ACCESS_DENIED -> "相机拒绝了媒体访问（0x200F）。请确认相机处于等待连接画面且连接正常；若相机要求主机配对，请按弹窗完成配对。"
             PtpRc.OPERATION_NOT_SUPPORTED -> "当前相机连接模式不支持读取媒体（0x2005）。请重新进入相机的 Wi-Fi 连接等待画面，或改用「连接到计算机 / 连接到 PC」模式后重试。"
             else -> "无法读取相机媒体：${PtpRc.describe(code)}"
         }

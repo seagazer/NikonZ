@@ -20,6 +20,10 @@ import com.nikonst.app.protocol.PtpRc
 import com.nikonst.app.protocol.PtpSessionOpenException
 import com.nikonst.app.protocol.PtpSinkException
 import com.nikonst.app.protocol.PtpTimeoutException
+import com.nikonst.app.protocol.PtpTransport
+import com.nikonst.app.protocol.PtpUsbConnection
+import com.nikonst.app.protocol.PtpUsbPipe
+import com.nikonst.app.protocol.UsbCameraIdentity
 import com.nikonst.app.protocol.ViewerImageData
 import com.nikonst.app.protocol.extractJpeg
 import com.nikonst.app.protocol.isJpeg
@@ -60,6 +64,8 @@ class CameraSessionManager(
     private val prefs: AppPreferences,
     private val log: (String) -> Unit = {},
     private val socketFactoryFor: (host: String, localAddress: String?) -> SocketFactory? = { _, _ -> null },
+    /** Opens the USB PTP interface for a [CameraLink.USB] endpoint; null when USB Host is unavailable. */
+    private val usbPipeFactory: ((CameraEndpoint) -> PtpUsbPipe)? = null,
 ) : TransferCamera {
     companion object {
         private const val HOST_REG_SETTLE_MS = 8_500L
@@ -81,7 +87,7 @@ class CameraSessionManager(
 
     private val connectMutex = Mutex()
 
-    @Volatile private var activeTransport: PtpIpConnection? = null
+    @Volatile private var activeTransport: PtpTransport? = null
     @Volatile private var activeClient: NikonCameraClient? = null
     @Volatile private var currentEndpoint: CameraEndpoint? = null
     @Volatile private var manualDisconnect = false
@@ -96,7 +102,10 @@ class CameraSessionManager(
     // ---------------------------------------------------------------- connect
 
     suspend fun connect(endpoint: CameraEndpoint, manualPairing: Boolean = false) {
-        connectMutex.withLock { connectLocked(endpoint, manualPairing) }
+        // Closing a previous transport may wait for an in-flight USB bulk transfer or socket I/O: never on Main.
+        withContext(Dispatchers.IO) {
+            connectMutex.withLock { connectLocked(endpoint, manualPairing) }
+        }
     }
 
     private suspend fun connectLocked(endpoint: CameraEndpoint, manualPairing: Boolean) {
@@ -105,12 +114,16 @@ class CameraSessionManager(
         closeActiveTransport(graceful = true)
         pairingPrompt = null
         pairingLatch = null
-        _state.value = CameraState.Connecting("正在连接 ${endpoint.host}:${endpoint.port}…")
-        log("connect start ${endpoint.host}:${endpoint.port} local=${endpoint.localAddress ?: "-"} manualPairing=$manualPairing")
+        // Remember the endpoint before opening so a failed attempt can be retried from the error card (USB
+        // device ids are transient and have no persisted "last endpoint" entry).
+        currentEndpoint = endpoint
+        _state.value = CameraState.Connecting(if (endpoint.isUsb) "正在连接 USB 相机…" else "正在连接 ${endpoint.host}:${endpoint.port}…")
+        log("connect start ${endpoint.logLabel} local=${endpoint.localAddress ?: "-"} manualPairing=$manualPairing link=${endpoint.link}")
         // Camera Wi-Fi AP / smart-device mode serves the standard PTP object model without host pairing, so try
         // GetDeviceInfo + media listing first. Only when listing is rejected (or returns an empty, unknown-mode list)
         // reopen a fresh session and send 0x952B as the very first operation, as required by Nikon's pairing handshake.
-        var pairFirst = manualPairing
+        // PTP/USB has no host pairing handshake at all.
+        var pairFirst = manualPairing && !endpoint.isUsb
         var allowEmptyAfterProbe = false
         var pairingProbeAttempted = false
 
@@ -162,7 +175,7 @@ class CameraSessionManager(
                     closeActiveTransport(graceful = false)
                     if (manualDisconnect) return
                     log("media access rejected (0x%04X): %s".format(e.code, e.message))
-                    if (!probedThisSession) {
+                    if (!probedThisSession && !endpoint.isUsb) {
                         // Reopen a fresh session so 0x952B is sent immediately after OpenSession.
                         pairFirst = true
                         allowEmptyAfterProbe = false
@@ -177,7 +190,7 @@ class CameraSessionManager(
                 }
                 val (info, listing) = infoAndListing
                 val emptyUnknown = listing.mode == AccessMode.UNKNOWN && listing.items.isEmpty()
-                if (emptyUnknown && !probedThisSession && !allowEmptyAfterProbe) {
+                if (emptyUnknown && !endpoint.isUsb && !probedThisSession && !allowEmptyAfterProbe) {
                     log("empty listing on unknown mode -> reopen fresh session to probe pairing")
                     closeActiveTransport(graceful = false)
                     if (manualDisconnect) return
@@ -196,11 +209,13 @@ class CameraSessionManager(
         } catch (e: Exception) {
             closeActiveTransport(graceful = false)
             log("connect failed: ${e.javaClass.simpleName}: ${e.message}")
-            if (!manualDisconnect) _state.value = failureFor(e)
+            if (!manualDisconnect) _state.value = failureFor(e, endpoint)
         }
     }
 
-    private fun failureFor(e: Exception): CameraState.Failed = when (e) {
+    private fun failureFor(e: Exception, endpoint: CameraEndpoint): CameraState.Failed {
+        val usb = endpoint.isUsb
+        return when (e) {
         is PtpInitFailException -> if (e.reason == 1) {
             CameraState.Failed(
                 message = "这台相机已绑定其他设备，拒绝了本机连接",
@@ -213,20 +228,34 @@ class CameraSessionManager(
         }
         is CameraAccessException -> CameraState.Failed(
             message = e.message ?: "相机拒绝了媒体访问",
-            hint = "请确认手机连接的是相机 Wi-Fi 且相机处于 Wi-Fi 等待连接画面；如果相机要求主机配对，请点击「重新配对」。",
+            hint = if (usb) {
+                "请确认相机保持开机、存储卡已插入，且相机 USB 模式为 MTP/PTP 后重试。"
+            } else {
+                "请确认手机连接的是相机 Wi-Fi 且相机处于 Wi-Fi 等待连接画面；如果相机要求主机配对，请点击「重新配对」。"
+            },
             retryable = true,
         )
         is PtpTimeoutException -> CameraState.Failed(
             message = "连接相机超时（${e.message}）",
-            hint = "请确认手机仍连接相机 Wi-Fi（勿自动切回移动数据），且相机停留在 Wi-Fi 连接等待画面。",
+            hint = if (usb) {
+                "请确认 USB 数据线仍连接、相机保持开机后重试；如仍失败请重新插拔数据线。"
+            } else {
+                "请确认手机仍连接相机 Wi-Fi（勿自动切回移动数据），且相机停留在 Wi-Fi 连接等待画面。"
+            },
             retryable = true,
         )
         is PtpLinkException -> {
             val detail = e.message.orEmpty()
-            val dropped = listOf("abort", "closed", "reset", "中断", "关闭").any { detail.contains(it, ignoreCase = true) }
+            val dropped = listOf("abort", "closed", "reset", "中断", "关闭", "断开").any { detail.contains(it, ignoreCase = true) }
             CameraState.Failed(
-                message = if (detail.startsWith("无法连接相机")) detail else "无法连接相机：$detail",
-                hint = if (dropped) {
+                message = if (detail.startsWith("无法连接相机")) detail else (if (usb) detail.ifBlank { "无法连接 USB 相机" } else "无法连接相机：$detail"),
+                hint = if (usb) {
+                    when {
+                        detail.contains("授权") -> "请在系统弹窗中允许 NikonSpeed 访问 USB 设备；若未弹出，请重新插拔数据线后再点「USB 连接相机」。"
+                        dropped -> "USB 相机可能已断开或休眠：请确认数据线已插紧、相机保持开机，然后点击重试（必要时重新插拔数据线后在弹窗中允许访问）。"
+                        else -> "请确认使用支持数据传输的 USB-C 数据线直连相机与手机，相机保持开机；若相机菜单有「USB / USB 数据连接」选项请选择「MTP/PTP」后重试。"
+                    }
+                } else if (dropped) {
                     "相机可能已退出 Wi-Fi 模式：请在相机上重新进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接，保持显示 SSID 的画面后再点重试。"
                 } else {
                     "请确认手机已连接相机 Wi-Fi，且相机 IP 可达（常见 192.168.1.1:15740）后重试。"
@@ -236,53 +265,37 @@ class CameraSessionManager(
         }
         else -> CameraState.Failed(
             message = "连接失败：${e.message ?: e.javaClass.simpleName}",
-            hint = "请检查手机与相机 Wi-Fi 的连接状态后重试。",
+            hint = if (usb) "请检查 USB 连接与授权状态后重试。" else "请检查手机与相机 Wi-Fi 的连接状态后重试。",
             retryable = true,
         )
+        }
     }
 
     private suspend fun openTransport(
         endpoint: CameraEndpoint,
         connectTimeoutMs: Int = 5_000,
         handshakeTimeoutMs: Int = 12_000,
-    ): PtpIpConnection = withContext(Dispatchers.IO) {
+    ): PtpTransport = withContext(Dispatchers.IO) {
         var lastError: Throwable? = null
         for (attempt in 0 until 2) {
-            val local = endpoint.localAddress?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
-            val wifiSocketFactory = runCatching { socketFactoryFor(endpoint.host, endpoint.localAddress) }.getOrNull()
-            lateinit var created: PtpIpConnection
-            created = PtpIpConnection(
-                host = endpoint.host,
-                port = endpoint.port,
-                localAddress = local,
-                guid = prefs.hostGuid(),
-                hostName = prefs.hostName,
-                // Real Nikon bodies can reset the connection when the event socket is opened immediately after
-                // InitCommandAck. A 650 ms settle delay matches the behavior observed with reference clients.
-                eventSettleMs = 650L,
-                connectTimeoutMs = connectTimeoutMs,
-                handshakeTimeoutMs = handshakeTimeoutMs,
-                socketFactory = wifiSocketFactory,
-                log = { msg -> log("ptp: $msg") },
-                onEvent = { event -> if (event.code == 0x4008) pairingLatch?.complete(Unit) },
-                onLinkLost = { error -> handleLinkLost(created, error) },
-            )
+            var created: PtpTransport? = null
             try {
+                created = createTransport(endpoint, connectTimeoutMs, handshakeTimeoutMs)
                 created.open()
                 return@withContext created
             } catch (e: PtpInitFailException) {
-                runCatching { created.close(false) }
+                runCatching { created?.close(false) }
                 throw e
             } catch (e: PtpSessionOpenException) {
-                runCatching { created.close(false) }
+                runCatching { created?.close(false) }
                 lastError = e
                 if (e.code != PtpRc.SESSION_ALREADY_OPEN) throw e
                 // Stale session on the camera: retry once with another random session id (created by open()).
             } catch (e: PtpSinkException) {
-                runCatching { created.close(false) }
+                runCatching { created?.close(false) }
                 throw e
             } catch (e: Throwable) {
-                runCatching { created.close(false) }
+                runCatching { created?.close(false) }
                 lastError = e
                 if (attempt == 0) {
                     log("handshake attempt 1 failed: ${e.javaClass.simpleName}: ${e.message}; retrying once")
@@ -295,8 +308,54 @@ class CameraSessionManager(
         throw lastError ?: PtpLinkException("无法打开相机会话")
     }
 
+    private fun createTransport(
+        endpoint: CameraEndpoint,
+        connectTimeoutMs: Int,
+        handshakeTimeoutMs: Int,
+    ): PtpTransport {
+        if (endpoint.isUsb) {
+            val factory = usbPipeFactory ?: throw PtpLinkException("此设备不支持 USB 相机连接")
+            val pipe = factory(endpoint)
+            val guid = UsbCameraIdentity.guid(
+                endpoint.usbVendorId,
+                endpoint.usbProductId,
+                endpoint.usbSerial ?: endpoint.displayName ?: endpoint.usbDeviceName,
+            )
+            lateinit var usb: PtpUsbConnection
+            usb = PtpUsbConnection(
+                pipe = pipe,
+                guid = guid,
+                cameraName = endpoint.displayName ?: "Nikon 相机",
+                host = endpoint.usbDeviceName ?: "usb",
+                log = { msg -> log("usb: $msg") },
+                onLinkLost = { error -> handleLinkLost(usb, error) },
+            )
+            return usb
+        }
+        val local = endpoint.localAddress?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        val wifiSocketFactory = runCatching { socketFactoryFor(endpoint.host, endpoint.localAddress) }.getOrNull()
+        lateinit var created: PtpIpConnection
+        created = PtpIpConnection(
+            host = endpoint.host,
+            port = endpoint.port,
+            localAddress = local,
+            guid = prefs.hostGuid(),
+            hostName = prefs.hostName,
+            // Real Nikon bodies can reset the connection when the event socket is opened immediately after
+            // InitCommandAck. A 650 ms settle delay matches the behavior observed with reference clients.
+            eventSettleMs = 650L,
+            connectTimeoutMs = connectTimeoutMs,
+            handshakeTimeoutMs = handshakeTimeoutMs,
+            socketFactory = wifiSocketFactory,
+            log = { msg -> log("ptp: $msg") },
+            onEvent = { event -> if (event.code == 0x4008) pairingLatch?.complete(Unit) },
+            onLinkLost = { error -> handleLinkLost(created, error) },
+        )
+        return created
+    }
+
     private fun finishConnected(
-        transport: PtpIpConnection,
+        transport: PtpTransport,
         client: NikonCameraClient,
         endpoint: CameraEndpoint,
         info: CameraDeviceInfo?,
@@ -309,11 +368,12 @@ class CameraSessionManager(
         currentCameraKey = cameraKey
         pairingPrompt = null
         pairingLatch = null
-        if (mode != AccessMode.UNKNOWN) prefs.markCameraPaired(cameraKey)
+        if (!endpoint.isUsb && mode != AccessMode.UNKNOWN) prefs.markCameraPaired(cameraKey)
         val name = info?.displayModel?.takeIf { it.isNotBlank() } ?: transport.cameraName
         val resolved = endpoint.copy(displayName = name)
         currentEndpoint = resolved
-        prefs.saveLastEndpoint(resolved, name)
+        // USB endpoints carry a transient deviceId and are rediscovered from UsbManager; only IP is "last endpoint".
+        if (!resolved.isUsb) prefs.saveLastEndpoint(resolved, name)
         _state.value = CameraState.Connected(
             cameraName = name,
             info = info,
@@ -442,7 +502,7 @@ class CameraSessionManager(
 
     // ---------------------------------------------------------------- reconnect / link loss
 
-    private fun handleLinkLost(lost: PtpIpConnection, error: Throwable) {
+    private fun handleLinkLost(lost: PtpTransport, error: Throwable) {
         if (manualDisconnect || activeTransport !== lost) return
         // Never cancel a running reconnect here: drops during reconnection are handled inside the reconnect loop.
         // A new job simply waits for connectMutex and re-checks whether the transport it was created for is still current.
@@ -460,7 +520,17 @@ class CameraSessionManager(
                 }
                 val endpoint = currentEndpoint ?: return@withLock
                 val previous = _state.value as? CameraState.Connected
-                log("link lost (${error.message}); auto reconnect to ${endpoint.host}:${endpoint.port}")
+                if (endpoint.isUsb && error.message.orEmpty().contains("已断开")) {
+                    // Explicit unplug broadcast: retrying a device that is gone only delays the error card.
+                    closeActiveTransport(graceful = false)
+                    _state.value = CameraState.Failed(
+                        message = "USB 相机已断开",
+                        hint = "请重新连接 USB 数据线并打开相机，然后点击「USB 连接相机」重新连接。",
+                        retryable = true,
+                    )
+                    return@withLock
+                }
+                log("link lost (${error.message}); auto reconnect to ${endpoint.logLabel}")
                 _state.value = CameraState.Reconnecting("连接中断，正在自动重连相机…")
                 val ok = reconnectInternalLocked(
                     endpoint = endpoint,
@@ -475,7 +545,7 @@ class CameraSessionManager(
                 if (!ok && !manualDisconnect) {
                     _state.value = CameraState.Failed(
                         message = "与相机的连接已断开（${error.message ?: "链路中断"}）",
-                        hint = "请确认手机仍连接相机 Wi-Fi，然后点击重试。",
+                        hint = if (endpoint.isUsb) "请确认 USB 数据线仍连接且相机保持开机，然后点击重试。" else "请确认手机仍连接相机 Wi-Fi，然后点击重试。",
                         retryable = true,
                     )
                 }
@@ -499,7 +569,7 @@ class CameraSessionManager(
             if (manualDisconnect) return false
             val now = System.currentTimeMillis()
             if (now >= deadline) break
-            var transport: PtpIpConnection? = null
+            var transport: PtpTransport? = null
             try {
                 val remaining = (deadline - now).coerceAtLeast(500L)
                 transport = openTransport(
@@ -580,12 +650,24 @@ class CameraSessionManager(
             if (!ok && !manualDisconnect) {
                 _state.value = CameraState.Failed(
                     message = "无法重新连接相机",
-                    hint = "已下载的部分会保留。请确认手机仍连接相机 Wi-Fi，然后点击重试。",
+                    hint = if (currentEndpoint?.isUsb == true) {
+                        "已下载的部分会保留。请确认 USB 数据线仍连接且相机保持开机，然后点击重试。"
+                    } else {
+                        "已下载的部分会保留。请确认手机仍连接相机 Wi-Fi，然后点击重试。"
+                    },
                     retryable = true,
                 )
             }
             ok
         }
+    }
+
+    /** Called by the USB monitor when a camera is unplugged, so an idle connected session notices promptly. */
+    fun onUsbDeviceDetached(deviceId: Int) {
+        val endpoint = currentEndpoint ?: return
+        if (!endpoint.isUsb || endpoint.usbDeviceId != deviceId) return
+        val transport = activeTransport as? PtpUsbConnection ?: return
+        transport.notifyExternalLinkLost("USB 相机已断开")
     }
 
     /** Non-blocking: marks the session as manually closed immediately and closes sockets on an IO thread. */

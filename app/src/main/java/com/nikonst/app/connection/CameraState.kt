@@ -5,14 +5,25 @@ import com.nikonst.app.protocol.CameraDeviceInfo
 import com.nikonst.app.protocol.MediaListing
 import com.nikonst.app.protocol.PairingPrompt
 
+/** How the phone talks to the camera: PTP/IP over Wi-Fi/Ethernet, or PTP over USB (USB Host). */
+enum class CameraLink { WIFI, USB }
+
 data class CameraEndpoint(
     val host: String,
     val port: Int = 15740,
     val localAddress: String? = null,
     val displayName: String? = null,
     val source: String = "scan",
+    val link: CameraLink = CameraLink.WIFI,
+    val usbDeviceId: Int? = null,
+    val usbVendorId: Int? = null,
+    val usbProductId: Int? = null,
+    val usbDeviceName: String? = null,
+    val usbSerial: String? = null,
 ) {
-    val addressLabel: String get() = "$host:$port"
+    val isUsb: Boolean get() = link == CameraLink.USB
+    val addressLabel: String get() = if (isUsb) "USB" else "$host:$port"
+    val logLabel: String get() = if (isUsb) "usb:${usbDeviceName ?: "device"}" else "$host:$port"
 }
 
 sealed interface CameraState {
