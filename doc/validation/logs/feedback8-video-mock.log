@@ -1,0 +1,30 @@
+[23:23:12] Mock Nikon camera listening on 0.0.0.0:15740 mode=standard pairing=off code=4821 (camera Wi-Fi AP style)
+[23:23:12] InitCommand from 'NikonSpeed-sdkgphone16k' guid=41e7f6af731e… -> conn=101 paired=True
+[23:23:13] Event channel established conn=101
+[23:23:13]   op OpenSession tx=0 params=['0x1226a828'] conn=101
+[23:23:13]   op GetDeviceInfo tx=1 params=[] conn=101
+[23:23:13]   op GetStorageIDs tx=2 params=[] conn=101
+[23:23:13]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=101
+[23:23:13]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=101
+[23:23:13]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=101
+[23:23:13]   op NikonGetLargeThumb tx=6 params=['0x61000400'] conn=101
+[23:23:21]   op GetPartialObject tx=7 params=['0x61000400', '0x0', '0xf1f29'] conn=101
+[23:25:11] Event channel closed conn=101
+[23:25:13] InitCommand from 'NikonSpeed-sdkgphone16k' guid=41e7f6af731e… -> conn=102 paired=True
+[23:25:14] Event channel established conn=102
+[23:25:14]   op OpenSession tx=0 params=['0x64de25ce'] conn=102
+[23:25:14]   op GetDeviceInfo tx=1 params=[] conn=102
+[23:25:14]   op GetStorageIDs tx=2 params=[] conn=102
+[23:25:14]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=102
+[23:25:14]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=102
+[23:25:14]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=102
+[23:28:05] Event channel closed conn=102
+[23:28:07] InitCommand from 'NikonSpeed-sdkgphone16k' guid=41e7f6af731e… -> conn=103 paired=True
+[23:28:08] Event channel established conn=103
+[23:28:08]   op OpenSession tx=0 params=['0x2f9a62f6'] conn=103
+[23:28:08]   op GetDeviceInfo tx=1 params=[] conn=103
+[23:28:08]   op GetStorageIDs tx=2 params=[] conn=103
+[23:28:08]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=103
+[23:28:08]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=103
+[23:28:08]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=103
+[23:28:42]   op GetPartialObject tx=6 params=['0x290003ea', '0x0', '0x2f4a7'] conn=103

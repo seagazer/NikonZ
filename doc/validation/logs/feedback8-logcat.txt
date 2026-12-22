@@ -1,0 +1,211 @@
+--------- beginning of main
+12-22 23:17:42.269  3347  3347 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:17:42.391  3347  3347 I NikonSt : discovered 10.0.2.2:15740 source=scan local=10.0.2.15
+12-22 23:17:42.391  3347  3347 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=scan link=WIFI
+12-22 23:17:42.437  3347  3565 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:17:42.445  3347  3565 I NikonSt : ptp: 命令通道已连接 10.0.2.15:58797 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:17:42.446  3347  3565 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:17:42.447  3347  3565 I NikonSt : ptp: InitCommandAck connection=101 camera=NIKON Z 8 MOCK
+12-22 23:17:43.099  3347  3565 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:17:43.100  3347  3565 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:17:43.100  3347  3565 I NikonSt : ptp: OpenSession(1745988375) 成功
+12-22 23:17:43.104  3347  3565 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (289 字节)
+12-22 23:17:43.105  3347  3565 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:17:43.105  3347  3565 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:17:43.105  3347  3565 I NikonSt : 对象句柄 7 个，存储卡 1 张
+12-22 23:17:43.105  3347  3565 I NikonSt : ptp: GetObjectPropList -> 0x2001 (908 字节)
+12-22 23:17:43.111  3347  3565 I NikonSt : ptp: GetObjectHandles -> 0x2001 (28 字节)
+12-22 23:17:43.112  3347  3565 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=6 pairingProbe=false
+12-22 23:17:43.247  3347  3569 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (36085 字节)
+12-22 23:17:43.250  3347  3565 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (110935 字节)
+12-22 23:17:43.258  3347  3565 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:17:43.260  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:17:43.355  3347  3593 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (109956 字节)
+12-22 23:17:43.357  3347  3593 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:17:43.358  3347  3593 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (111317 字节)
+12-22 23:17:43.369  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:17:43.372  3347  3593 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (76540 字节)
+12-22 23:17:43.373  3347  3593 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:17:43.378  3347  3569 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (150942 字节)
+12-22 23:17:43.407  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (32768 字节)
+12-22 23:18:08.597  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (193703 字节)
+12-22 23:18:23.220  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (262144 字节)
+12-22 23:18:23.301  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (484358 字节)
+12-22 23:19:18.618  3347  3569 I NikonSt : ptp: GetPartialObject -> 0x2001 (193703 字节)
+12-22 23:19:36.262  3347  3564 I NikonSt : ptp: 连接已关闭
+12-22 23:19:46.924  3347  3347 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=scan link=WIFI
+12-22 23:19:46.924  3347  3564 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:19:46.928  3347  3564 I NikonSt : ptp: 命令通道已连接 10.0.2.15:54531 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:19:46.928  3347  3564 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:19:46.928  3347  3564 I NikonSt : ptp: InitCommandAck connection=102 camera=NIKON Z 8 MOCK
+12-22 23:19:47.584  3347  3564 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:19:47.585  3347  3564 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:19:47.585  3347  3564 I NikonSt : ptp: OpenSession(547701077) 成功
+12-22 23:19:47.586  3347  3564 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (289 字节)
+12-22 23:19:47.587  3347  3564 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:19:47.587  3347  3564 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:19:47.587  3347  3564 I NikonSt : 对象句柄 7 个，存储卡 1 张
+12-22 23:19:47.588  3347  3564 I NikonSt : ptp: GetObjectPropList -> 0x2001 (908 字节)
+12-22 23:19:47.589  3347  3564 I NikonSt : ptp: GetObjectHandles -> 0x2001 (28 字节)
+12-22 23:19:47.590  3347  3564 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=6 pairingProbe=false
+12-22 23:19:51.979  3347  3564 I NikonSt : ptp: NikonStartLiveView -> 0x2001
+12-22 23:19:51.982  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:19:51.982  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:19:51.982  3347  3564 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:19:51.983  3347  3564 I NikonSt : 快门回读 0xD100=0.00800s -> 档位 raw=80
+12-22 23:19:51.983  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:19:51.984  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:19:51.984  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:19:51.984  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:18.915  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:20:18.915  3347  3569 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:20:18.915  3347  3569 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:20:18.916  3347  3569 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:20:18.916  3347  3569 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:20:18.917  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:20:18.917  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:20:18.918  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:20:18.918  3347  3569 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:20:18.918  3347  3569 I NikonSt : 快门回读 0xD100=0.01000s -> 档位 raw=100
+12-22 23:20:18.918  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:18.919  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:20:18.919  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:20:18.919  3347  3569 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:29.898  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:20:29.898  3347  3564 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:20:29.899  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:20:29.899  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:20:29.900  3347  3564 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:20:29.900  3347  3564 I NikonSt : 快门回读 0xD100=0.01000s -> 档位 raw=100
+12-22 23:20:29.901  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:29.901  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:20:29.901  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:20:29.902  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:41.986  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:41.986  3347  3564 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:20:41.986  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:20:41.987  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:20:41.987  3347  3564 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:20:41.987  3347  3564 I NikonSt : 快门回读 0xD100=0.01000s -> 档位 raw=100
+12-22 23:20:41.988  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:41.988  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:20:41.988  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:20:41.988  3347  3564 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:20:50.729  3347  4742 I NikonSt : ptp: 链路中断：相机事件通道已断开
+12-22 23:20:50.729  3347  3564 I NikonSt : link lost (相机事件通道已断开); auto reconnect to 10.0.2.2:15740
+12-22 23:20:50.731  3347  3564 I NikonSt : handshake attempt 1 failed: PtpLinkException: 无法连接相机：failed to connect to /10.0.2.2 (port 15740) from /10.0.2.15 (port 49461) after 2500ms: isConnected failed: ECONNREFUSED (Connection refused); retrying once
+12-22 23:20:52.453  5039  5039 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:22:04.232  5039  5039 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=recent link=WIFI
+12-22 23:22:04.233  5039  5061 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:22:04.238  5039  5061 I NikonSt : ptp: 命令通道已连接 10.0.2.15:47927 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:22:04.239  5039  5061 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:22:04.243  5039  5061 I NikonSt : ptp: InitCommandAck connection=101 camera=NIKON Z 8 MOCK
+12-22 23:22:04.899  5039  5061 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:22:04.900  5039  5061 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:22:04.900  5039  5061 I NikonSt : ptp: OpenSession(995333423) 成功
+12-22 23:22:04.905  5039  5061 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (291 字节)
+12-22 23:22:04.907  5039  5061 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:22:04.907  5039  5061 I NikonSt : ptp: GetObjectHandles -> 0x2001 (36 字节)
+12-22 23:22:04.907  5039  5061 I NikonSt : 对象句柄 8 个，存储卡 1 张
+12-22 23:22:04.908  5039  5061 I NikonSt : ptp: GetObjectPropList -> 0x2001 (1042 字节)
+12-22 23:22:04.915  5039  5061 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:22:04.917  5039  5061 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=7 pairingProbe=false
+12-22 23:22:05.022  5039  5061 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (110935 字节)
+12-22 23:22:13.372  5039  5063 I NikonSt : ptp: GetPartialObject -> 0x2001 (14791 字节)
+12-22 23:23:06.751  5039  5353 I NikonSt : ptp: 链路中断：相机事件通道已断开
+12-22 23:23:06.751  5039  5356 I NikonSt : link lost (相机事件通道已断开); auto reconnect to 10.0.2.2:15740
+12-22 23:23:06.756  5039  5356 I NikonSt : handshake attempt 1 failed: PtpLinkException: 无法连接相机：failed to connect to /10.0.2.2 (port 15740) from /10.0.2.15 (port 39091) after 2500ms: isConnected failed: ECONNREFUSED (Connection refused); retrying once
+12-22 23:23:07.722  5039  5356 I NikonSt : ptp: 命令通道已连接 10.0.2.15:42683 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:23:07.722  5039  5356 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:23:07.727  5039  5356 I NikonSt : ptp: InitCommandAck connection=101 camera=NIKON Z 8 MOCK
+12-22 23:23:08.380  5039  5356 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:23:08.381  5039  5356 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:23:08.381  5039  5356 I NikonSt : ptp: OpenSession(304523304) 成功
+12-22 23:23:08.382  5039  5356 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (291 字节)
+12-22 23:23:09.234  5039  5356 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:23:09.234  5039  5356 I NikonSt : ptp: GetObjectHandles -> 0x2001 (36 字节)
+12-22 23:23:09.234  5039  5356 I NikonSt : 对象句柄 8 个，存储卡 1 张
+12-22 23:23:09.235  5039  5356 I NikonSt : ptp: GetObjectPropList -> 0x2001 (1044 字节)
+12-22 23:23:09.236  5039  5356 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:23:09.265  5039  5356 I NikonSt : ptp: NikonGetLargeThumb -> 0x2001 (110935 字节)
+12-22 23:23:16.496  5039  5356 I NikonSt : ptp: GetPartialObject -> 0x2001 (991017 字节)
+12-22 23:25:08.706  6187  6187 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:25:08.804  6187  6187 I NikonSt : discovered 10.0.2.2:15740 source=scan local=10.0.2.15
+12-22 23:25:08.816  6187  6187 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=scan link=WIFI
+12-22 23:25:08.837  6187  6257 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:25:08.886  6187  6257 I NikonSt : ptp: 命令通道已连接 10.0.2.15:41233 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:25:08.888  6187  6257 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:25:08.889  6187  6257 I NikonSt : ptp: InitCommandAck connection=102 camera=NIKON Z 8 MOCK
+12-22 23:25:09.543  6187  6257 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:25:09.544  6187  6257 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:25:09.544  6187  6257 I NikonSt : ptp: OpenSession(1692280270) 成功
+12-22 23:25:09.546  6187  6257 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (291 字节)
+12-22 23:25:09.547  6187  6257 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:25:09.548  6187  6257 I NikonSt : ptp: GetObjectHandles -> 0x2001 (36 字节)
+12-22 23:25:09.548  6187  6257 I NikonSt : 对象句柄 8 个，存储卡 1 张
+12-22 23:25:09.548  6187  6257 I NikonSt : ptp: GetObjectPropList -> 0x2001 (1044 字节)
+12-22 23:25:09.558  6187  6257 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:25:09.559  6187  6257 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=7 pairingProbe=false
+12-22 23:28:02.672  6867  6867 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:28:02.741  6867  6867 I NikonSt : discovered 10.0.2.2:15740 source=scan local=10.0.2.15
+12-22 23:28:02.741  6867  6867 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=scan link=WIFI
+12-22 23:28:02.751  6867  6930 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:28:02.771  6867  6930 I NikonSt : ptp: 命令通道已连接 10.0.2.15:60327 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:28:02.772  6867  6930 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:28:02.773  6867  6930 I NikonSt : ptp: InitCommandAck connection=103 camera=NIKON Z 8 MOCK
+12-22 23:28:03.426  6867  6930 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:28:03.428  6867  6930 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:28:03.428  6867  6930 I NikonSt : ptp: OpenSession(798647030) 成功
+12-22 23:28:03.434  6867  6930 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (291 字节)
+12-22 23:28:03.437  6867  6930 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:28:03.437  6867  6930 I NikonSt : ptp: GetObjectHandles -> 0x2001 (36 字节)
+12-22 23:28:03.438  6867  6930 I NikonSt : 对象句柄 8 个，存储卡 1 张
+12-22 23:28:03.438  6867  6930 I NikonSt : ptp: GetObjectPropList -> 0x2001 (1044 字节)
+12-22 23:28:03.451  6867  6930 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:28:03.452  6867  6930 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=7 pairingProbe=false
+12-22 23:28:37.963  6867  6931 I NikonSt : ptp: GetPartialObject -> 0x2001 (193703 字节)
+12-22 23:28:47.649  6867  6986 I NikonSt : ptp: 链路中断：相机事件通道已断开
+12-22 23:28:47.650  6867  6931 I NikonSt : link lost (相机事件通道已断开); auto reconnect to 10.0.2.2:15740
+12-22 23:28:47.655  6867  6931 I NikonSt : handshake attempt 1 failed: PtpLinkException: 无法连接相机：failed to connect to /10.0.2.2 (port 15740) from /10.0.2.15 (port 33215) after 2500ms: isConnected failed: ECONNREFUSED (Connection refused); retrying once
+12-22 23:28:48.957  7231  7231 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:29:06.574  7231  7231 I NikonSt : scan subnets=eth0:10.0.2.15/24
+12-22 23:29:06.607  7231  7231 I NikonSt : discovered 10.0.2.2:15740 source=scan local=10.0.2.15
+12-22 23:29:06.607  7231  7231 I NikonSt : connectTo 10.0.2.2:15740 local=10.0.2.15 source=scan link=WIFI
+12-22 23:29:06.608  7231  7262 I NikonSt : connect start 10.0.2.2:15740 local=10.0.2.15 manualPairing=false link=WIFI
+12-22 23:29:06.611  7231  7262 I NikonSt : ptp: 命令通道已连接 10.0.2.15:53893 -> 10.0.2.2:15740 (wifiNetworkBound=false)
+12-22 23:29:06.611  7231  7262 I NikonSt : ptp: 发送 InitCommandRequest 主机名=NikonSpeed-sdkgphone16k
+12-22 23:29:06.614  7231  7262 I NikonSt : ptp: InitCommandAck connection=101 camera=NIKON Z 8 MOCK
+12-22 23:29:07.269  7231  7262 I NikonSt : ptp: 事件通道已建立 (initPong=true)
+12-22 23:29:07.270  7231  7262 I NikonSt : ptp: OpenSession -> 0x2001
+12-22 23:29:07.270  7231  7262 I NikonSt : ptp: OpenSession(1512612801) 成功
+12-22 23:29:07.275  7231  7262 I NikonSt : ptp: GetDeviceInfo -> 0x2001 (291 字节)
+12-22 23:29:07.278  7231  7262 I NikonSt : ptp: GetStorageIDs -> 0x2001 (8 字节)
+12-22 23:29:07.279  7231  7262 I NikonSt : ptp: GetObjectHandles -> 0x2001 (36 字节)
+12-22 23:29:07.279  7231  7262 I NikonSt : 对象句柄 8 个，存储卡 1 张
+12-22 23:29:07.280  7231  7262 I NikonSt : ptp: GetObjectPropList -> 0x2001 (1044 字节)
+12-22 23:29:07.288  7231  7262 I NikonSt : ptp: GetObjectHandles -> 0x2001 (32 字节)
+12-22 23:29:07.290  7231  7262 I NikonSt : connect ok camera=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf mode=STANDARD items=7 pairingProbe=false
+12-22 23:29:12.635  7231  7264 I NikonSt : ptp: NikonStartLiveView -> 0x2001
+12-22 23:29:12.637  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:29:12.639  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:29:12.639  7231  7264 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:29:12.640  7231  7264 I NikonSt : 快门回读 0xD100=0.00800s -> 档位 raw=80
+12-22 23:29:12.641  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:29:12.642  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:29:12.642  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:29:12.643  7231  7264 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:29:24.363  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:29:24.363  7231  7262 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:29:24.364  7231  7262 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:29:24.364  7231  7262 I NikonSt : ptp: SetDevicePropValue -> 0x2001
+12-22 23:29:24.365  7231  7262 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:29:24.365  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:29:24.366  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (20 字节)
+12-22 23:29:24.366  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (224 字节)
+12-22 23:29:24.367  7231  7262 I NikonSt : ptp: GetDevicePropValue -> 0x2001 (4 字节)
+12-22 23:29:24.367  7231  7262 I NikonSt : 快门回读 0xD100=0.01000s -> 档位 raw=100
+12-22 23:29:24.367  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:29:24.369  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (34 字节)
+12-22 23:29:24.370  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (42 字节)
+12-22 23:29:24.370  7231  7262 I NikonSt : ptp: GetDevicePropDesc -> 0x2001 (30 字节)
+12-22 23:29:31.042  7231  7262 I NikonSt : ptp: NikonEndLiveView -> 0x2001

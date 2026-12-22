@@ -1,5 +1,7 @@
 package com.nikonst.app.ui
 
+import android.net.Uri
+import android.widget.VideoView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +11,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,16 +55,21 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -73,9 +83,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikonst.app.CameraViewerState
 import com.nikonst.app.LocalViewerState
@@ -90,6 +102,7 @@ import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 
@@ -107,7 +120,6 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val items = state.items
     if (items.isEmpty()) return
     val snapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
-    val completedIds by vm.completedIds.collectAsStateWithLifecycle()
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val images by vm.viewerImages.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
@@ -125,7 +137,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val currentImage = images[currentKey]
     val taskId = TransferEngine.taskId(state.cameraKey, current)
     val task = snapshot.tasks.firstOrNull { it.id == taskId }
-    val downloaded = taskId in completedIds || localMedia.any { vm.matchesMedia(it, current) }
+    val downloaded = vm.isDownloaded(state.cameraKey, current)
 
     Box(
         modifier
@@ -228,7 +240,6 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
                         },
                         formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
                         formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-                        "左右滑动切换",
                     )
                 )
                 Spacer(Modifier.height(14.dp))
@@ -435,22 +446,32 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
             key = { page -> items[page].let { "${it.id}:${it.size}" } },
         ) { page ->
             val local = items[page]
-            val key = vm.localViewerKey(local)
-            val image = images[key]
-            ZoomableImage(
-                itemKey = key,
-                bitmap = image?.bitmap,
-                hdBitmap = image?.hdBitmap,
-                thumb = image?.thumb,
-                loading = image == null || image.loading,
-                progress = image?.progress,
-                upgrading = image?.upgrading == true,
-                upgradeProgress = image?.upgradeProgress,
-                error = image?.error,
-                description = "本地照片 ${local.displayName}",
-                onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
-                onRetry = { vm.retryViewerImage(key) },
-            )
+            if (local.isVideo) {
+                LocalVideoPage(
+                    uri = local.uri,
+                    videoWidth = local.width,
+                    videoHeight = local.height,
+                    active = page == pagerState.currentPage && !showInfo && !confirmDelete,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                val key = vm.localViewerKey(local)
+                val image = images[key]
+                ZoomableImage(
+                    itemKey = key,
+                    bitmap = image?.bitmap,
+                    hdBitmap = image?.hdBitmap,
+                    thumb = image?.thumb,
+                    loading = image == null || image.loading,
+                    progress = image?.progress,
+                    upgrading = image?.upgrading == true,
+                    upgradeProgress = image?.upgradeProgress,
+                    error = image?.error,
+                    description = "本地照片 ${local.displayName}",
+                    onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
+                    onRetry = { vm.retryViewerImage(key) },
+                )
+            }
         }
 
         Row(
@@ -520,7 +541,6 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                         },
                         formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
                         formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-                        "左右滑动切换",
                     )
                 )
                 Spacer(Modifier.height(14.dp))
@@ -587,6 +607,190 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                 TextButton(onClick = { confirmDelete = false }) { Text("取消") }
             },
         )
+    }
+}
+
+@Composable
+private fun LocalVideoPage(
+    uri: Uri,
+    videoWidth: Int,
+    videoHeight: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val activeState = rememberUpdatedState(active)
+    var videoView by remember(uri) { mutableStateOf<VideoView?>(null) }
+    var prepared by remember(uri) { mutableStateOf(false) }
+    var playing by remember(uri) { mutableStateOf(false) }
+    var durationMs by remember(uri) { mutableIntStateOf(0) }
+    var positionMs by remember(uri) { mutableIntStateOf(0) }
+    var seeking by remember(uri) { mutableStateOf(false) }
+    var ended by remember(uri) { mutableStateOf(false) }
+    var playbackError by remember(uri) { mutableStateOf<String?>(null) }
+
+    DisposableEffect(uri) {
+        onDispose {
+            videoView?.stopPlayback()
+        }
+    }
+    LaunchedEffect(active) {
+        if (!active && playing) {
+            videoView?.pause()
+            playing = false
+        }
+    }
+    LaunchedEffect(playing, prepared) {
+        while (playing && prepared) {
+            if (!seeking) {
+                videoView?.let { positionMs = it.currentPosition.coerceAtLeast(0) }
+            }
+            delay(200)
+        }
+    }
+
+    val togglePlayback: () -> Unit = {
+        val vv = videoView
+        if (vv != null && prepared && playbackError == null) {
+            if (playing) {
+                vv.pause()
+                playing = false
+            } else {
+                if (ended || (durationMs > 0 && positionMs >= durationMs - 300)) {
+                    vv.seekTo(0)
+                    positionMs = 0
+                    ended = false
+                }
+                vv.start()
+                playing = true
+            }
+        }
+    }
+    val toggleState = rememberUpdatedState(togglePlayback)
+
+    val ratio = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight else 16f / 9f
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val availHeight = (maxHeight - 58.dp).coerceAtLeast(120.dp)
+        val fitWidth = minOf(maxWidth, availHeight * ratio)
+        val fitHeight = fitWidth / ratio
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(fitWidth, fitHeight)
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).also { vv ->
+                            vv.setOnPreparedListener { mp ->
+                                prepared = true
+                                durationMs = mp.duration.coerceAtLeast(0)
+                                if (activeState.value) {
+                                    vv.start()
+                                    playing = true
+                                }
+                            }
+                            vv.setOnCompletionListener {
+                                playing = false
+                                ended = true
+                                positionMs = durationMs
+                            }
+                            vv.setOnErrorListener { _, _, _ ->
+                                playbackError = "无法播放该视频"
+                                playing = false
+                                true
+                            }
+                            vv.setVideoURI(uri)
+                            videoView = vv
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) { detectTapGestures { toggleState.value() } },
+                )
+                when {
+                    playbackError != null -> Text(
+                        playbackError.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                    !prepared -> CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(32.dp),
+                    )
+                    !playing -> Surface(
+                        onClick = { togglePlayback() },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        contentColor = Color.White,
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (ended) Icons.Rounded.Replay else Icons.Rounded.PlayArrow,
+                                contentDescription = if (ended) "重新播放" else "播放",
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (prepared && playbackError == null) {
+                Row(
+                    Modifier.width(fitWidth),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = togglePlayback, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "暂停" else "播放",
+                            tint = Color.White,
+                        )
+                    }
+                    Text(
+                        formatVideoTime(positionMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.9f),
+                    )
+                    Slider(
+                        value = positionMs.coerceIn(0, durationMs.coerceAtLeast(1)).toFloat(),
+                        onValueChange = {
+                            seeking = true
+                            positionMs = it.roundToInt()
+                        },
+                        onValueChangeFinished = {
+                            seeking = false
+                            val target = positionMs
+                            videoView?.seekTo(target)
+                            if (ended && target < durationMs) ended = false
+                        },
+                        valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                            activeTickColor = Color.Transparent,
+                            inactiveTickColor = Color.Transparent,
+                        ),
+                    )
+                    Text(
+                        formatVideoTime(durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.9f),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -74,7 +74,6 @@ import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
-import com.nikonst.app.transfer.TransferEngine
 
 private sealed interface GalleryEntry {
     data class Header(val label: String) : GalleryEntry
@@ -105,7 +104,6 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
 
     val transferSnapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
     val thumbs by vm.cameraThumbs.collectAsStateWithLifecycle()
-    val completedIds by vm.completedIds.collectAsStateWithLifecycle()
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val filter by vm.mediaFilter.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
@@ -114,6 +112,9 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
 
     val all = state.listing.items
     val visible = remember(all, filter) { vm.filteredMedia(all, filter) }
+    val selectableCount = remember(visible, localMedia, transferSnapshot) {
+        visible.count { media -> !vm.isDownloaded(state.cameraKey, media) }
+    }
     val entries = remember(visible) {
         buildList<GalleryEntry> {
             var lastLabel: String? = null
@@ -231,7 +232,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                     } else null,
                 )
             }
-            TextButton(onClick = { vm.selectAll(visible) }, enabled = visible.isNotEmpty()) {
+            TextButton(onClick = { vm.selectAll(visible) }, enabled = selectableCount > 0) {
                 Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("全选")
@@ -275,8 +276,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                         }
                         is GalleryEntry.Cell -> {
                             val key = vm.thumbKey(state.cameraKey, entry.media)
-                            val downloaded = completedIds.contains(TransferEngine.taskId(state.cameraKey, entry.media)) ||
-                                localMedia.any { vm.matchesMedia(it, entry.media) }
+                            val downloaded = vm.isDownloaded(state.cameraKey, entry.media)
                             CameraCell(
                                 vm = vm,
                                 cameraKey = state.cameraKey,
@@ -284,7 +284,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                                 index = entry.index,
                                 visible = visible,
                                 thumb = thumbs[key],
-                                selected = entry.media.handle in selection,
+                                selected = entry.media.handle in selection && !downloaded,
                                 downloaded = downloaded,
                                 epoch = thumbEpoch,
                             )
@@ -320,9 +320,9 @@ private fun CameraCell(
             .combinedClickable(
                 role = Role.Image,
                 onClickLabel = "预览 ${media.fileName}",
-                onLongClickLabel = "选择 ${media.fileName}",
+                onLongClickLabel = if (downloaded) null else "选择 ${media.fileName}",
                 onClick = { vm.openCameraViewer(visible, index) },
-                onLongClick = { vm.toggleSelect(media) },
+                onLongClick = if (downloaded) ({}) else ({ vm.toggleSelect(media) }),
             ),
     ) {
         if (thumb != null) {
@@ -343,7 +343,7 @@ private fun CameraCell(
             )
         }
 
-        // Grey-black scrim marks already-downloaded photos while keeping the check badge and selection ring legible.
+        // Grey-black scrim marks already-downloaded photos; their download checkbox is hidden while local copies exist.
         if (downloaded) {
             Box(
                 Modifier
@@ -393,28 +393,31 @@ private fun CameraCell(
         }
 
         val selectDesc = if (selected) "取消选择 ${media.fileName}" else "选择 ${media.fileName}"
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(5.dp)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f))
-                .border(
-                    BorderStroke(1.5.dp, if (selected) Color.Transparent else Color.White.copy(alpha = 0.9f)),
-                    CircleShape,
-                )
-                .clickable(role = Role.Checkbox, onClick = { vm.toggleSelect(media) })
-                .semantics { contentDescription = selectDesc },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
+        // Locally downloaded photos keep their scrim/badge but cannot be selected for a duplicate download.
+        if (!downloaded) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f))
+                    .border(
+                        BorderStroke(1.5.dp, if (selected) Color.Transparent else Color.White.copy(alpha = 0.9f)),
+                        CircleShape,
+                    )
+                    .clickable(role = Role.Checkbox, onClick = { vm.toggleSelect(media) })
+                    .semantics { contentDescription = selectDesc },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

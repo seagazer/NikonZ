@@ -198,10 +198,15 @@ private fun SelectionBottomBar(vm: MainViewModel, connected: CameraState.Connect
     val visible: List<CameraMedia> = remember(connected.listing.items, filter) {
         vm.filteredMedia(connected.listing.items, filter)
     }
+    val localMedia by vm.localMedia.collectAsStateWithLifecycle()
+    val transferSnapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
+    val selectable = remember(visible, localMedia, transferSnapshot) {
+        visible.filterNot { media -> vm.isDownloaded(connected.cameraKey, media) }
+    }
     val selection by vm.selection.collectAsStateWithLifecycle()
     val selected = remember(visible, selection) { visible.filter { it.handle in selection } }
     val totalBytes = remember(selected) { selected.sumOf { it.size } }
-    val allSelected = visible.isNotEmpty() && selected.size == visible.size
+    val allSelected = selectable.isNotEmpty() && selectable.all { it.handle in selection }
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -230,7 +235,10 @@ private fun SelectionBottomBar(vm: MainViewModel, connected: CameraState.Connect
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { if (allSelected) vm.clearSelection() else vm.selectAll(visible) }) {
+            TextButton(
+                onClick = { if (allSelected) vm.clearSelection() else vm.selectAll(visible) },
+                enabled = selectable.isNotEmpty(),
+            ) {
                 Text(if (allSelected) "取消全选" else "全选")
             }
             Spacer(Modifier.width(4.dp))

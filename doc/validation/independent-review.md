@@ -96,3 +96,19 @@
 | R24-7 | Info | USB 相机卡片副标题移除仅能通过编译/走查验证（模拟器无 USB PTP 设备） | 文档与局限中明确标注「仅代码/编译验证」，未声称真机/模拟器截图验证 | 已记录 |
 
 保留边界：真实 Z6II 上 `0x9205` 落点与机身 AF 框是否重合、实时取景帧头 AF 区块实际取值（若与公开版式不同自动回退点击点框，需按真机日志调整）、行内滚轮在真机 PTP 写入耗时下的禁用/回弹观感均未实测（L4 挂起 P8）；USB 卡片副标题移除仅代码/编译验证；仅浅色主题验证滚轮视觉。审阅结论：本轮在**单元/集成测试 + 模拟器 + 自研 mock** 范围内实现与文档一致、证据分级诚实；真机对焦对齐与手感保持「未验证」。
+
+## 8. 2026-12-22 反馈第 8 轮独立审阅（R25 / ADR-019）
+
+审阅方式：对照 `requirements.md` R7/R8/R15/R25、`design.md` §3.5/§3.6/§4.2/§6.2、ADR-019 与代码走查 `ui/ConnectScreen.kt`、`ui/CameraGalleryScreen.kt`、`ui/NikonStRoot.kt`、`ui/ViewerScreen.kt`（`LocalVideoPage`）、`ui/RemoteControlScreen.kt`（`ParameterDialRow`/`ParameterDial`）、`ui/UiFormat.kt`（`formatVideoTime`）、`MainViewModel.kt`（`isDownloaded`/`deleteLocal`/`refreshLocal`/选择清理），以及模拟器最终构建 E2E 结果（§4.16、V20、截图 59–67）。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| R25-1 | Medium（已修复） | 暂停态中央播放按钮为非点击 `Surface` 时，命中测试拦截画面点击，导致点击画面中央无法恢复播放（仅底部按钮有效）；E2E 中复现 | 中央 `Surface` 改为 `Surface(onClick = { togglePlayback() })`；最终构建复测点击中央播放按钮恢复（0:03→0:05） | 已关闭（L3） |
+| R25-2 | Medium（已修复） | 已下载格 `combinedClickable(onLongClick = null)` 时，长按会被 Android 回落成点击并直接打开查看器（不满足"长按无动作"预期，且误触打开） | 已下载格 `onLongClick = ({})` 空操作并去除长按标签；E2E 复测长按停留在网格、无选择栏、未打开查看器 | 已关闭（L3） |
+| R25-3 | Medium（已修复） | 仅以 `localMedia` 判定已下载时，下载完成→本地列表刷新之间的窗口会把已保存项短暂显示为可下载，`downloadSingle`/`enqueueAndOpen` 可能移除刚完成的记录并重复入队（唯一文件名会生成 ` (1)` 副本） | `isDownloaded` 改为「本地副本或当前 COMPLETED 任务记录」；`refreshLocal` 在查询前快照已完成任务、查询后清理本地缺失的完成记录（避免发布/查询竞态误删）；`deleteLocal` 即时移除对应记录；最终构建复测全选 5/7、删除本地后恢复可勾选并重下成功 | 已关闭（L3） |
+| R25-4 | Info | 「USB 已连接时隐藏 Wi‑Fi 副标题/提示」依赖 `CameraState.Connected.endpoint.isUsb`，模拟器无 USB PTP 设备无法做 UI 实拍 | 仅代码/编译走查验证（L2），文档与证据中显式标为未实测，真机核对项写入 `real-camera-checklist.md` §9 与 `parked.md` P7 | 已记录 |
+| R25-5 | Info | 拨盘几何常量（108 dp 半径、14° 步进、26 dp/档）与点击刻度角度换算仅在模拟器 + mock 上验证；真实相机 PTP 写入耗时、拒绝回滚与手感未知 | 设计/证据/报告均标注 L3 与 L4 待测（P8），未声称真机手感；`LaunchedEffect(currentIndex,busy)` 回弹路径在代码走查中覆盖 | 已记录 |
+| R25-6 | Info | 本地视频 E2E 使用 `/tmp` 临时 mock 副本（追加 `BUNNY_TEST.MP4` 条目 + 10 s Big Buck Bunny H.264 样本）与 `screenrecord` 0 时长样本验证；仓库 `tools/mock_camera` 未改动；真实 Z6II 视频编码（MP4/HEVC/高码率/音频）未测 | 临时 mock 不入库；日志 `logs/feedback8-video-mock.log` 保留；限制写入 §4.16/§6/V20 | 已记录 |
+| R25-7 | Info | 已下载判定不再读取 `completedIds` Flow；`NikonStRoot` 底部栏与 `CameraGalleryScreen` 需同时收集 `localMedia` 与 `transferSnapshot` 才能实时重组 | 走查两处均收集两路状态并作为 `remember` key；`MainViewModel` 删除未使用的 `completedIds` 属性与相关 import；编译/lint 通过 | 已关闭 |
+
+保留边界：真实 Z6II 上拨盘写入耗时/禁用/回弹与点刻度手感、真实相机视频在 `VideoView` 的解码与拖动定位、USB 已连接时连接页文案均为 L4 未实测；视频播放器基于系统 `VideoView`（不新增依赖），仅验证模拟器 H.264 640×360 样本。审阅结论：本轮在**单元测试 + 模拟器 + 自研 mock** 范围内实现与文档一致、证据分级诚实；真机体验项保持「未验证」。

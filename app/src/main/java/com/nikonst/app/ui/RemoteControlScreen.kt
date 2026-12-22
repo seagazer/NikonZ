@@ -1,55 +1,57 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Exposure
+import androidx.compose.material.icons.rounded.Iso
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material.icons.rounded.ShutterSpeed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,21 +64,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,12 +99,19 @@ import com.nikonst.app.protocol.RemoteChoice
 import com.nikonst.app.protocol.RemotePropertyState
 import com.nikonst.app.remote.RemotePhase
 import com.nikonst.app.remote.RemoteUiState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Remote-control ("遥控") tab: live view finder with tap-to-focus, shutter / AF / movie controls and
- * inline exposure wheels (shooting mode, shutter, aperture, ISO, exposure compensation, white balance).
+ * Lumia-style horizontal parameter dials (shooting mode, shutter, aperture, ISO, exposure compensation, white balance).
  * Live view starts when the tab becomes visible and stops when it is left.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -508,7 +524,7 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("拍摄参数", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 when {
@@ -520,6 +536,7 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
             }
             when {
                 remote.phase != RemotePhase.LIVE && !remote.propertiesLoading -> {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         "开启实时取景后可读取并调整相机曝光参数。",
                         style = MaterialTheme.typography.bodySmall,
@@ -527,6 +544,7 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
                     )
                 }
                 remote.propertiesLoaded && remote.properties.isEmpty() -> {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         "当前相机未提供可远程调整的曝光参数（相机可能不支持或处于只读模式）。",
                         style = MaterialTheme.typography.bodySmall,
@@ -534,15 +552,33 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
                     )
                 }
                 else -> {
-                    remote.properties.forEachIndexed { index, prop ->
-                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        key(prop.code) {
-                            PropertyWheelRow(
-                                prop = prop,
-                                busy = remote.busyProperty == prop.code,
-                                enabled = remote.phase == RemotePhase.LIVE && remote.busyProperty == null &&
-                                    !remote.capturing,
-                                onPick = { value -> vm.setRemoteProperty(prop.code, value) },
+                    var selectedCode by remember { mutableStateOf<Int?>(null) }
+                    val selected = remote.properties.firstOrNull { it.code == selectedCode } ?: remote.properties.firstOrNull()
+                    if (selected == null) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        }
+                    } else {
+                        val enabled = remote.phase == RemotePhase.LIVE && remote.busyProperty == null && !remote.capturing
+                        Spacer(Modifier.height(8.dp))
+                        ParameterDialRow(
+                            properties = remote.properties,
+                            selectedCode = selected.code,
+                            busyCode = remote.busyProperty,
+                            onSelect = { selectedCode = it },
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        key(selected.code) {
+                            ParameterDial(
+                                prop = selected,
+                                busy = remote.busyProperty == selected.code,
+                                enabled = enabled,
+                                onPick = { value -> vm.setRemoteProperty(selected.code, value) },
                             )
                         }
                     }
@@ -552,14 +588,107 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
     }
 }
 
+/** Horizontal row of miniature parameter knobs (one per exposure property), Lumia-camera style selection. */
+@Composable
+private fun ParameterDialRow(
+    properties: List<RemotePropertyState>,
+    selectedCode: Int,
+    busyCode: Int?,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        properties.forEach { prop ->
+            val selected = prop.code == selectedCode
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Tab, onClickLabel = "选择${prop.title}") { onSelect(prop.code) }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        border = BorderStroke(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            },
+                        ),
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (busyCode == prop.code) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    propertyIcon(prop.code),
+                                    contentDescription = null,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (!prop.writable) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(16.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "只读", modifier = Modifier.size(10.dp))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    compactDialValue(prop),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    prop.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 /**
- * One exposure parameter row: title on the left, inline horizontal wheel on the right. Swiping the wheel
- * left/right centers a choice; the value is written to the camera once the wheel settles on a new choice
- * (read-only properties keep the lock label). A camera value outside the reported choices is shown as a
- * synthetic first wheel entry so the wheel still reflects the real current value.
+ * Lumia-style horizontal dial for the selected property: tick marks ride a shallow arc, the centered detent
+ * shows the value under a fixed gold pointer. Drag horizontally to revolve the dial; releasing snaps to the
+ * nearest detent and writes once if the choice moved. Tapping a tick jumps straight to it. Values are written
+ * through [onPick] only when the dial settles on a choice that differs from the camera-reported value.
  */
 @Composable
-private fun PropertyWheelRow(
+private fun ParameterDial(
     prop: RemotePropertyState,
     busy: Boolean,
     enabled: Boolean,
@@ -571,175 +700,226 @@ private fun PropertyWheelRow(
         else listOf(RemoteChoice(prop.valueRaw, prop.valueText)) + prop.choices
     }
     val currentIndex = if (rawIndex >= 0) rawIndex else 0
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            prop.title,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp),
-        )
-        if (prop.writable && choices.isNotEmpty()) {
-            Box(Modifier.weight(1f)) {
-                ParameterWheel(
-                    choices = choices,
-                    currentIndex = currentIndex,
-                    currentValue = prop.valueRaw,
-                    enabled = enabled,
-                    busy = busy,
-                    onPick = onPick,
-                )
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 4.dp)
-                            .size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                }
-            }
-        } else {
-            Text(
-                prop.valueText,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 10.dp),
-            )
-            if (!prop.writable) {
-                Icon(
-                    Icons.Rounded.Lock,
-                    contentDescription = "只读",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("只读", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/**
- * Inline horizontal wheel picker: fixed-width choices with the centered one highlighted; fling snaps to the
- * center. [onPick] fires only when scrolling settles on a choice whose value differs from [currentValue],
- * and the wheel re-centers when the camera-reported value changes from outside (refresh / rollback).
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ParameterWheel(
-    choices: List<RemoteChoice>,
-    currentIndex: Int,
-    currentValue: Long,
-    enabled: Boolean,
-    busy: Boolean,
-    onPick: (Long) -> Unit,
-) {
-    val itemWidth = 104.dp
-    val density = LocalDensity.current
-    val itemWidthPx = with(density) { itemWidth.roundToPx() }
-    val state = rememberLazyListState(
-        initialFirstVisibleItemIndex = (currentIndex - 1).coerceAtLeast(0),
-        initialFirstVisibleItemScrollOffset = if (currentIndex > 0) itemWidthPx else 0,
-    )
-    var viewportWidthPx by remember { mutableIntStateOf(0) }
-    val centeredIndex by remember { derivedStateOf { state.centeredIndex(viewportWidthPx, itemWidthPx) } }
-    val interactive = enabled && !busy
-    val interactiveState by rememberUpdatedState(interactive)
-    val currentValueState by rememberUpdatedState(currentValue)
-    val choicesState by rememberUpdatedState(choices)
-    val onPickState by rememberUpdatedState(onPick)
+    val lastIndex = (choices.size - 1).coerceAtLeast(0)
+    val interactive = enabled && prop.writable && choices.size > 1 && !busy
+    val posState = remember(prop.code) { mutableFloatStateOf(currentIndex.toFloat().coerceIn(0f, lastIndex.toFloat())) }
+    var dragging by remember(prop.code) { mutableStateOf(false) }
+    var settleJob by remember(prop.code) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun offsetFor(index: Int): Pair<Int, Int> =
-        if (index > 0) (index - 1) to itemWidthPx else 0 to 0
+    fun settleTo(target: Float) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            animate(
+                initialValue = posState.floatValue,
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+            ) { value, _ ->
+                posState.floatValue = value
+            }
+        }
+    }
 
     // Camera-reported value changed from outside (refresh, or a rejected write rolled back): re-center.
-    LaunchedEffect(currentIndex, viewportWidthPx, busy) {
-        if (busy || viewportWidthPx <= 0 || state.isScrollInProgress) return@LaunchedEffect
-        val centered = state.centeredIndex(viewportWidthPx, itemWidthPx)
-        if (centered != null && centered != currentIndex) {
-            val (first, offset) = offsetFor(currentIndex)
-            state.animateScrollToItem(first, offset)
-        }
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) return@collect
-            if (viewportWidthPx <= 0 || !interactiveState) return@collect
-            val idx = state.centeredIndex(viewportWidthPx, itemWidthPx) ?: return@collect
-            val choice = choicesState.getOrNull(idx) ?: return@collect
-            if (choice.value != currentValueState) onPickState(choice.value)
-        }
+    LaunchedEffect(currentIndex, busy, choices.size) {
+        if (busy || dragging) return@LaunchedEffect
+        val target = currentIndex.coerceIn(0, lastIndex).toFloat()
+        if (abs(posState.floatValue - target) > 0.001f) settleTo(target)
     }
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .onSizeChanged { viewportWidthPx = it.width },
-    ) {
-        val sidePadding = ((maxWidth - itemWidth) / 2).coerceAtLeast(0.dp)
-        LazyRow(
-            state = state,
-            userScrollEnabled = interactive,
-            flingBehavior = rememberSnapFlingBehavior(state),
-            contentPadding = PaddingValues(horizontal = sidePadding),
-            modifier = Modifier.fillMaxSize(),
+    val nearest by remember(prop.code) { derivedStateOf { posState.floatValue.roundToInt() } }
+    val shownIndex = nearest.coerceIn(0, lastIndex)
+    val shownLabel = choices.getOrNull(shownIndex)?.label ?: prop.valueText
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            itemsIndexed(choices, key = { _, choice -> choice.value }) { index, choice ->
-                val selected = index == centeredIndex
-                Box(
-                    Modifier
-                        .width(itemWidth)
-                        .fillParentMaxHeight()
-                        .clickable(enabled = interactive) {
-                            scope.launch {
-                                val (first, offset) = offsetFor(index)
-                                state.animateScrollToItem(first, offset)
-                            }
+            Text(prop.title, style = MaterialTheme.typography.labelLarge, color = onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("写入中…", style = MaterialTheme.typography.labelSmall, color = onSurfaceVariant)
+            } else if (!prop.writable) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = onSurfaceVariant, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("只读", style = MaterialTheme.typography.labelSmall, color = onSurfaceVariant)
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(DIAL_HEIGHT)
+                .semantics { contentDescription = "${prop.title} 当前 $shownLabel" }
+                .pointerInput(interactive, choices, currentIndex, prop.valueRaw) {
+                    if (!interactive) return@pointerInput
+                    val slotPx = DIAL_SLOT_DRAG.toPx()
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            settleJob?.cancel()
+                            dragging = true
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val next = (posState.floatValue - dragAmount / slotPx).coerceIn(0f, lastIndex.toFloat())
+                            posState.floatValue = next
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            val target = posState.floatValue.roundToInt().coerceIn(0, lastIndex)
+                            settleTo(target.toFloat())
+                            val choice = choices.getOrNull(target)
+                            if (target != currentIndex && choice != null && choice.value != prop.valueRaw) onPick(choice.value)
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            settleTo(currentIndex.coerceIn(0, lastIndex).toFloat())
+                        },
+                    )
+                }
+                .pointerInput(interactive, choices, currentIndex, prop.valueRaw) {
+                    if (!interactive) return@pointerInput
+                    val radiusPx = DIAL_RADIUS.toPx()
+                    val stepRad = Math.toRadians(DIAL_STEP_DEG.toDouble()).toFloat()
+                    detectTapGestures { tap ->
+                        val cx = size.width / 2f
+                        val cy = size.height - 4.dp.toPx()
+                        val dx = tap.x - cx
+                        val dy = tap.y - cy
+                        val dist = hypot(dx, dy)
+                        if (dist < radiusPx * 0.55f || dist > radiusPx + 36.dp.toPx()) return@detectTapGestures
+                        val angle = Math.atan2(dx.toDouble(), (-dy).toDouble()).toFloat()
+                        if (abs(angle) > Math.toRadians(DIAL_HALF_SWEEP.toDouble())) return@detectTapGestures
+                        val target = (posState.floatValue + angle / stepRad).roundToInt().coerceIn(0, lastIndex)
+                        if (target != currentIndex) {
+                            settleTo(target.toFloat())
+                            val choice = choices.getOrNull(target)
+                            if (choice != null && choice.value != prop.valueRaw) onPick(choice.value)
                         }
-                        .padding(horizontal = 3.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                choice.label,
-                                style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height - 4.dp.toPx()
+                val r = DIAL_RADIUS.toPx()
+                val pos = posState.floatValue
+                val halfSlots = DIAL_HALF_SWEEP / DIAL_STEP_DEG
+                drawArc(
+                    color = outlineVariant.copy(alpha = 0.55f),
+                    startAngle = -90f - DIAL_HALF_SWEEP,
+                    sweepAngle = DIAL_HALF_SWEEP * 2f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r, cy - r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(width = 1.4.dp.toPx()),
+                )
+                drawArc(
+                    color = primary.copy(alpha = 0.9f),
+                    startAngle = -90f - DIAL_STEP_DEG * 0.6f,
+                    sweepAngle = DIAL_STEP_DEG * 1.2f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r, cy - r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+                if (choices.isNotEmpty()) {
+                    val first = floor(pos - halfSlots).toInt().coerceAtLeast(0)
+                    val last = ceil(pos + halfSlots).toInt().coerceAtMost(choices.lastIndex)
+                    val minorLen = 5.dp.toPx()
+                    val majorLen = 9.dp.toPx()
+                    val focusLen = 13.dp.toPx()
+                    for (i in first..last) {
+                        val delta = i - pos
+                        val rad = Math.toRadians((delta * DIAL_STEP_DEG).toDouble()).toFloat()
+                        val dirX = sin(rad)
+                        val dirY = -cos(rad)
+                        val dist = abs(delta)
+                        val near = dist < 0.5f
+                        val alpha = when {
+                            near -> 1f
+                            dist < 1.5f -> 0.78f
+                            dist < 2.5f -> 0.5f
+                            dist < 3.5f -> 0.34f
+                            else -> 0.2f
+                        }
+                        val len = if (near) focusLen else majorLen * (1f - (dist.coerceAtMost(3f) / 6f))
+                        drawLine(
+                            color = if (near) primary else onSurfaceVariant.copy(alpha = alpha),
+                            start = Offset(cx + dirX * r, cy + dirY * r),
+                            end = Offset(cx + dirX * (r + len), cy + dirY * (r + len)),
+                            strokeWidth = if (near) 2.6.dp.toPx() else 1.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        if (i < choices.lastIndex) {
+                            for (k in 1..2) {
+                                val frac = i + k / 3f - pos
+                                if (abs(frac) > halfSlots) continue
+                                val mRad = Math.toRadians((frac * DIAL_STEP_DEG).toDouble()).toFloat()
+                                val mx = sin(mRad)
+                                val my = -cos(mRad)
+                                drawLine(
+                                    color = onSurfaceVariant.copy(alpha = 0.26f),
+                                    start = Offset(cx + mx * r, cy + my * r),
+                                    end = Offset(cx + mx * (r + minorLen), cy + my * (r + minorLen)),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
                         }
                     }
                 }
+                val apexY = cy - r
+                val pointer = Path().apply {
+                    moveTo(cx - 5.dp.toPx(), apexY - 24.dp.toPx())
+                    lineTo(cx + 5.dp.toPx(), apexY - 24.dp.toPx())
+                    lineTo(cx, apexY - 14.dp.toPx())
+                    close()
+                }
+                drawPath(pointer, color = primary)
+                drawCircle(color = primary, radius = 2.6.dp.toPx(), center = Offset(cx, apexY))
             }
+            Text(
+                text = shownLabel,
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (prop.writable) primary else onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 40.dp, end = 40.dp, bottom = 20.dp),
+            )
         }
     }
 }
 
-/**
- * The wheel item centered in the viewport. LazyList item offsets are relative to the content start
- * (after content padding), so with symmetric center padding the centered item sits at offset 0 and
- * its center is at [itemWidthPx] / 2 in content coordinates.
- */
-private fun LazyListState.centeredIndex(viewportWidthPx: Int, itemWidthPx: Int): Int? {
-    if (viewportWidthPx <= 0) return null
-    val target = itemWidthPx / 2f
-    return layoutInfo.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2f - target) }?.index
+private fun propertyIcon(code: Int): ImageVector = when (code) {
+    0x500E -> Icons.Rounded.PhotoCamera
+    0x500D -> Icons.Rounded.ShutterSpeed
+    0x5007 -> Icons.Rounded.CameraAlt
+    0x500F -> Icons.Rounded.Iso
+    0x5010 -> Icons.Rounded.Exposure
+    0x5005 -> Icons.Rounded.WbSunny
+    else -> Icons.Rounded.Tune
 }
+
+/** Compact value for the small knobs: mode shows just its letter (A/P/S/M), everything else keeps its label. */
+private fun compactDialValue(prop: RemotePropertyState): String {
+    val text = prop.valueText
+    val first = text.substringBefore(' ')
+    return if (first.length <= 2 && text.contains(' ')) first else text
+}
+
+private const val DIAL_STEP_DEG = 14f
+private const val DIAL_HALF_SWEEP = 60f
+private val DIAL_HEIGHT = 156.dp
+private val DIAL_RADIUS = 108.dp
+private val DIAL_SLOT_DRAG = 26.dp

@@ -34,14 +34,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -117,10 +114,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val sessionState: StateFlow<CameraState> = session.state
     val transferSnapshot: StateFlow<TransferSnapshot> = transfer.snapshot
-
-    val completedIds: StateFlow<Set<String>> = transfer.snapshot
-        .map { snap -> snap.tasks.filter { it.status == TransferStatus.COMPLETED }.map { it.id }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     private val _tab = MutableStateFlow(MainTab.CONNECT)
     val tab: StateFlow<MainTab> = _tab.asStateFlow()
@@ -226,6 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             session.state.collect { state ->
                 if (state is CameraState.Connected) {
                     cameraThumbsFailed.value = emptySet()
+                    refreshLocal()
                     if (!state.endpoint.isUsb) _lastEndpoint.value = state.endpoint
                     if (pendingNavigateOnConnect) {
                         pendingNavigateOnConnect = false
@@ -259,6 +253,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            _localMedia.collect { list ->
+                val connected = session.state.value as? CameraState.Connected ?: return@collect
+                val downloadedHandles = connected.listing.items
+                    .filter { media -> list.any { matchesMedia(it, media) } }
+                    .map { it.handle }
+                    .toSet()
+                if (downloadedHandles.isNotEmpty()) _selection.update { it - downloadedHandles }
+            }
+        }
+        viewModelScope.launch {
             combine(transfer.snapshot, remoteControl.state) { snap, remote -> snap.isTransferring || remote.liveViewActive }
                 .distinctUntilChanged()
                 .collect { needLock ->
@@ -287,7 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (previous == MainTab.REMOTE && target != MainTab.REMOTE) remoteControl.leave()
         _tab.value = target
         if (target == MainTab.REMOTE && session.state.value is CameraState.Connected) remoteControl.enter()
-        if (target == MainTab.LOCAL) refreshLocal()
+        if (target == MainTab.LOCAL || target == MainTab.CAMERA) refreshLocal()
     }
 
     // ---------------------------------------------------------------- remote control
@@ -621,6 +625,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleSelect(media: CameraMedia) {
+        val connected = session.state.value as? CameraState.Connected ?: return
+        if (isDownloaded(connected.cameraKey, media)) return
         _selection.update { if (media.handle in it) it - media.handle else it + media.handle }
     }
 
@@ -629,7 +635,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectAll(visible: List<CameraMedia>) {
-        _selection.value = visible.map { it.handle }.toSet()
+        val connected = session.state.value as? CameraState.Connected ?: return
+        _selection.value = visible.filterNot { isDownloaded(connected.cameraKey, it) }.map { it.handle }.toSet()
     }
 
     fun filteredMedia(items: List<CameraMedia>, filter: MediaFilter): List<CameraMedia> = when (filter) {
@@ -652,8 +659,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             toast("已下载：${media.fileName}，可在「本地」查看")
             return
         }
+        // A completed record whose local copy was deleted is stale: drop it so the file can be downloaded again.
+        transfer.remove(TransferEngine.taskId(connected.cameraKey, media))
         val added = transfer.enqueue(listOf(media), connected.cameraKey)
-        if (added > 0) toast("已加入传输队列：${media.fileName}") else toast("已在队列或已下载：${media.fileName}")
+        if (added > 0) toast("已加入传输队列：${media.fileName}") else toast("已在队列：${media.fileName}")
     }
 
     private fun enqueueAndOpen(items: List<CameraMedia>, cameraKey: String) {
@@ -664,6 +673,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             toast("所选照片均已下载，无需重复下载")
             return
         }
+        fresh.forEach { transfer.remove(TransferEngine.taskId(cameraKey, it)) }
         val added = transfer.enqueue(fresh, cameraKey)
         if (added > 0) {
             _tab.value = MainTab.TRANSFER
@@ -686,10 +696,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _tab.value = MainTab.TRANSFER
     }
 
-    fun isDownloaded(cameraKey: String, media: CameraMedia): Boolean {
-        if (TransferEngine.taskId(cameraKey, media) in completedIds.value) return true
-        return localCopyOf(media) != null
-    }
+    /**
+     * Downloaded means a matching local copy exists in Pictures/NikonST, or a completed task record is still
+     * current (covers the brief publish → local-list refresh gap). Completed records are dropped as soon as
+     * the local file is deleted, so deleting it makes the camera item downloadable again.
+     */
+    fun isDownloaded(cameraKey: String, media: CameraMedia): Boolean =
+        localCopyOf(media) != null || transfer.isCompleted(TransferEngine.taskId(cameraKey, media))
 
     fun localCopyOf(media: CameraMedia): LocalMedia? = _localMedia.value.firstOrNull { matchesMedia(it, media) }
 
@@ -708,7 +721,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _localLoading.value = true
             try {
+                val completedBefore = transfer.snapshot.value.tasks.filter { it.status == TransferStatus.COMPLETED }
                 val list = gallery.query()
+                val ids = list.map { it.id }.toSet()
+                val uris = list.map { it.uri.toString() }.toSet()
+                // The gallery no longer has a file that a completed task published: drop the stale record.
+                completedBefore.forEach { task ->
+                    val missing = when {
+                        task.localMediaId != null -> task.localMediaId !in ids
+                        task.localUri != null -> task.localUri !in uris
+                        else -> false
+                    }
+                    if (missing) transfer.remove(task.id)
+                }
                 _localMedia.value = list
                 _localThumbs.update { thumbs -> thumbs.filterKeys { id -> list.any { it.id == id } } }
             } finally {
@@ -721,6 +746,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val ok = gallery.delete(local)
             if (ok) {
+                transfer.snapshot.value.tasks
+                    .filter {
+                        it.status == TransferStatus.COMPLETED &&
+                            (it.localMediaId == local.id || it.localUri == local.uri.toString())
+                    }
+                    .forEach { transfer.remove(it.id) }
                 toast("已删除本地文件：${local.displayName}")
                 refreshLocal()
                 val cur = _viewer.value

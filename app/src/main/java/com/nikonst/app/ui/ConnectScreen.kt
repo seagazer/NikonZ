@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -68,6 +69,7 @@ fun ConnectScreen(
     usbPendingDeviceId: Int?,
     modifier: Modifier = Modifier,
 ) {
+    val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
@@ -93,7 +95,11 @@ fun ConnectScreen(
                 }
             }
             Text(
-                "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传",
+                if (usbConnected) {
+                    "USB 高速传输 · 原图快传 · 断点续传"
+                } else {
+                    "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -129,7 +135,7 @@ fun ConnectScreen(
                         Spacer(Modifier.width(10.dp))
                         Text("正在搜索…", style = MaterialTheme.typography.titleMedium)
                     } else {
-                        Icon(Icons.Rounded.Search, contentDescription = null)
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("搜索相机", style = MaterialTheme.typography.titleMedium)
                     }
@@ -140,17 +146,17 @@ fun ConnectScreen(
                     enabled = !busy && usbPendingDeviceId == null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(54.dp),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     if (usbPendingDeviceId != null) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("等待 USB 授权…")
+                        Text("等待 USB 授权…", style = MaterialTheme.typography.titleMedium)
                     } else {
-                        Icon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("USB 连接相机")
+                        Text("USB 连接相机", style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
@@ -170,25 +176,36 @@ fun ConnectScreen(
                 }
 
                 if (lastEndpoint != null && discovery.found.none { it.host == lastEndpoint.host && it.port == lastEndpoint.port }) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     OutlinedCard(
                         onClick = { vm.connectFound(lastEndpoint) },
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
                         shape = MaterialTheme.shapes.large,
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "上次连接：${lastEndpoint.displayName ?: "相机"}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "上次连接：${lastEndpoint.displayName ?: "相机"}",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 "快速连接",
                                 style = MaterialTheme.typography.labelLarge,
@@ -238,10 +255,9 @@ fun ConnectScreen(
                 GuideCard()
             } else {
                 Spacer(Modifier.height(14.dp))
-                val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
                 Text(
                     if (usbConnected) {
-                        "提示：传输期间请保持 USB 数据线连接，并让相机保持开机；USB 传输通常比相机 Wi-Fi 快得多。"
+                        "提示：传输期间请保持 USB 数据线连接，并让相机保持开机。"
                     } else {
                         "提示：传输期间请保持手机连接相机 Wi-Fi（勿切回移动数据），并让相机保持开机；靠近相机可减少干扰。若相机 Wi-Fi 较慢，可改用 USB 数据线连接。"
                     },

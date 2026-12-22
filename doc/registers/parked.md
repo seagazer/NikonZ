@@ -47,6 +47,7 @@
 - **现象**: USB 连接方式（R22/ADR-016）已完成代码、JVM 测试（`PtpUsbConnectionTest` 9 项 + 全套 58/58）、构建/lint 与模拟器 UI 验证（截图 38–41，V17），但本机无实体 Z6II 与 USB Host 真机可用，模拟器也无法直通 USB PTP 相机；真实 USB 枚举、系统授权弹窗、`claimInterface(force=true)`、`0x1008` 列表耗时、`0x90C4`/`0x101B` 真机行为、USB 吞吐（P7）与拔出重连均未实测。
 - **已排除**: 协议编解码/错误响应/残留会话/分片流式读取/断链一旦回调已由内存模拟相机（Z6II 能力裁剪）覆盖（L3）；`bulkTransfer` 16 KB 分块与 `FLAG_MUTABLE`/`RECEIVER_NOT_EXPORTED` 按平台文档与 AOSP 约定实现（L1/L2）；Wi‑Fi 主路径在新构建回归通过（V17）。
 - **影响**: 若真机 `claimInterface` 被 ROM 拒绝、固件接口类/端点与假设不符、或 `0x1008` 逐条列表在大卡上偏慢，用户可能看到连接失败/列表慢；真实吞吐未知（设计预期数十 MB/s）。
+- **补充（2026-12-22 反馈第 8 轮）**: 「USB 已连接时连接页隐藏 Wi‑Fi 副标题与提示」（R25/ADR-019）无法在无 USB PTP 的模拟器上实拍，仅代码/编译验证；真机连接后按 `real-camera-checklist.md` §9 F8-R1 核对。
 - **下一步**: 用真实 Z6II + Xiaomi 14 Pro（USB-C OTG 数据线）按 `doc/validation/real-camera-checklist.md` USB 章节执行：记录 `adb logcat -s NikonSt:I` 中 `usb attached`、`usb permission requested/granted`、`usb pipe opened … iface/out/in`、`usb: OpenSession 成功`、`GetObjectInfo`/`GetObjectPropList` 行为、`0x101B` 分块耗时与速度；测试拔出/重插/传输中拔线/拒绝授权/屏幕锁定；回填 §4.12 与 V17/P7。
 
 ## P8 遥控控制模块真机 L4 未验证（实时取景/对焦/快门/参数/录像）
@@ -54,4 +55,5 @@
 - **现象**: 「遥控」控制模块（R23/ADR-017）已完成代码、协议封装与模拟验证：JVM 测试 67/67（新增 9 项覆盖 DevicePropDesc、live view 帧头/JPEG、快门打包分数、`0x1016` data-out（PTP/IP 与 USB）、拍摄回退、录像）、lint 0 errors、Pixel_10 模拟器 + Python mock 最终构建 E2E（进入取景 ~8–10 fps、点击对焦 `0x9205`+`0x90C1`、快门 `0x90C1`+`0x9207` 新增相册对象、光圈/快门/白平衡修改并回读、录像启停、2 s 自拍与相册刷新；截图 44–53、`logs/remote-e2e-*`）。用户 2026-12-22 真机反馈「遥控对焦时，对焦框和相机实际的对焦点不一致」，ADR-018 已修正点击归一化（仅 `ContentScale.Fit` 实际图像区、黑边忽略）并解析帧头 AF 区块按相机回显画框（L3：70/70 测试、模拟器 E2E 截图 54–58、`logs/feedback7-*`）；**真实 Z6II 上 `0x9205` 落点与机身 AF 框是否一致、帧头 AF 字段实际取值/版式、行内滚轮手感仍未复测**。但本机无实体 Z6II，无法验证真实机身在**相机 Wi‑Fi AP（连接至智能设备）**与 **USB** 两种链路下的遥控行为。
 - **已排除**: 协议编解码/回退/data-out 时序/状态机/UI 与传输互斥/离开停止与相册刷新已由内存 mock 与模拟器 + Python mock 覆盖（L3）；调研依据 libgphoto2/N-link/ZENCHE 的公开实现与真机日志（E15）；显示域/JPEG 居中域 AF 换算与 `afCoord` 互逆、角色优先级、越界槽位丢弃已由 JVM 单测覆盖（V19）。
 - **影响**: 若 Z6II 固件在 AP 模式拒绝部分遥控操作（如 `0x9203`、`0x9207`、`0x1016` 或 `0xD100`），用户会看到对应中文错误提示、属性被隐藏或参数只读；实时取景分辨率/帧率、触摸对焦落点精度、录像是否需手动切视频模式、白平衡/拍摄模式枚举标签均可能与 mock 不同。
+- **补充（2026-12-22 反馈第 8 轮）**: 参数 UI 已由行内滚轮重做为 Lumia 风格「参数旋钮横排 + 水平弧形拨盘」（R25/ADR-019，模拟器 + Python mock 验证拖动吸附/点刻度/单次写入/回弹，L3）；真实 Z6II 的 PTP 写入耗时下禁用/回弹/点刻度手感与拒绝回滚按 `real-camera-checklist.md` §9 F8-R4 复测。
 - **下一步**: 用真实 Z6II + Xiaomi 14 Pro 按 `doc/validation/real-camera-checklist.md` §8（RC-R1..R9）分别执行 Wi‑Fi AP 与 USB 遥控验收：记录 `adb logcat -s NikonSt:I` 中 `NikonStartLiveView`/`NikonGetDevicePropDesc`/`SetDevicePropValue`/`NikonInitiateCaptureRecInMedia`/`NikonStartMovieRecInCard` 等响应码与耗时、首帧时间与 10 s 帧数、触摸对焦后机身 AF 框位置（重点核对 ADR-018 后 App 对焦框是否与相机帧头回显 AF 区域及机身 AF 框重合；若不重合记录实时取景帧头前 64 字节与下发坐标）、曝光参数滚轮写入/回读一致性、录像是否成功；回填 §4.15、V19 与 P8/B7，并按真机结果调整等待时间/标签映射/录像前置步骤。
