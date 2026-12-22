@@ -78,3 +78,21 @@
 | RR-7 | Info | Python mock 的实时取景帧为循环播放的 `media/prev_*.jpg`（真实 JPEG 但宽高比不固定、非 Z6II 实时取景分辨率/帧率），仅用于联调 | 文档（`tools/mock_camera/README.md`、调研、验证报告）明确标注；App 固定 3:2 + Fit 允许黑边；不据此声称真机帧率/画质 | 已记录边界 |
 
 保留边界：真实 Z6II 的相机 Wi‑Fi AP / USB 遥控行为、帧率/分辨率、触摸坐标精度、录像前置条件与属性标签映射未实测（L4 挂起 P8/B7，`real-camera-checklist.md` §8）；未对 SnapBridge 抓包；B 门长曝光、间隔/延时摄影、对焦峰值等未在本增量范围。审阅结论：在**模拟器 + 模拟相机 + 单元/集成测试**范围内，遥控增量的实现与文档一致、证据级别标注诚实；真机行为保持「未验证」。
+
+---
+
+## 7. 2026-12-22 反馈第 7 轮独立审阅（R24 / ADR-018）
+
+审阅方式：对照 `requirements.md` R24、`design.md` §3.6/§6.2、ADR-018 与代码走查 `protocol/RemoteControl.kt`（`NormalizedRect`、`parseLiveViewFrame`/`parseActiveAfArea`）、`remote/RemoteControlManager.kt`、`ui/RemoteControlScreen.kt`（`fitRect`/`normalizeTap`/`AfBoxOverlay`/`PropertyWheelRow`/`ParameterWheel`/`centeredIndex`）、`ui/ConnectScreen.kt`、`MainViewModel.kt`、`CameraSessionManager.kt` 与单元测试/模拟器 E2E 结果（§4.15、V19）。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| R24-1 | High（已修复） | 首版 `ParameterWheel.centeredIndex` 用 `viewportWidthPx/2` 对比 `LazyListItemInfo.offset`；实测 LazyList 的 item offset 相对内容起点（content padding 之后），导致初始状态判后一项居中并立即误写 `0x500E -> 4`、高亮落在相邻项 | 改为内容坐标 `itemWidthPx/2`（居中项 offset≈0）判定；模拟器复测进入遥控页无 `SetDevicePropValue`，居中高亮与当前值一致（§4.15） | 已关闭 |
+| R24-2 | Medium（已修复/缓解） | 帧头 AF 区块版式来自 N-link 对官方 App 的逆向与公开测试样例（v1 512 B/42 槽、v2 1024 B/64 槽、43–46/48+ 字段）；若某固件字段不同，可能解析出异常框 | 解析侧校验 count/selected/tracking 与区域是否越出 whole 域，失真槽位丢弃；解析不到回退本地点击点框（不阻塞对焦）；真机复测项已写入 `parked.md` P8 与 `real-camera-checklist.md` RC-R2（记录帧头前 64 字节） | 已缓解，待 L4 核对 |
+| R24-3 | Medium（已确认） | 点击归一化依赖帧位图宽高；`pointerInput` 若捕获陈旧 frame 会在帧比例变化时偏差 | `pointerInput` 以 `frame.width/frame.height` 为 key，帧尺寸固定时重启一次，实际测试跨 4 种宽高比帧坐标与 fit 预测一致；模拟器 E2E 验证黑边点击忽略 | 已关闭 |
+| R24-4 | Low（已确认） | 滚轮提交以 `choice.value != currentValue` 判重；相机当前值不在选项列表时若直接显示首项会导致用户无意写入 | 引入合成首项（value=当前 raw，label=当前文本），回选合成项不触发写入；写入失败由整组重读 + `busy` 变化使滚轮回弹 | 已关闭 |
+| R24-5 | Low（注意） | `busy` 期间禁用滚轮但保留其状态；相机写入完成后 `currentIndex` 更新，若用户在上一次写入后反方向滑动，`snapshotFlow` 的停止事件只在滚动结束时触发 | 走查 `setProperty` 在 `busyProperty != null` 时直接 return，UI 在 `busy` 时 `userScrollEnabled=false`，不会并发写；成功后新值居中已在 E2E 验证 | 已关闭 |
+| R24-6 | Info | 连接页去除 IP/端口/VID:PID 仅改了展示；发现/连接/日志逻辑依赖的 host/port 与 USB 端点保持不变 | 检查 `CameraEndpoint`/发现/会话均未改动地址使用；调试日志（`NikonSt`）仍输出 host:port 便于真机排查 | 已关闭 |
+| R24-7 | Info | USB 相机卡片副标题移除仅能通过编译/走查验证（模拟器无 USB PTP 设备） | 文档与局限中明确标注「仅代码/编译验证」，未声称真机/模拟器截图验证 | 已记录 |
+
+保留边界：真实 Z6II 上 `0x9205` 落点与机身 AF 框是否重合、实时取景帧头 AF 区块实际取值（若与公开版式不同自动回退点击点框，需按真机日志调整）、行内滚轮在真机 PTP 写入耗时下的禁用/回弹观感均未实测（L4 挂起 P8）；USB 卡片副标题移除仅代码/编译验证；仅浅色主题验证滚轮视觉。审阅结论：本轮在**单元/集成测试 + 模拟器 + 自研 mock** 范围内实现与文档一致、证据分级诚实；真机对焦对齐与手感保持「未验证」。

@@ -140,11 +140,34 @@ data class DevicePropDesc(
     }
 }
 
+/** Rectangle normalized to the displayed live-view image content (0..1, origin top-left). */
+data class NormalizedRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+    val width: Float get() = (right - left).coerceAtLeast(0f)
+    val height: Float get() = (bottom - top).coerceAtLeast(0f)
+}
+
 /**
  * One JPEG frame returned by Nikon's GetLiveViewImage (0x9203). The data phase carries a Nikon frame
- * header (big-endian versioned LiveViewObject: major/minor at 0/2, whole pixel domain at 16/18, display
- * region at 20..26) followed by the JPEG stream. When the header is absent or implausible the AF
- * coordinate domain falls back to the documented 4000×3000 box.
+ * header (big-endian versioned LiveViewObject) followed by the JPEG stream:
+ * - 0/2 major/minor; 8/12 header bytes / JPEG bytes
+ * - 16/18 whole pixel domain (the ChangeAfArea coordinate space)
+ * - 20/22 display width/height and 24/26 display center: the sub-rectangle of the whole domain that the
+ *   JPEG actually shows
+ * - 28/30 JPEG width/height
+ * - 43 AF mode, 44 AF area count, 45 selected index, 46 tracking state, 48+ per-area 4×u16
+ *   (width, height, centerX, centerY) in whole-domain pixels
+ *
+ * [afLeft]/[afTop]/[afWidth]/[afHeight] describe the displayed image domain inside the whole domain so
+ * [afCoord] maps a tap normalized to the displayed image into ChangeAfArea coordinates. [cameraAfArea] is the
+ * camera-reported active AF area normalized to the same displayed image (null when the header has no usable
+ * AF block). When the header is absent or implausible the AF domain falls back to 4000×3000.
  */
 data class LiveViewFrame(
     val jpeg: ByteArray,
@@ -154,6 +177,9 @@ data class LiveViewFrame(
     val afHeight: Int,
     val wholeWidth: Int,
     val wholeHeight: Int,
+    val jpegWidth: Int = 0,
+    val jpegHeight: Int = 0,
+    val cameraAfArea: NormalizedRect? = null,
 ) {
     /** Maps a tap normalized to the displayed live view (0..1) into ChangeAfArea (0x9205) coordinates. */
     fun afCoord(normalizedX: Float, normalizedY: Float): Pair<Int, Int> {
@@ -173,7 +199,21 @@ data class LiveViewFrame(
     }
 }
 
-/** Extracts the JPEG stream from a live view data phase and derives the AF coordinate domain. */
+private const val AF_AREA_OFFSET = 48
+private const val AF_AREA_BYTES = 8
+
+private enum class AfAreaRole { PRIMARY_CONTROL, SECONDARY_CONTROL, SUBJECT_DETECTION, TRACKING, UNKNOWN }
+
+private data class AfAreaRecord(
+    val width: Int,
+    val height: Int,
+    val centerX: Int,
+    val centerY: Int,
+    val role: AfAreaRole,
+    val index: Int,
+)
+
+/** Extracts the JPEG stream from a live view data phase and derives the AF coordinate / camera AF domain. */
 fun parseLiveViewFrame(raw: ByteArray): LiveViewFrame? {
     val jpeg = extractJpeg(raw) ?: return null
     fun be16(offset: Int): Int =
@@ -188,16 +228,104 @@ fun parseLiveViewFrame(raw: ByteArray): LiveViewFrame? {
         val dispH = be16(22)
         val centerX = be16(24)
         val centerY = be16(26)
+        val jpegW = be16(28)
+        val jpegH = be16(30)
         if (wholeW in 1..20000 && wholeH in 1..20000) {
-            if (dispW in 1..wholeW && dispH in 1..wholeH) {
-                val left = (centerX - dispW / 2).coerceIn(0, wholeW - dispW)
-                val top = (centerY - dispH / 2).coerceIn(0, wholeH - dispH)
-                return LiveViewFrame(jpeg, left, top, dispW, dispH, wholeW, wholeH)
+            val dispLeft = centerX - dispW / 2
+            val dispTop = centerY - dispH / 2
+            val displayUsable = dispW in 1..wholeW && dispH in 1..wholeH &&
+                dispLeft >= 0 && dispTop >= 0 && dispLeft + dispW <= wholeW && dispTop + dispH <= wholeH
+            val jpegUsable = jpegW in 1..wholeW && jpegH in 1..wholeH
+            val left: Int
+            val top: Int
+            val width: Int
+            val height: Int
+            when {
+                displayUsable -> {
+                    left = dispLeft
+                    top = dispTop
+                    width = dispW
+                    height = dispH
+                }
+                jpegUsable -> {
+                    // Headers without a display rect: the JPEG is centered inside the whole domain.
+                    left = (wholeW - jpegW) / 2
+                    top = (wholeH - jpegH) / 2
+                    width = jpegW
+                    height = jpegH
+                }
+                else -> {
+                    left = 0
+                    top = 0
+                    width = wholeW
+                    height = wholeH
+                }
             }
-            return LiveViewFrame(jpeg, 0, 0, wholeW, wholeH, wholeW, wholeH)
+            val cameraAf = parseActiveAfArea(raw, major, wholeW, wholeH, left, top, width, height)
+            return LiveViewFrame(jpeg, left, top, width, height, wholeW, wholeH, jpegW, jpegH, cameraAf)
         }
     }
     return LiveViewFrame.defaultDomain(jpeg)
+}
+
+/**
+ * Picks the camera's active AF area from the frame header (tracking > selected subject > subject > primary
+ * control > secondary control > first plausible) and converts it from whole-domain pixels into the displayed
+ * image domain. Stale slots whose boxes fall outside the whole domain are ignored.
+ */
+private fun parseActiveAfArea(
+    raw: ByteArray,
+    major: Int,
+    wholeW: Int,
+    wholeH: Int,
+    domainLeft: Int,
+    domainTop: Int,
+    domainW: Int,
+    domainH: Int,
+): NormalizedRect? {
+    if (raw.size < AF_AREA_OFFSET + AF_AREA_BYTES) return null
+    fun u8(offset: Int): Int = raw[offset].toInt() and 0xFF
+    fun u16(offset: Int): Int = ((raw[offset].toInt() and 0xFF) shl 8) or (raw[offset + 1].toInt() and 0xFF)
+    val maxAreas = if (major == 2) 64 else 42
+    val count = u8(44)
+    if (count !in 1..maxAreas) return null
+    val selected = u8(45)
+    val tracking = u8(46)
+    val afMode = u8(43)
+    val reliable = selected in 0 until count && selected <= 34 && tracking in 0..2
+    val areas = ArrayList<AfAreaRecord>(count)
+    for (i in 0 until count) {
+        val off = AF_AREA_OFFSET + i * AF_AREA_BYTES
+        if (off + AF_AREA_BYTES > raw.size) break
+        val w = u16(off)
+        val h = u16(off + 2)
+        val cx = u16(off + 4)
+        val cy = u16(off + 6)
+        if (w <= 0 || h <= 0) continue
+        if (cx - w / 2 < 0 || cy - h / 2 < 0 || cx + w / 2 > wholeW || cy + h / 2 > wholeH) continue
+        val role = if (!reliable) {
+            AfAreaRole.UNKNOWN
+        } else when (afMode) {
+            1 -> AfAreaRole.SUBJECT_DETECTION
+            2 -> if (i == selected && tracking == 2) AfAreaRole.TRACKING else AfAreaRole.SUBJECT_DETECTION
+            else -> if (i == selected) AfAreaRole.PRIMARY_CONTROL else AfAreaRole.SECONDARY_CONTROL
+        }
+        areas.add(AfAreaRecord(w, h, cx, cy, role, i))
+    }
+    if (areas.isEmpty()) return null
+    val active = areas.firstOrNull { it.role == AfAreaRole.TRACKING }
+        ?: areas.firstOrNull { it.role == AfAreaRole.SUBJECT_DETECTION && it.index == selected }
+        ?: areas.firstOrNull { it.role == AfAreaRole.SUBJECT_DETECTION }
+        ?: areas.firstOrNull { it.role == AfAreaRole.PRIMARY_CONTROL }
+        ?: areas.firstOrNull { it.role == AfAreaRole.SECONDARY_CONTROL }
+        ?: areas.first()
+    fun norm(value: Int, origin: Int, size: Int): Float = ((value - origin).toFloat() / size).coerceIn(0f, 1f)
+    val l = norm(active.centerX - active.width / 2, domainLeft, domainW)
+    val t = norm(active.centerY - active.height / 2, domainTop, domainH)
+    val r = norm(active.centerX + active.width / 2, domainLeft, domainW)
+    val b = norm(active.centerY + active.height / 2, domainTop, domainH)
+    if (r <= l || b <= t) return null
+    return NormalizedRect(l, t, r, b)
 }
 
 /**

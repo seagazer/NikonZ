@@ -296,6 +296,7 @@ class MockCamera:
         }
         self.live_view_on = False
         self.live_view_index = 0
+        self.af_area = None
         self.captures = 0
         self.movie_recording = False
         self.application_mode = 0
@@ -697,6 +698,7 @@ class MockCamera:
             if len(params) < 2:
                 self._respond(conn, tx, PARAMETER_NOT_SUPPORTED)
             else:
+                self.af_area = (int(params[0]), int(params[1]))
                 log(f"  remote AF area -> ({params[0]}, {params[1]})")
                 self._respond(conn, tx, OK)
             return
@@ -730,6 +732,13 @@ class MockCamera:
         struct.pack_into(">I", header, 12, len(jpeg))
         struct.pack_into(">HHHHHH", header, 16, 4000, 3000, 4000, 3000, 2000, 1500)
         struct.pack_into(">HH", header, 28, 1620, 1080)
+        # Echo the last ChangeAfArea as the camera's active AF area:
+        # 42 focusState, 43 afMode, 44 count, 45 selected, 46 tracking, 48+ (w, h, cx, cy).
+        if self.af_area is not None:
+            ax, ay = self.af_area
+            header[42] = 2
+            header[44] = 1
+            struct.pack_into(">HHHH", header, 48, 300, 240, ax, ay)
         return bytes(header) + jpeg
 
     def _add_capture(self):

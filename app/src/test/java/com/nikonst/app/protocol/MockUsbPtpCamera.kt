@@ -405,6 +405,14 @@ class MockUsbPtpCamera(
         be16(16, 4000); be16(18, 3000)
         be16(20, 4000); be16(22, 3000); be16(24, 2000); be16(26, 1500)
         be16(28, 1024); be16(30, 768)
+        lastAfArea?.let { (ax, ay) ->
+            header[42] = 2
+            header[43] = 0
+            header[44] = 1
+            header[45] = 0
+            header[46] = 0
+            be16(48, 300); be16(50, 240); be16(52, ax); be16(54, ay)
+        }
         return header + jpeg
     }
 

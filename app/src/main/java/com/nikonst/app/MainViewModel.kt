@@ -334,7 +334,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else null
                 if (apEndpoint != null && autoConnect) {
                     Log.i("NikonSt", "ap direct ${apEndpoint.host}:${apEndpoint.port} local=${apEndpoint.localAddress ?: "-"}")
-                    _discovery.update { it.copy(status = "检测到相机 Wi-Fi，正在直接连接 ${apEndpoint.addressLabel}…") }
+                    _discovery.update { it.copy(status = "检测到相机 Wi-Fi，正在直接连接相机…") }
                     pendingNavigateOnConnect = true
                     session.connect(apEndpoint, manualPairing = false)
                     val result = session.state.value
@@ -398,7 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val key = "${endpoint.host}:${endpoint.port}:${endpoint.source == "mdns"}"
         val already = _discovery.value.found.any { it.host == endpoint.host && it.port == endpoint.port }
         if (!already) {
-            _discovery.update { it.copy(found = it.found + endpoint, status = "发现相机 ${endpoint.addressLabel}") }
+            _discovery.update { it.copy(found = it.found + endpoint, status = "已发现相机") }
         }
         if (!autoConnect) return
         val state = session.state.value

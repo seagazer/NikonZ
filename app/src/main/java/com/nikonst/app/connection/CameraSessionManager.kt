@@ -122,7 +122,7 @@ class CameraSessionManager(
         // Remember the endpoint before opening so a failed attempt can be retried from the error card (USB
         // device ids are transient and have no persisted "last endpoint" entry).
         currentEndpoint = endpoint
-        _state.value = CameraState.Connecting(if (endpoint.isUsb) "正在连接 USB 相机…" else "正在连接 ${endpoint.host}:${endpoint.port}…")
+        _state.value = CameraState.Connecting(if (endpoint.isUsb) "正在连接 USB 相机…" else "正在连接相机…")
         log("connect start ${endpoint.logLabel} local=${endpoint.localAddress ?: "-"} manualPairing=$manualPairing link=${endpoint.link}")
         // Camera Wi-Fi AP / smart-device mode serves the standard PTP object model without host pairing, so try
         // GetDeviceInfo + media listing first. Only when listing is rejected (or returns an empty, unknown-mode list)
@@ -263,7 +263,7 @@ class CameraSessionManager(
                 } else if (dropped) {
                     "相机可能已退出 Wi-Fi 模式：请在相机上重新进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接，保持显示 SSID 的画面后再点重试。"
                 } else {
-                    "请确认手机已连接相机 Wi-Fi，且相机 IP 可达（常见 192.168.1.1:15740）后重试。"
+                    "请确认手机已连接相机 Wi-Fi，且相机处于 Wi-Fi 连接等待画面后重试。"
                 },
                 retryable = true,
             )

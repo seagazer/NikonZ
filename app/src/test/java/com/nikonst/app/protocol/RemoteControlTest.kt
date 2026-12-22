@@ -96,8 +96,151 @@ class RemoteControlTest {
         assertEquals(4000, bare.afWidth)
         assertEquals(3999 to 2999, bare.afCoord(1f, 1f))
         assertEquals(2000 to 1500, bare.afCoord(0.5f, 0.5f))
+        assertNull(bare.cameraAfArea)
 
         assertNull(parseLiveViewFrame(ByteArray(64) { 0x11 }))
+    }
+
+    private fun liveViewHeader(
+        jpegSize: Int,
+        major: Int = 2,
+        wholeW: Int = 6000,
+        wholeH: Int = 4000,
+        displayW: Int = 5400,
+        displayH: Int = 3600,
+        centerX: Int = 3000,
+        centerY: Int = 2000,
+        jpegW: Int = 1620,
+        jpegH: Int = 1080,
+        afMode: Int = 0,
+        selected: Int = 0,
+        tracking: Int = 0,
+        count: Int = 0,
+        areas: List<List<Int>> = emptyList(),
+    ): ByteArray {
+        val header = ByteArray(if (major == 1) 512 else 1024)
+        fun be16(off: Int, v: Int) {
+            header[off] = ((v ushr 8) and 0xFF).toByte()
+            header[off + 1] = (v and 0xFF).toByte()
+        }
+        fun be32(off: Int, v: Int) {
+            header[off] = ((v ushr 24) and 0xFF).toByte()
+            header[off + 1] = ((v ushr 16) and 0xFF).toByte()
+            header[off + 2] = ((v ushr 8) and 0xFF).toByte()
+            header[off + 3] = (v and 0xFF).toByte()
+        }
+        be16(0, major); be16(2, 0)
+        be32(8, header.size); be32(12, jpegSize)
+        be16(16, wholeW); be16(18, wholeH)
+        be16(20, displayW); be16(22, displayH); be16(24, centerX); be16(26, centerY)
+        be16(28, jpegW); be16(30, jpegH)
+        header[43] = afMode.toByte()
+        header[44] = count.toByte()
+        header[45] = selected.toByte()
+        header[46] = tracking.toByte()
+        areas.forEachIndexed { i, a ->
+            val off = 48 + i * 8
+            be16(off, a[0]); be16(off + 2, a[1]); be16(off + 4, a[2]); be16(off + 6, a[3])
+        }
+        return header
+    }
+
+    @Test
+    fun parseLiveViewFrame_mapsCameraAfAreaBackToDisplayDomain() {
+        val jpeg = MockNikonCamera.fakeJpeg(2048, "lv-af")
+        // v2 header: whole 6000×4000, display 5400×3600 centered 3000,2000 (left 300, top 200).
+        val header = liveViewHeader(
+            jpegSize = jpeg.size,
+            afMode = 0, selected = 0, tracking = 0, count = 1,
+            areas = listOf(listOf(300, 200, 4350, 2900)),
+        )
+        val frame = parseLiveViewFrame(header + jpeg)
+        assertNotNull(frame)
+        assertEquals(300, frame!!.afLeft)
+        assertEquals(200, frame.afTop)
+        assertEquals(5400, frame.afWidth)
+        assertEquals(3600, frame.afHeight)
+        assertEquals(4350 to 2900, frame.afCoord(0.75f, 0.75f))
+        assertEquals(300 to 200, frame.afCoord(0f, 0f))
+        assertEquals(5700 to 3800, frame.afCoord(1f, 1f))
+
+        val area = frame.cameraAfArea
+        assertNotNull(area)
+        // (4350-300)/5400 = (2900-200)/3600 = 0.75; width 300/5400, height 200/3600.
+        assertEquals(0.75f, area!!.centerX, 1e-4f)
+        assertEquals(0.75f, area.centerY, 1e-4f)
+        assertEquals(300f / 5400f, area.width, 1e-4f)
+        assertEquals(200f / 3600f, area.height, 1e-4f)
+    }
+
+    @Test
+    fun parseLiveViewFrame_picksActiveAfAreaAndRejectsStaleSlots() {
+        val jpeg = MockNikonCamera.fakeJpeg(1024, "lv-af-roles")
+        // Selected primary control area wins over an earlier secondary area.
+        val selectedPrimary = parseLiveViewFrame(
+            liveViewHeader(
+                jpegSize = jpeg.size,
+                afMode = 0, selected = 1, tracking = 0, count = 2,
+                areas = listOf(listOf(100, 100, 1000, 1000), listOf(200, 200, 4000, 3000)),
+            ) + jpeg
+        )!!
+        assertNotNull(selectedPrimary.cameraAfArea)
+        // Primary centered at (4000, 3000) → normalized ((4000-300)/5400, (3000-200)/3600).
+        assertEquals((4000f - 300f) / 5400f, selectedPrimary.cameraAfArea!!.centerX, 1e-4f)
+        assertEquals((3000f - 200f) / 3600f, selectedPrimary.cameraAfArea!!.centerY, 1e-4f)
+
+        // Tracking area beats subject detection when the camera reports tracking state.
+        val tracking = parseLiveViewFrame(
+            liveViewHeader(
+                jpegSize = jpeg.size,
+                afMode = 2, selected = 0, tracking = 2, count = 2,
+                areas = listOf(listOf(100, 100, 1000, 1000), listOf(200, 200, 4000, 3000)),
+            ) + jpeg
+        )!!
+        assertEquals((1000f - 300f) / 5400f, tracking.cameraAfArea!!.centerX, 1e-4f)
+
+        // A record whose box falls outside the whole domain is stale residue and ignored.
+        val staleOnly = parseLiveViewFrame(
+            liveViewHeader(jpegSize = jpeg.size, count = 1, areas = listOf(listOf(400, 200, 5900, 2000))) + jpeg
+        )!!
+        assertNull(staleOnly.cameraAfArea)
+
+        // Zero AF count / insane count → no camera AF area.
+        assertNull(parseLiveViewFrame(liveViewHeader(jpegSize = jpeg.size, count = 0) + jpeg)!!.cameraAfArea)
+        assertNull(parseLiveViewFrame(liveViewHeader(jpegSize = jpeg.size, count = 200) + jpeg)!!.cameraAfArea)
+    }
+
+    @Test
+    fun parseLiveViewFrame_fallsBackToJpegCenteredAndV1Domains() {
+        val jpeg = MockNikonCamera.fakeJpeg(1024, "lv-af-fallback")
+        // v1 header without a display rect: JPEG 1620×1080 is centered inside whole 6000×4000.
+        val header = liveViewHeader(
+            jpegSize = jpeg.size,
+            major = 1,
+            displayW = 0, displayH = 0, centerX = 0, centerY = 0,
+            count = 1, areas = listOf(listOf(300, 200, 3000, 2000)),
+        )
+        val frame = parseLiveViewFrame(header + jpeg)!!
+        assertEquals(2190, frame.afLeft)
+        assertEquals(1460, frame.afTop)
+        assertEquals(1620, frame.afWidth)
+        assertEquals(1080, frame.afHeight)
+        assertEquals(2190 to 1460, frame.afCoord(0f, 0f))
+        assertEquals(3810 to 2540, frame.afCoord(1f, 1f))
+        // Area centered at whole (3000, 2000) → centered in the JPEG-centered domain.
+        assertEquals(0.5f, frame.cameraAfArea!!.centerX, 1e-4f)
+        assertEquals(0.5f, frame.cameraAfArea!!.centerY, 1e-4f)
+
+        // Display rect partially outside the whole domain is unusable → same JPEG-centered fallback.
+        val badDisplay = parseLiveViewFrame(
+            liveViewHeader(
+                jpegSize = jpeg.size,
+                displayW = 5400, displayH = 3600, centerX = 100, centerY = 2000,
+                count = 0,
+            ) + jpeg
+        )!!
+        assertEquals(2190, badDisplay.afLeft)
+        assertEquals(1460, badDisplay.afTop)
     }
 
     @Test

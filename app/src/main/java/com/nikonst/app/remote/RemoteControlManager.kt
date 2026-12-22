@@ -6,6 +6,7 @@ import com.nikonst.app.connection.CameraSessionManager
 import com.nikonst.app.connection.CameraState
 import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.protocol.LiveViewFrame
+import com.nikonst.app.protocol.NormalizedRect
 import com.nikonst.app.protocol.PtpRc
 import com.nikonst.app.protocol.RemoteOpResult
 import com.nikonst.app.protocol.RemotePropertyState
@@ -28,7 +29,9 @@ enum class RemotePhase { IDLE, STARTING, LIVE, ERROR }
 
 /**
  * UI state of the remote-control module. [frame] is the latest decoded live view image; properties mirror
- * the camera's DevicePropDesc values; [focusPoint] is the normalized tap position shown as the AF box.
+ * the camera's DevicePropDesc values; [focusPoint] is the normalized tap position shown as the AF box until
+ * the frame header reports the camera's own focus point, which [cameraAfArea] carries (normalized to the
+ * displayed image content).
  */
 data class RemoteUiState(
     val phase: RemotePhase = RemotePhase.IDLE,
@@ -46,6 +49,7 @@ data class RemoteUiState(
     val selfTimerSeconds: Int = 0,
     val countdown: Int? = null,
     val focusPoint: Offset? = null,
+    val cameraAfArea: NormalizedRect? = null,
 ) {
     val liveViewActive: Boolean get() = phase == RemotePhase.STARTING || phase == RemotePhase.LIVE
 }
@@ -128,6 +132,7 @@ class RemoteControlManager(
                 busyProperty = null,
                 countdown = null,
                 focusPoint = null,
+                cameraAfArea = null,
             )
         }
         liveJob = scope.launch { runLiveView(gen) }
@@ -192,6 +197,7 @@ class RemoteControlManager(
                 busyProperty = null,
                 countdown = null,
                 focusPoint = null,
+                cameraAfArea = null,
             )
         }
     }
@@ -228,11 +234,17 @@ class RemoteControlManager(
                 if (res.frame != null) {
                     failures = 0
                     lastFrameDomain = res.frame
+                    val cameraAf = res.frame.cameraAfArea
                     val bmp = withContext(Dispatchers.Default) {
                         ThumbnailStore.decodeSampled(res.frame.jpeg, FRAME_MAX_DIM, 1)
                     }
                     if (bmp != null && gen == generation && entered) {
                         _state.update { it.copy(frame = bmp) }
+                    }
+                    // Mirror the camera's own AF point from the frame header so the drawn box follows the
+                    // camera (nearest AF grid point / subject detection) instead of the raw tap position.
+                    if (cameraAf != null && gen == generation && entered) {
+                        _state.update { it.copy(cameraAfArea = cameraAf) }
                     }
                     delay(FRAME_INTERVAL_MS)
                 } else if (res.code == PtpRc.OK) {
@@ -346,7 +358,7 @@ class RemoteControlManager(
         val gen = generation
         val nx = normalizedX.coerceIn(0f, 1f)
         val ny = normalizedY.coerceIn(0f, 1f)
-        _state.update { it.copy(focusing = true, focusPoint = Offset(nx, ny)) }
+        _state.update { it.copy(focusing = true, focusPoint = Offset(nx, ny), cameraAfArea = null) }
         scope.launch {
             val result = try {
                 session.remoteTouchFocus(nx, ny, lastFrameDomain)

@@ -246,6 +246,22 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **发现并修复（E2E 过程中）**：初始实现让取景框宽高比跟随每帧 JPEG（mock 循环播放不同宽高比的预览图），点击「录制」时取景框高度随帧变化导致按钮位置上下跳动、点击落空；改为**固定 3:2 取景框 + `ContentScale.Fit`**（真实相机实时取景帧宽高比固定，不依赖 mock 行为），并重新跑通最终构建全流程（截图 44 起为固定 3:2 取景框）。
 - **局限（L3，不越级）**：仅模拟器 + Python mock（实时取景帧为 mock 循环的真实预览 JPEG，非 Z6II 实时取景输出；`0x1016` 写入仅验证到自研 mock）；**未在真实 Z6II 上实测**遥控指令是否全部开放、实时取景帧率/分辨率、AF 框落点、快门双源接受度、录像前置条件与白平衡/模式标签（L4 挂起 P8/B7）。
 
+### 4.15 反馈第 7 轮（R24 / ADR-018）L2/L3 验证（2026-12-22 22:44–22:52）
+
+- **背景**：用户 2026-12-22 反馈 3 项：① 连接页 USB 相机卡片不显示 `USB 04...` / 尼康相机 / 高速传输，Wi‑Fi 连接不显示 IP/端口；② 遥控对焦时对焦框与相机实际对焦点不一致；③ 拍摄参数需点进二级菜单，改为可直接左右滚轮滑动调整。
+- **实现概要（ADR-018）**：
+  - 连接页：`UsbCameraCard` 移除副标题；`FoundCameraCard` 副标题仅保留来源标签；上次连接卡移除 `host:port` 行；`ConnectedCard` Wi‑Fi 不显示 host；`CameraSessionManager`/`MainViewModel`/`ConnectScreen` 文案去除 IP/端口（「正在连接相机…」「检测到相机 Wi‑Fi，正在直接连接相机…」「已发现相机」、失败提示与三步引导）。
+  - 对焦：`protocol/RemoteControl.kt` 新增 `NormalizedRect`、`LiveViewFrame.jpegWidth/jpegHeight/cameraAfArea`；`parseLiveViewFrame` 按 v1/v2 帧头解析 display/JPEG 域与 AF 区块（43–46 + 48 起 4×u16，上限 42/64，whole 域越界槽位丢弃，角色优先级 跟踪 > 选中主体 > 主体 > 主控制 > 次控制），显示域不可用回退 JPEG 居中域 → whole 域 → 默认 4000×3000；`RemoteControlManager` 每帧回显 `cameraAfArea`，点击先清空回显并画点击点；`RemoteControlScreen` 用 `fitRect` 将点击仅在 `ContentScale.Fit` 实际显示图像区归一化（黑边忽略），优先用 `AfBoxOverlay` 绘制相机回显区域（最小 36 dp），无回显回退 44 dp 点击框。
+  - 参数：删除 `PropertyRow`/`PropertyPickerSheet`，改为 `PropertyWheelRow` + `ParameterWheel`（`LazyRow` 104 dp 固定选项、对称 `contentPadding` 居中、`rememberSnapFlingBehavior` 按中心吸附、居中项胶囊高亮/相邻淡显、仅在滚动停止且值不同于当前值时写入、busy 禁用+行尾 16 dp 进度、`currentIndex/busy` 变化回中、合成首项兼容枚举外的相机当前值）。
+  - 模拟相机：`MockNikonCamera`/`MockUsbPtpCamera`/`tools/mock_camera/mock_camera.py` 在 `ChangeAfArea` 后于帧头回显活动 AF 区域。
+- **构建与单测（L2/L3）**：`./gradlew :app:testDebugUnitTest` **70/70** 通过（新增 3 项：display 域 AF 回显换算与 `afCoord` 互逆、角色优先级/越界槽位/计数校验、v1 无 display 的 JPEG 居中域回退；`RemoteControlIntegrationTest` 断言 `touchFocus` 后下一帧 `cameraAfArea` 中心）；`assembleDebug` 成功：`app-debug.apk` **64,818,632** 字节，SHA-256 `bdca5023da90300ace6ac204f9234269ef3c7374a3fc1c589ad01d0c981911c9`；`lintDebug` 0 errors / 14 warnings / 1 hint。
+- **模拟器 E2E（L3）**：Pixel_10（Android 17，1080×2424，headless）+ `python3 tools/mock_camera/mock_camera.py --port 15740 --verbose --reset-pairing`；`pm clear` 后启动自动连接 `10.0.2.2:15740`：
+  - 连接页已连接卡仅「Z 8 (Mock) / 标准 PTP 模式 / 已连接」；断开后发现的设备卡副标题仅「Wi‑Fi 扫描」、状态「已发现相机」、引导卡不再出现 `192.168.1.1:15740`（截图 54 `screenshots/54-connect-no-ip-port.png`）。
+  - 重连后进入「遥控」：实时取景约 10 fps；6 项参数全部为行内滚轮（拍摄模式 A 光圈优先、快门 1/125、光圈 f/4、ISO 800、+0.0 EV、自动 居中胶囊高亮，左右相邻项淡显；进入页面期间 mock 无任何 `SetDevicePropValue`）；慢速左滑快门速度轮 1/125→1/100：`0x500d -> 100` + `0xd100 -> 65636` 单次写入并整组重读；左滑光圈轮 f/4→f/8：`0x5007 -> 800`；点选 ISO 右侧项 ISO 800→ISO 1600：`0x500f -> 1600`；左滑白平衡 自动→日光：`0x5005 -> 4`（截图 55/57/58）。
+  - 对焦：点击取景黑边 `(120,600)` 无 `NikonChangeAfArea`；点击 `(540,620)` 下发 `(2000,1400)`；同一屏幕点 `(800,620)` 跨不同宽高比帧多次点击依次下发 `(3044,1400)`、`(3376,1400)`、`(3046,1400)`，与按 fit 显示矩形预测值一致（旧实现统一按整框算成 3044）；mock 帧头回显活动 AF 区域后对焦框绘于回显位置（中心与点击一致，最小 36 dp，截图 56 `screenshots/56-remote-focus-camera-echo.png`）。
+- **发现并修复（E2E 过程中）**：首版 `ParameterWheel` 用 `viewportWidthPx/2` 对比 `LazyListItemInfo.offset` 判居中，但 LazyList 的 item offset 相对内容起点（content padding 之后），导致初始状态误判后一项居中并立即误写 `0x500E -> 4` 且高亮错位；改为按内容坐标 `itemWidthPx/2`（居中项 offset≈0）判定后复测初始无写、高亮居中正确。
+- **局限（L3，不越级）**：真实 Z6II 上 `0x9205` 落点与机身 AF 框是否重合、帧头 AF 区块实际版式/取值（若不匹配会自动回退点击点框，需记录真实帧头调整）、行内滚轮在真机 PTP 写入耗时下的禁用/回弹观感均未实测（L4 挂起 P8）；USB 相机卡片无 VID/PID 副标题仅编译/代码评审验证（模拟器无 USB PTP 相机）；仅浅色主题与模拟器字体验证滚轮视觉。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -265,9 +281,11 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 
 | **首页顶部留白过多 / 手动 IP 入口冗余 / 关于页缺开发者信息** | 用户 2026-12-22 反馈；截图 38 显示状态栏与「连接相机」间大段空白且「连接尼康相机」大标题重复；连接页存在「手动输入相机 IP」按钮与对话框 | `Scaffold` 默认 systemBars padding 与 `TopAppBar` 自带状态栏 inset 叠加形成双重顶部留白；连接页叠放 TopAppBar 与大标题；关于区仅应用名/版本 | 连接页紧凑单头部（`statusBarsPadding` + 标题/设置按钮 + 副标题）；`Scaffold` `contentWindowInsets=0`；删除手动 IP 按钮/Dialog/VM 方法与全部相关文案；关于区新增开发者 seagazer/主页 github.com/seagazer/联系方式 lifeflowon@gmail.com（可点击） | L2/L3：编译、58/58 测试、模拟器断开态/设置面板截图 42–43（§4.13）；真机外观待确认 |
 | **遥控取景框随帧尺寸跳动导致按钮点击错位** | 模拟器 + Python mock 验证遥控时，点击「录制」多次未触发（mock 日志无 `NikonStartMovieRecInCard`），截图显示取景框高度与按钮位置随 mock 循环的不同宽高比预览帧变化 | 初始实现每帧更新 `frameAspect` 并让取景框 `aspectRatio(frameAspect)`；真实相机实时取景比例固定但 mock 循环多比例预览图，暴露了布局不稳定 | `RemoteUiState` 移除动态 `frameAspect`，取景框固定 3:2 + `ContentScale.Fit`（`RemoteControlScreen`），`RemoteControlManager` 只更新帧位图；重新构建后录制/自拍/快门点击全部命中（截图 44–53，最终构建） | L2/L3：67/67 测试、lint 0 errors、模拟器最终构建 E2E 通过（§4.14）；真实 Z6II 待 L4（P8） |
+| **反馈 7 项：连接页信息冗余 / 遥控对焦框与相机实际对焦点不一致 / 拍摄参数需进二级菜单** | 用户 2026-12-22 反馈；连接页发现卡/已连接卡显示 IP·端口，USB 卡显示 `USB VVVV:PPPP · 尼康相机 · 高速传输`；遥控点击把 `ContentScale.Fit` 黑边计入归一化且只画点击点、不反映相机帧头 AF 回显；参数需点开 BottomSheet | ① 工程信息（IP/端口/VID:PID）直接展示在用户界面；② 帧头 AF 区块与相机实际对焦区域未读取；③ 二级选择面板路径长 | ADR-018：连接页卡片/状态/引导/失败提示去除 IP、端口与 USB 副标题；`fitRect` 仅在显示图像区归一化（黑边忽略）；帧头解析 AF 区块（v1/v2、角色优先级、whole→display 换算）并优先按相机回显画框（最小 36 dp），无回显回退点击点；参数改行内 `LazyRow` 滚轮（居中吸附、停止后写入、忙时禁用+进度、失败回弹） | L2/L3：70/70 测试、lint 0 errors、模拟器 + mock E2E（截图 54–58，`logs/feedback7-*`，§4.15）；真实 Z6II 对焦框对齐/滚轮手感待 L4（P8） |
 
 ## 6. 未验证 / 限制（不得越级声称）
 
+- **反馈 7 项构建（R24/ADR-018，2026-12-22）仅有 L2/L3 证据**：`assembleDebug` 64,818,632 字节（SHA-256 `bdca5023…`）、70/70 JVM 测试、lint 0 errors、Pixel_10 模拟器 + Python mock E2E（截图 54–58、`logs/feedback7-*`，§4.15）通过；**真实 Z6II 上点击落点与机身 AF 框是否重合、实时取景帧头 AF 区块实际版式/取值、行内滚轮在真机写入耗时下的观感均未实测（L4 挂起 P8）**；USB 卡片去副标题仅代码/编译验证。
 - **遥控控制模块（R23/ADR-017，2026-12-22）仅有 L2/L3 证据**：`assembleDebug` 64,519,668 字节（SHA-256 `52730f40f846ac97e36fd77458bc6ab4c55f0fdb14e4b8e8ef3c4f4e71b5a628`）、67/67 JVM 测试、lint 0 errors、Pixel_10 模拟器 + Python mock 最终构建 E2E（截图 44–53、`logs/remote-e2e-*`，§4.14）通过；**真实 Z6II 相机 Wi‑Fi AP / USB 下实时取景（`0x9201/0x9203/0x9202`）、触摸对焦（`0x9205`+`0x90C1`）、快门（`0x9207`/`0x100E`）、属性读写（`0x1014/0x1015/0x1016` data-out）与 `0xD100` 双源快门、录像（`0x9435`+`0x920A/0x920B`）是否可用、帧率/分辨率、坐标精度与标签映射均未实测（L4 挂起 P8/B7，见 `real-camera-checklist.md` §8）**；调研依据 E14/E15 为官方说明与社区公开实现，未对 SnapBridge 抓包。
 - **USB 连接（R22/ADR-016，2026-12-22）仅有 L2/L3 证据**：`assembleDebug` 63,710,117 字节（SHA-256 `f42b0799…`）、58/58 JVM 测试、lint 0 errors、模拟器连接页 USB 入口/提示/引导（截图 38–41）与 Wi‑Fi mock 回归通过（§4.12）；**真实 Z6II + 真机手机的 USB 枚举、系统授权、`claimInterface(force=true)`、0x1008 列表耗时、0x90C4/0x101B/0x9431 真机行为、USB 吞吐（P7）、拔出/传输中断线重连均未实测（L4 挂起 P7/B6）**；模拟器无法直通 USB PTP 相机，`UsbCameraManager` 真机路径仅 L1/L2。
 - **反馈 6 构建（反馈 3 项）待真机复测**：ADR-015 构建（63,603,365 字节，SHA-256 `7957e53f702dabce…`；E2E 用 `867fd70e…` 构建，差异仅一处入口取消检查）的快预览/后台原图升级/全分辨率放大/滑动取消/本地高清/完整 EXIF 仅在模拟器（Pixel_10 + 2 MB/s 临时 mock + 真实 Z6II JPEG 与真机布局 NEF 样本）验证（§4.11，L3）；真实 Z6II 相机 AP 上的预览返回耗时、内存与观感待用户在真机确认；真机 NEF 未用用户自拍文件实测（用 raw.pixls.us 同型号样本验证结构）。

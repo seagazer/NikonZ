@@ -49,6 +49,13 @@ class RemoteControlIntegrationTest {
             assertTrue(rc.touchFocus(0.25f, 0.5f, frame.frame).ok)
             assertEquals(1000 to 1500, mock.lastAfArea)
             assertTrue(mock.afDriveCount >= 1)
+            // The next frame's header echoes the camera's active AF area in the display domain.
+            val afEcho = rc.fetchLiveView()
+            assertTrue(afEcho.ok)
+            val afArea = afEcho.frame!!.cameraAfArea
+            assertNotNull(afArea)
+            assertEquals(0.25f, afArea!!.centerX, 1e-3f)
+            assertEquals(0.5f, afArea.centerY, 1e-3f)
 
             // Exposure properties from DevicePropDesc + vendor shutter.
             val props = rc.loadProperties().associateBy { it.title }

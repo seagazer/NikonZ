@@ -183,15 +183,10 @@ fun ConnectScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "上次连接：${lastEndpoint.displayName ?: lastEndpoint.host}",
+                                    "上次连接：${lastEndpoint.displayName ?: "相机"}",
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "${lastEndpoint.host}:${lastEndpoint.port}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
@@ -294,7 +289,7 @@ private fun ConnectedCard(vm: MainViewModel, state: CameraState.Connected) {
                                     AccessMode.UNKNOWN -> "连接模式待刷新"
                                 }
                             )
-                            append(" · ").append(if (state.endpoint.isUsb) "USB 连接" else state.endpoint.host)
+                            if (state.endpoint.isUsb) append(" · USB 连接")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -486,7 +481,7 @@ private fun FoundCameraCard(endpoint: CameraEndpoint, enabled: Boolean, onClick:
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "IP ${endpoint.host}:${endpoint.port} · ${sourceLabel(endpoint.source)}",
+                    sourceLabel(endpoint.source),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -541,15 +536,6 @@ private fun UsbCameraCard(device: UsbCameraDevice, enabled: Boolean, pending: Bo
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "USB %04X:%04X · %s · 高速传输".format(
-                        device.vendorId,
-                        device.productId,
-                        if (device.isNikon) "尼康相机" else "PTP 相机",
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (pending) {
@@ -613,7 +599,7 @@ private fun GuideCard() {
             Spacer(Modifier.height(14.dp))
             GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
             GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
-            GuideStep("3", "打开 NikonSpeed 自动连接", "回到本 App 会自动发现并连接相机（常见地址 192.168.1.1:15740）。若未自动发现，点击「搜索相机」。")
+            GuideStep("3", "打开 NikonSpeed 自动连接", "回到本 App 会自动发现并连接相机。若未自动发现，点击「搜索相机」。")
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
