@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -73,7 +74,6 @@ fun NikonStRoot(vm: MainViewModel) {
         val transferSnap by vm.transferSnapshot.collectAsStateWithLifecycle()
         val selection by vm.selection.collectAsStateWithLifecycle()
         val filter by vm.mediaFilter.collectAsStateWithLifecycle()
-        val showManualIp by vm.showManualIp.collectAsStateWithLifecycle()
         val showSettings by vm.showSettings.collectAsStateWithLifecycle()
         val usbCameras by vm.usbCameras.collectAsStateWithLifecycle()
         val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
@@ -119,6 +119,9 @@ fun NikonStRoot(vm: MainViewModel) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.background,
+                    // Each tab draws its own TopAppBar (which applies the status bar inset); avoiding the
+                    // Scaffold's default system-bar padding here prevents a double top gap.
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         val connected = sessionState as? CameraState.Connected
@@ -148,7 +151,6 @@ fun NikonStRoot(vm: MainViewModel) {
                 is CameraState.PairingRequired, is CameraState.PairingConfirming -> PairingDialog(vm, sessionState)
                 else -> Unit
             }
-            if (showManualIp) ManualIpDialog(vm)
             if (showSettings) SettingsSheet(vm)
         }
     }

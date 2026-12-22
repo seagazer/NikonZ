@@ -12,7 +12,6 @@ import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.discovery.LocalSubnet
-import com.nikonst.app.discovery.SubnetMath
 import com.nikonst.app.discovery.WifiNetworks
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
@@ -149,11 +148,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pairingError = MutableStateFlow<String?>(null)
     val pairingError: StateFlow<String?> = _pairingError.asStateFlow()
-
-    private val _showManualIp = MutableStateFlow(false)
-    val showManualIp: StateFlow<Boolean> = _showManualIp.asStateFlow()
-    private val _manualIpError = MutableStateFlow<String?>(null)
-    val manualIpError: StateFlow<String?> = _manualIpError.asStateFlow()
 
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
@@ -294,7 +288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _discovery.update { it.copy(subnets = subnets) }
                 if (subnets.isEmpty()) {
-                    _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或手动输入相机 IP") }
+                    _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi") }
                 }
                 // Camera Wi-Fi AP primary path: dial the camera's Wi-Fi gateway with the real PTP/IP handshake.
                 // A bare TCP probe (as subnet scanning does) can hold a Nikon body's single PTP/IP client slot, after
@@ -424,33 +418,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val fresh = _usbCameras.value.firstOrNull { it.deviceId == target.deviceId } ?: target
             connectTo(usbCamera.endpointFor(fresh))
         }
-    }
-
-    fun openManualIpDialog() {
-        _manualIpError.value = null
-        _showManualIp.value = true
-    }
-
-    fun closeManualIpDialog() {
-        _showManualIp.value = false
-        _manualIpError.value = null
-    }
-
-    fun submitManualIp(hostInput: String, portInput: String) {
-        val host = hostInput.trim()
-        if (SubnetMath.parseIp(host) == null) {
-            _manualIpError.value = "请输入有效的 IPv4 地址，例如 192.168.1.1"
-            return
-        }
-        val port = portInput.trim().toIntOrNull() ?: 15740
-        if (port !in 1..65535) {
-            _manualIpError.value = "端口应在 1–65535 之间（默认 15740）"
-            return
-        }
-        val local = SubnetMath.localAddressForHost(host, discoveryClient.localSubnets())
-        _showManualIp.value = false
-        _manualIpError.value = null
-        connectTo(CameraEndpoint(host = host, port = port, localAddress = local, source = "manual"))
     }
 
     fun retryLastOrScan() {

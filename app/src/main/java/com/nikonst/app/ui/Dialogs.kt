@@ -1,5 +1,6 @@
 package com.nikonst.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -238,65 +242,12 @@ fun PairingDialog(vm: MainViewModel, state: CameraState) {
     }
 }
 
-@Composable
-fun ManualIpDialog(vm: MainViewModel) {
-    val error by vm.manualIpError.collectAsStateWithLifecycle()
-    val suggestion = remember { vm.lastEndpoint.value?.host ?: "192.168.1.1" }
-    var host by rememberSaveable { mutableStateOf(suggestion) }
-    var port by rememberSaveable { mutableStateOf("15740") }
-
-    AlertDialog(
-        onDismissRequest = vm::closeManualIpDialog,
-        icon = { Icon(Icons.Rounded.Router, contentDescription = null) },
-        title = { Text("手动输入相机 IP") },
-        text = {
-            Column {
-                Text(
-                    "输入相机在 Wi-Fi 中的 IPv4 地址。手机连接相机自身 Wi-Fi 时常见为 192.168.1.1；也可在相机的网络设置/连接信息中查看。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it.trim() },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("相机 IP 地址") },
-                    placeholder = { Text("例如 192.168.1.1") },
-                    singleLine = true,
-                    isError = error != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("PTP/IP 端口") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { vm.submitManualIp(host, port) }),
-                )
-                if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { vm.submitManualIp(host, port) }) { Text("连接") }
-        },
-        dismissButton = {
-            TextButton(onClick = vm::closeManualIpDialog) { Text("取消") }
-        },
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(vm: MainViewModel) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
     var cacheBytes by remember { mutableStateOf(vm.thumbCacheBytes()) }
 
     ModalBottomSheet(
@@ -386,6 +337,42 @@ fun SettingsSheet(vm: MainViewModel) {
                         }
                     }
                 },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            ListItem(
+                headlineContent = { Text("开发者") },
+                supportingContent = { Text("seagazer") },
+                leadingContent = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            ListItem(
+                headlineContent = { Text("主页") },
+                supportingContent = { Text("github.com/seagazer") },
+                leadingContent = { Icon(Icons.Rounded.Public, contentDescription = null) },
+                trailingContent = {
+                    Icon(
+                        Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri("https://github.com/seagazer") } },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            ListItem(
+                headlineContent = { Text("联系方式") },
+                supportingContent = { Text("lifeflowon@gmail.com") },
+                leadingContent = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                trailingContent = {
+                    Icon(
+                        Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier.clickable { runCatching { uriHandler.openUri("mailto:lifeflowon@gmail.com") } },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
             Text(

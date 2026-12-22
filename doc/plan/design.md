@@ -30,7 +30,7 @@
 ```
 ┌──────────────────────────── Compose UI (MD3) ────────────────────────────┐
 │ ConnectScreen  CameraGalleryScreen  TransferScreen  LocalScreen  Viewer │
-│ Dialogs: PairingDialog / ManualIpDialog / SettingsSheet                  │
+│ Dialogs: PairingDialog / SettingsSheet                                   │
 └───────────────▲───────────────────────────────▲────────────────────────┘
                 │ StateFlow / 事件               │ StateFlow
         ┌───────┴─────────┐             ┌───────┴─────────┐
@@ -85,8 +85,7 @@
 1. 枚举 `NetworkInterface`：跳过 loopback、`rmnet/ccmni/pdp/clat/dummy/tun/ppp/sit/ip6tnl/v4-*`、link-local；支持 `/24`–`/30`，前缀 `<24` 截为 `/24`，每网段最多 254 地址。接口优先级：`ap*/softap*/swlan*` → `wlan*/wifi*` → `eth*/usb*/rndis*` → 其他（`SubnetMath`，单测覆盖）。
 2. **相机 AP 主路径（ADR-012，优先）**：`WifiNetworks.cameraApEndpoint` 通过 `ConnectivityManager.getAllNetworks()` 枚举 `TRANSPORT_WIFI` 网络（`LinkProperties` 取 IPv4/前缀与默认网关），对未 `NET_CAPABILITY_VALIDATED`（相机 AP 无互联网）或 SSID 以 `NIKON` 开头的链路，直接得到 `CameraEndpoint(host=网关, 15740, localAddress=本机 IPv4, source="ap-gateway")`；网关不在子网或无网关但本机为 `192.168.1.x` 时取 `192.168.1.1`（`SubnetMath.cameraApGateway`）。`MainViewModel.startScan` 对该端点**直接调用真实 PTP/IP 握手**（不扫描、不做裸 TCP 探测），成功后进入相册；只有网关 TCP 未建立（`ECONNREFUSED`/连接超时/`failed to connect to`）才回退 mDNS + 子网扫描；TCP 已建立但握手失败时不扫描（避免裸探测占用相机唯一 PTP/IP 客户端槽位，ADR-012）。
 3. 回退：并行启动 NSD `_ptp._tcp.` 与 `_nikon._tcp.`（过滤 link-local/本机地址、获取 MulticastLock；解析端点用 `SubnetMath.localAddressForHost` 取匹配 Wi‑Fi 源地址）；并对每个候选地址用 `Socket.connect(host, 15740, timeout=250ms)` 探测（48 并发；socket 优先由 `WifiNetworks.socketFactoryForLocalAddress` 返回的 Wi‑Fi Network SocketFactory 创建，无则绑定 `localIp` 源地址）；命中首个开放端口即返回 `CameraEndpoint(source="scan")`。回退扫描只用于有互联网的路由器/STA 兼容场景或网关无 PTP 服务时。
-4. 手动 IP：校验 IPv4 与端口；用 `SubnetMath.localAddressForHost` 匹配本机子网源地址；否则不绑定。上次端点/手动 IP 直接走真实握手。
-5. 自动连接：App 初始启动自动连接（相机 AP 直连网关，或回退发现后的第一个端点）；失败后保底手动点卡片/「上次连接」/手动 IP。手动断开后回到连接页不自动扫描/重连。
+4. 自动连接：App 初始启动自动连接（相机 AP 直连网关，或回退发现后的第一个端点）；失败后保底手动点卡片/「上次连接」/「搜索相机」（2026-12-22 起不再提供手动输入 IP 入口）。手动断开后回到连接页不自动扫描/重连。
 
 ### 3.2 连接与握手（`PtpIpConnection.open`）
 
@@ -129,7 +128,7 @@
    - `close(closeSession)`：尽力（150 ms 抢锁、800 ms 超时）发 `CloseSession` 后关闭管道；`failLink` 保证 `onLinkLost` 只回调一次；`notifyExternalLinkLost(reason)` 供拔出广播调用。
 4. **会话编排（`CameraSessionManager`）**：`PtpTransport` 抽象取代 `PtpIpConnection` 字段；`connect()` 整体在 `Dispatchers.IO` 上执行（关闭旧传输/在途 `bulkTransfer` 绝不阻塞主线程；USB 拔出事件收集也切到 IO）。`createTransport` 按 `endpoint.isUsb` 构造 `PtpUsbConnection(pipe, guid=UsbCameraIdentity.guid(vid,pid,serial ?: displayName ?: deviceName), cameraName=displayName, host=deviceName, onLinkLost=handleLinkLost)` 或原 `PtpIpConnection`；`openTransport` 统一重试一次（InitFail 不重试、SESSION_ALREADY_OPEN 换新管道重试）。USB 连接跳过 `0x952B` 配对探测/配对重开会话分支、不写配对记录与「上次连接」、`rePair`/`rePairFailed` 等价重连；`currentEndpoint` 在连接开始即记录，失败卡「重试连接」对 USB 重新打开同一端点；`handleLinkLost`/`refresh`/`reconnectForTransfer` 失败提示按 `endpoint.isUsb` 切换为 USB 排查文案；`onUsbDeviceDetached(deviceId)` 匹配当前 USB 端点时通知传输层断链，**显式拔出立即置 Failed（USB 提示，不空转 4 次重连）**，传输 I/O 中断仍走既有自动重连（设备仍在可恢复）。`WiFiPerfLock` 仅在当前会话端点非 USB 时持有（传输/重连期间按 `session.lastEndpoint` 判定，断线重连不提前释放）。
 5. **媒体与传输复用**：`NikonCameraClient(val transport: PtpTransport)` 的列表/缩略图/方向/查看器/下载逻辑零改动即适用于 USB：标准优先（`0x9805` → `0x1008` + 目录递归）→ 直读兜底（`0x9434/0x9421/0x9431`）；`0x90C4`→`0x100A`→`0x9530`；`0x101B`（8 MB）→`0x9431`→`0x1009`；查看器 256 KB/512 KB 头 + 区间读 + 1 MB 分块升级；`TransferEngine` 队列/暂停/取消/续传/批次汇总完全复用。
-6. **连接页（`ConnectScreen`）**：标题「连接尼康相机」+ 副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」；按钮顺序 搜索相机（Wi‑Fi）/ 手动输入相机 IP / **USB 连接相机**（等待授权时显示进度与「等待 USB 授权…」）；检测到 USB 相机时在「USB 相机」分区显示卡片（USB 图标、设备名、「USB VID:PID · 尼康相机/PTP 相机 · 高速传输」、右侧「USB 连接」/等待授权），点击按 deviceId 连接；无设备点击按钮弹 Snackbar「未检测到 USB 相机：…」；引导卡保留 Wi‑Fi 三步并在分隔线下新增「USB 有线连接（更快）」说明与三步（连接数据线 / 打开相机电源、如有 USB 菜单选 MTP/PTP / 在 App 中授权连接）；已连接卡对 USB 显示「标准 PTP 模式 · USB 连接」，底部提示改为保持数据线与相机开机；失败卡对 USB 隐藏「重新配对」与「重新搜索」。
+6. **连接页（`ConnectScreen`）**：紧凑头部（`statusBarsPadding` 后单行标题「连接相机」+ 右侧设置按钮，下一行副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」；不再叠放 TopAppBar 与大标题）；按钮顺序 搜索相机（Wi‑Fi）/ **USB 连接相机**（等待授权时显示进度与「等待 USB 授权…」）；检测到 USB 相机时在「USB 相机」分区显示卡片（USB 图标、设备名、「USB VID:PID · 尼康相机/PTP 相机 · 高速传输」、右侧「USB 连接」/等待授权），点击按 deviceId 连接；无设备点击按钮弹 Snackbar「未检测到 USB 相机：…」；引导卡保留 Wi‑Fi 三步并在分隔线下新增「USB 有线连接（更快）」说明与三步（连接数据线 / 打开相机电源、如有 USB 菜单选 MTP/PTP / 在 App 中授权连接）；已连接卡对 USB 显示「标准 PTP 模式 · USB 连接」，底部提示改为保持数据线与相机开机；失败卡对 USB 隐藏「重新配对」与「重新搜索」。
 7. **模拟器/测试**：`MockUsbPtpCamera` 实现 `PtpUsbPipe` 与 Z6II 风格操作集（可配 `propListSupported`、`standardPartialEnabled`、`inChunkSize`、`failNextDataAfter`、`forceNextSessionAlreadyOpen`）；`PtpUsbConnectionTest` 9 项覆盖第 3/4/5 条的主要路径与错误分支（见验收 A13）。
 
 ## 4. 媒体路径设计（`NikonCameraClient`）
@@ -227,7 +226,7 @@ chunked(method):
 
 | 页签 | 关键内容 | 关键交互 |
 |---|---|---|
-| 连接 | 底部页签图标：连接 `WifiTethering`、相机 `PhotoCamera`（相机机身造型）、传输 `SwapVert`、本地 `PhotoLibrary`（图库叠片造型，与相机图标区分）。标题区「连接尼康相机」/「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」；状态卡（Connected/Busy/Failed；USB 连接显示「标准 PTP 模式 · USB 连接」）；搜索相机 / 手动 IP（默认预填 `192.168.1.1` 或上次端点）/ **USB 连接相机**（等待授权时进度）；USB 相机卡片（检测到 PTP USB 设备时）；上次连接卡；发现设备卡（Wi‑Fi）；扫描进度+网段 Chip；引导卡（Wi‑Fi 三步 + 「USB 有线连接（更快）」说明与三步） | 自动扫描（Wi‑Fi）；点卡片/连接；USB 授权弹窗后自动连接；失败重试/重搜（USB 不显示重新配对）；设置齿轮 |
+| 连接 | 底部页签图标：连接 `WifiTethering`、相机 `PhotoCamera`（相机机身造型）、传输 `SwapVert`、本地 `PhotoLibrary`（图库叠片造型，与相机图标区分）。紧凑头部「连接相机」+ 设置按钮 / 副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」（[`NikonStRoot`](NikonStRoot) 的 Scaffold `contentWindowInsets=0`，状态栏 inset 仅由各页 TopAppBar / 连接页 `statusBarsPadding` 处理一次）；状态卡（Connected/Busy/Failed；USB 连接显示「标准 PTP 模式 · USB 连接」）；搜索相机 / **USB 连接相机**（等待授权时进度）；USB 相机卡片（检测到 PTP USB 设备时）；上次连接卡；发现设备卡（Wi‑Fi）；扫描进度+网段 Chip；引导卡（Wi‑Fi 三步 + 「USB 有线连接（更快）」说明与三步） | 自动扫描（Wi‑Fi）；点卡片/连接；USB 授权弹窗后自动连接；失败重试/重搜（USB 不显示重新配对）；设置齿轮 |
 | 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标；已下载项覆盖半透明灰黑遮罩（勾标、角标、选择圈在遮罩之上） | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
 | 传输 | TopAppBar（标题 + 「本次传输 x / y 项」）；本次批次汇总卡（速度/状态/批次进度条/完成计数/正在下载或已暂停文件）；筛选 Chip（全部/进行中/未完成/已完成）；任务卡（缩略图、状态行、进度条、字节，进行中/排队显示暂停+取消，已暂停显示继续+取消，失败显示清除+重试，已完成显示移除记录） | 暂停/继续/取消并清理/重试/移除记录；重试全部失败；清除已结束；点已完成→本地查看器 |
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
@@ -237,7 +236,7 @@ chunked(method):
 - 配对弹窗：数字形态（标题、相机名、说明、4 位数字输入、错误提示、取消/确认配对）；确认中显示 spinner + 阶段文案 + 「取消配对」；相机形态显示相机文本（等宽字体卡片）+ 「我已在相机确认」。
 - 连接失败卡：`needsReset` 提示重建相机配置；有上次端点时提供「重试连接」「重新配对」「重新搜索」，无端点时提供「重新搜索」。
 - 去重与手动断开：已下载（完成任务或本地同名同大小副本）的照片在批量/单张下载时自动跳过并提示；手动断开后不自动扫描/重连，回到连接页仅显示搜索/上次连接/发现卡片。
-- 设置底部面板（MD3，ADR-014）：标题「设置」+ 分区小标题（titleSmall / primary）+ `ListItem` 列表。**外观**：`SingleChoiceSegmentedButtonRow` + `SegmentedButton`（跟随系统 / 浅色 / 深色，选中带勾选图标；选择立即生效并写入 `SharedPreferences.theme_mode`，`NikonStRoot` 据此切换 `NikonStTheme` 与状态栏明暗）。**存储**：`ListItem`「下载文件路径」副标题等宽 `内部存储/Pictures/NikonST`；`ListItem`「缓存管理」副标题「缩略图缓存已占用 X」+ `FilledTonalButton`「清理」。**关于**：`ListItem` NikonSpeed / 版本（`BuildConfig.VERSION_NAME`）+ 说明与第三方声明正文。已删除：本机名称编辑、GUID 展示/重置、连接方式、相机热点速度、传输策略。
+- 设置底部面板（MD3，ADR-014）：标题「设置」+ 分区小标题（titleSmall / primary）+ `ListItem` 列表。**外观**：`SingleChoiceSegmentedButtonRow` + `SegmentedButton`（跟随系统 / 浅色 / 深色，选中带勾选图标；选择立即生效并写入 `SharedPreferences.theme_mode`，`NikonStRoot` 据此切换 `NikonStTheme` 与状态栏明暗）。**存储**：`ListItem`「下载文件路径」副标题等宽 `内部存储/Pictures/NikonST`；`ListItem`「缓存管理」副标题「缩略图缓存已占用 X」+ `FilledTonalButton`「清理」。**关于**：`ListItem` NikonSpeed / 版本（`BuildConfig.VERSION_NAME`）+ `ListItem` 开发者 seagazer / 主页 github.com/seagazer（点击用系统浏览器打开）/ 联系方式 lifeflowon@gmail.com（点击打开邮件）+ 说明与第三方声明正文。已删除：本机名称编辑、GUID 展示/重置、连接方式、相机热点速度、传输策略。
 - 系统返回（`BackHandler`）：查看器→关闭查看器；相机页有选择→清空选择；其他页签→回到连接页签；连接页再按退出应用。
 - 文案：简体中文；主引导按相机 Wi‑Fi 流程（「连接至智能设备 → Wi‑Fi 连接 → 建立 Wi‑Fi 连接」→ 手机 WLAN 连 SSID/密码 → 打开 App）；兼容说明保留「连接到计算机（连接到 PC）」双写法；错误提示围绕相机 Wi‑Fi 保持连接、勿自动切移动数据与相机等待画面给出下一步。
 

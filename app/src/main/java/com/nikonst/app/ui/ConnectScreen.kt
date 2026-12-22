@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -42,7 +42,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,15 +68,7 @@ fun ConnectScreen(
     usbPendingDeviceId: Int?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("连接相机", fontWeight = FontWeight.SemiBold) },
-            actions = {
-                IconButton(onClick = vm::openSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "设置")
-                }
-            },
-        )
+    Column(modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -85,18 +76,28 @@ fun ConnectScreen(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text(
-                "连接尼康相机",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "连接相机",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = vm::openSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "设置")
+                }
+            }
             Text(
                 "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
             when (state) {
                 is CameraState.Connected -> ConnectedCard(vm, state)
@@ -108,7 +109,7 @@ fun ConnectScreen(
             }
 
             if (state !is CameraState.Connected) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 val busy = state is CameraState.Connecting || state is CameraState.Reconnecting ||
                     state is CameraState.PairingConfirming || state is CameraState.PairingRequired
                 Button(
@@ -132,19 +133,6 @@ fun ConnectScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("搜索相机", style = MaterialTheme.typography.titleMedium)
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = vm::openManualIpDialog,
-                    enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = MaterialTheme.shapes.large,
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("手动输入相机 IP")
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
@@ -254,7 +242,7 @@ fun ConnectScreen(
                 Spacer(Modifier.height(22.dp))
                 GuideCard()
             } else {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
                 Text(
                     if (usbConnected) {
@@ -515,7 +503,6 @@ private fun FoundCameraCard(endpoint: CameraEndpoint, enabled: Boolean, onClick:
 private fun sourceLabel(source: String): String = when (source) {
     "scan" -> "Wi-Fi 扫描"
     "mdns" -> "mDNS"
-    "manual" -> "手动输入"
     "recent" -> "上次连接"
     "usb" -> "USB 连接"
     else -> source
@@ -626,7 +613,7 @@ private fun GuideCard() {
             Spacer(Modifier.height(14.dp))
             GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
             GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
-            GuideStep("3", "打开 NikonSpeed 自动连接", "回到本 App 会自动发现并连接相机（常见地址 192.168.1.1:15740）。若未自动发现，点击「搜索相机」或手动输入该 IP。")
+            GuideStep("3", "打开 NikonSpeed 自动连接", "回到本 App 会自动发现并连接相机（常见地址 192.168.1.1:15740）。若未自动发现，点击「搜索相机」。")
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
@@ -664,7 +651,7 @@ private fun GuideCard() {
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             Text(
-                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；相机机身热点较慢（如 Z6II 仅 2.4 GHz）时，可让相机改用该模式接入手机 5 GHz 热点，或直接使用 USB 连接。若找不到相机，可手动输入其 IP 地址。",
+                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；相机机身热点较慢（如 Z6II 仅 2.4 GHz）时，可让相机改用该模式接入手机 5 GHz 热点，或直接使用 USB 连接。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

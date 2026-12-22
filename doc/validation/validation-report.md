@@ -212,6 +212,20 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
   - **Wi‑Fi 回归（最终构建）**：与宿主 mock `10.0.2.2:15740`（Z 8 Mock，标准 PTP）自动搜索连接：`GetDeviceInfo`、`GetStorageIDs`、`GetObjectHandles`、`GetObjectPropList 908 字节` → `mode=STANDARD items=6`；相册勾选 `DSC_1005.JPG` → `GetPartialObject -> 0x2001 (706520 字节)` → 传输页「已完成 1 / 1 项 · 690 KB / 690 KB」并落盘（`logs/usb-wifi-regression-logcat.txt`）；随后「断开」回到连接页、点击「USB 连接相机」弹无设备提示、滚动查看 USB 引导（截图 38–41 为最终构建重拍）。
 - **局限（L3，不越级）**：模拟器无 USB PTP 相机直通，**真实 USB 枚举/系统授权弹窗/`claimInterface(force=true)`/`0x1008` 列表耗时/`0x90C4`/`0x101B` 真机行为/吞吐（P7 ≥10 MB/s 建议目标）/拔出重连均未实测**；USB 协议层仅由内存模拟管道（按 Z6II 能力裁剪）+ 公开文档验证；`UsbCameraManager` 的设备识别/授权/打开逻辑只有编译与代码走查证据（L1/L2）。真机 Z6II + Xiaomi 14 Pro 的 USB L4 待执行（`real-camera-checklist.md` USB 章节、`parked.md` P7）。
 
+### 4.13 首页 UI 精简与关于页开发者信息（2026-12-22 11:10–11:20）
+
+- **背景**：用户 2026-12-22 要求：调整首页内容，删除手动输入相机 IP 相关内容；顶部留白较多，优化 UI 设计；应用信息补充开发者（作者 seagazer、主页 github.com/seagazer、联系方式 lifeflowon@gmail.com）。
+- **实现概要**：
+  - 删除手动 IP 全链路：连接页「手动输入相机 IP」按钮、`Dialogs.kt` 的 `ManualIpDialog`、`MainViewModel` 的 `showManualIp`/`manualIpError`/`openManualIpDialog`/`closeManualIpDialog`/`submitManualIp`、`NikonStRoot` 的弹窗挂载、`sourceLabel` 的 `manual` 分支、扫描状态与引导卡中的手动 IP 文案。
+  - 顶部留白优化：`Scaffold` 设置 `contentWindowInsets = WindowInsets(0, 0, 0, 0)`（原默认 systemBars padding 与各页 `TopAppBar` 自带的状态栏 inset 叠加，形成双重顶部留白）；连接页取消 TopAppBar + 大标题两层标题，改为 `statusBarsPadding` 后的紧凑头部（标题「连接相机」+ 右侧设置按钮、下一行副标题）。
+  - 关于页：`SettingsSheet` 在 NikonSpeed/版本行下新增 `ListItem`：开发者 seagazer、主页 github.com/seagazer（点击打开系统浏览器）、联系方式 lifeflowon@gmail.com（点击打开邮件），后两项带 `OpenInNew` 图标；`runCatching` 包裹避免无浏览器/邮件应用时崩溃。
+- **构建与单测（L2/L3）**：`./gradlew :app:compileDebugKotlin :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；**58/58** JVM 测试全部通过（未改动协议/传输逻辑）；`app-debug.apk` 63,708,549 字节，SHA-256 `96dd62a7e708a4546eaf364d63b946630af6a735e036e4308c24e74a55346660`。
+- **模拟器 UI（L3）**：Pixel_10（Android 17，1080×2424，headless）安装新 APK（宿主既有 Z 8 Mock 自动连接）：
+  - 连接页断开态：状态栏下紧接「连接相机」+ 设置按钮与副标题，随后为「搜索相机」「USB 连接相机」两个按钮，无「手动输入相机 IP」按钮；引导卡第 3 步与底部说明已移除手动 IP 文案（截图 `42-connect-home-compact.png`）。
+  - 已连接态：紧凑头部 + 已连接卡正常；相机页/连接页顶部不再出现双重状态栏留白。
+  - 设置面板：「关于」区依次显示 NikonSpeed 1.0.0、开发者 seagazer、主页 github.com/seagazer、联系方式 lifeflowon@gmail.com 与免责声明（截图 `43-settings-about-developer.png`）。
+- **局限（L3，不越级）**：仅模拟器深色主题验证；浅色主题、横屏/字体缩放未专项验证；主页/邮箱点击外链跳转未逐一验证目标应用（系统无浏览器/邮件应用时静默忽略）。真实手机外观待用户确认。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -229,6 +243,7 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | **反馈 6：页签图标相同 / 相机查看器转圈且部分模糊 / 本地查看器模糊缺高清与完整 EXIF** | 用户 2026-12-21 深夜反馈；真机样本分析见 §4.11 | ① 相机 `PhotoLibrary` 与本地 `Collections` 字形相同；② 旧查看器必须整张下载 10–13 MB 才清晰，且 RAW 只用 256 KB 头看不到 ~289 KB 处 SubIFD 而取 640×424 预览；③ `decodeSampled(open)` 边界探测恒返回 null → 本地查看器回退 ~160 px 缩略图，NEF 同样 640 预览，EXIF 仅 11 字段 | ADR-015：图标区分；MPF/内嵌 1620 快预览 + 后台 1 MB 分块原图升级（可取消、不遮暗）+ 堆预算内全分辨率位图放大；RAW/本地 NEF 改用 512 KB 预览头；修复边界探测 bug；完整 EXIF 解析与展示 | L3：49/49 测试、lint 0 errors、模拟器 + 2 MB/s mock + 真实 Z6II JPEG/NEF 样本验证（§4.11，截图 27–37，`logs/feedback6-*`）；真机待复测 |
 | **Z6II 等老机型 Wi‑Fi 上限低，缺 USB 连接方式** | 用户 2026-12-22 提出；Z6II 相机 AP 实测 2412 MHz / 54 Mbps、0x101B 约 1.8–2.1 MB/s（V13/P1）；调研确认 Z6II USB 为标准 PTP USB 设备、无 0x9805 但 0x101B/0x9431/0x90C4 可用（E12/E13） | 仅有 PTP/IP 传输，`CameraSessionManager`/`NikonCameraClient` 直接依赖 `PtpIpConnection`，无法接入 USB | ADR-016：抽取 `PtpTransport`；新增 `PtpUsbConnection`（PIMA 15740 容器/OpenSession/流式 Data/错误响应/断链一次回调）、`UsbCameraManager`+`AndroidUsbPtpPipe`（枚举/授权/claim/16 KB 分块/attach-detach）、`CameraEndpoint` USB 字段与会话分支（跳过配对、不持久化上次端点、USB 错误提示、拔出重连）、连接页 USB 按钮/卡片/引导/提示；其他模块复用不变 | L2/L3：58/58 测试（新增 9 项）、assembleDebug/lint、模拟器截图 38–41、Wi‑Fi mock 回归（§4.12、`logs/usb-wifi-regression-logcat.txt`）；**真实 Z6II USB 真机 L4 待测（P7/B6）** |
 
+| **首页顶部留白过多 / 手动 IP 入口冗余 / 关于页缺开发者信息** | 用户 2026-12-22 反馈；截图 38 显示状态栏与「连接相机」间大段空白且「连接尼康相机」大标题重复；连接页存在「手动输入相机 IP」按钮与对话框 | `Scaffold` 默认 systemBars padding 与 `TopAppBar` 自带状态栏 inset 叠加形成双重顶部留白；连接页叠放 TopAppBar 与大标题；关于区仅应用名/版本 | 连接页紧凑单头部（`statusBarsPadding` + 标题/设置按钮 + 副标题）；`Scaffold` `contentWindowInsets=0`；删除手动 IP 按钮/Dialog/VM 方法与全部相关文案；关于区新增开发者 seagazer/主页 github.com/seagazer/联系方式 lifeflowon@gmail.com（可点击） | L2/L3：编译、58/58 测试、模拟器断开态/设置面板截图 42–43（§4.13）；真机外观待确认 |
 ## 6. 未验证 / 限制（不得越级声称）
 
 - **USB 连接（R22/ADR-016，2026-12-22）仅有 L2/L3 证据**：`assembleDebug` 63,710,117 字节（SHA-256 `f42b0799…`）、58/58 JVM 测试、lint 0 errors、模拟器连接页 USB 入口/提示/引导（截图 38–41）与 Wi‑Fi mock 回归通过（§4.12）；**真实 Z6II + 真机手机的 USB 枚举、系统授权、`claimInterface(force=true)`、0x1008 列表耗时、0x90C4/0x101B/0x9431 真机行为、USB 吞吐（P7）、拔出/传输中断线重连均未实测（L4 挂起 P7/B6）**；模拟器无法直通 USB PTP 相机，`UsbCameraManager` 真机路径仅 L1/L2。
