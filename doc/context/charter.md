@@ -1,6 +1,6 @@
 # 项目章程: NikonSpeed 1.0（原 NikonST）
 
-日期: 2026-12-21（2026-12-22 增量：USB 有线连接 R22/ADR-016）。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App；**USB 增量 (user, 2026-12-22)**：Z6II 等老机器 Wi‑Fi 传输上限低，新增 USB 连接方式，其他模块功能保持一致，先调研尼康 USB 方案再基于当前实现扩展。
+日期: 2026-12-21（2026-12-22 增量：USB 有线连接 R22/ADR-016；2026-12-22 遥控增量：新增「遥控」控制模块 R23/ADR-017）。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App；**USB 增量 (user, 2026-12-22)**：Z6II 等老机器 Wi‑Fi 传输上限低，新增 USB 连接方式，其他模块功能保持一致，先调研尼康 USB 方案再基于当前实现扩展；**遥控增量 (user, 2026-12-22)**：「调研一下snapbridge控制相机的功能，在当前app中新增一个控制模块，可以实现app可以远程操控相机功能」。
 
 ## 1. 背景与问题
 
@@ -18,6 +18,7 @@
 | G4 | MD3 UI | Jetpack Compose + Material 3：NavigationBar、TopAppBar、Card、FilterChip、FilledButton、ModalBottomSheet、Dialog、Badge、LinearProgressIndicator、ListItem、SegmentedButton；暖金色单一强调色；主题设置（跟随系统/浅色/深色）；系统字体；NikonSpeed 新自适应图标（背景/前景/单色层）。 |
 | G5 | 可验证、可复现 | 纯 JVM 协议核心 + 可注入故障的模拟尼康相机；JVM 单测/集成测试 + Android 模拟器真实安装 E2E；文档与证据分级。 |
 | G6 | USB 有线连接（2026-12-22 增量） | Android USB Host 直连 PTP USB 相机（PIMA 15740 容器，尼康 VID 0x04B0 / Still Image 类），绕过 Z6II 2.4 GHz Wi‑Fi 上限；相册/预览/下载/暂停取消/续传/本地图库/设置与 Wi‑Fi 完全一致（ADR-016）。 |
+| G7 | 遥控控制（2026-12-22 遥控增量） | 「遥控」页签：实时取景（`0x9201/0x9203/0x9202`）、点击对焦与 AF（`0x9205/0x90C1`）、快门与自拍（`0x90C1`+`0x9207`/`0x100E` 回退）、曝光参数（拍摄模式/快门/光圈/ISO/曝光补偿/白平衡，`0x1014/0x1015/0x1016` + `0xD100` 双源快门）、录像 best-effort（`0x9435/0x920A/0x920B`）；Wi‑Fi 与 USB 共用；调研与协议依据见 `snapbridge-control-research.md`（ADR-017）。 |
 
 ## 3. 范围
 
@@ -30,10 +31,11 @@
 - 原图下载：队列、流式写盘、8 MB 分段、PTP 错误降级、断线重连续传、进度/速度/ETA、**暂停/继续、取消清理（删除 `.part`）**、重试/移除；本次传输批次汇总；已下载去重。
 - 系统图库落盘 `Pictures/NikonST`（MediaStore Images/Video），本地图库、大图查看、分享、打开、删除；RAW 本地缩略图/预览用内嵌 JPEG 兜底。
 - 设置（MD3）：主题（跟随系统/浅色/深色）、下载文件路径、缩略图缓存管理、关于（NikonSpeed 版本、开发者 seagazer、主页 github.com/seagazer、联系方式 lifeflowon@gmail.com、说明/免责声明）；应用显示名 NikonSpeed 与新自适应图标（ADR-014）。
+- 遥控控制模块（2026-12-22 增量）：底部「遥控」页签（实时取景 + 点击对焦 + 对焦/快门/自拍/录像 + 拍摄参数 6 项选择器）；协议层 `PtpTransport.dataOut`（PTP/IP 与 PTP/USB）与 `RemoteControl.kt`；与传输互斥、离开停止并刷新相册、屏幕常亮与 Wi‑Fi 低延迟锁；模拟相机（JVM 与 Python）支持遥控。
 
 **不做（v1.0）**
 - 蓝牙 BLE 配对、常连保活、自动 2MP 回传。
-- 遥控拍摄、实时取景、相机参数/录像、时间地点同步、固件升级。
+- 相机参数/时间地点同步、固件升级；B 门长曝光、间隔/延时摄影、对焦峰值/直方图等专业遥控功能（遥控基础能力已新增，见 G7）。
 - Nikon Imaging Cloud / NIKON IMAGE SPACE 上传、社交分享平台集成。
 - iOS / 桌面端；多相机同时管理。
 - 真正的后台前台服务（Foreground Service）下载；自动切换手机 Wi‑Fi（由用户在系统设置连接相机 Wi‑Fi）。
@@ -49,13 +51,13 @@
 ## 5. 交付物
 
 1. Android 工程与可安装 Debug APK：`./gradlew :app:assembleDebug`。
-2. 58 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎含暂停/取消清理/批次汇总、子网/相机 AP 选择与 Wi‑Fi 绑定工具、USB PTP/USB 容器与模拟相机 9 项）。
-3. 模拟尼康相机工具 `tools/mock_camera/`（**默认模拟相机 Wi‑Fi AP 标准模式**；可选直读+配对兼容、限速、故障注入）。
-4. 文档：SnapBridge 分析、需求、架构设计、ADR/证据/假设/挂起项、验证报告、独立审阅、真机验收清单、README。
-5. 模拟器实拍截图与原始 mock 日志（`doc/validation/`；`screenshots/20`–`26` 为反馈 5 项，`screenshots/38`–`41` 为 USB 连接入口/引导/提示，`logs/usb-wifi-regression-logcat.txt` 为 Wi‑Fi 回归）。
+2. 67 项 JVM 测试（协议编解码、EXIF 解析、配对、直读/标准集成、传输引擎含暂停/取消清理/批次汇总、子网/相机 AP 选择与 Wi‑Fi 绑定工具、USB PTP/USB 容器与模拟相机 9 项、遥控协议/帧头/快门换算/属性读写/拍摄回退/USB data-out 9 项）。
+3. 模拟尼康相机工具 `tools/mock_camera/`（**默认模拟相机 Wi‑Fi AP 标准模式**；可选直读+配对兼容、限速、故障注入；支持实时取景/属性读写/拍摄/录像/自拍的遥控模拟）。
+4. 文档：SnapBridge 分析、遥控调研、需求、架构设计、ADR/证据/假设/挂起项、验证报告、独立审阅、真机验收清单、README。
+5. 模拟器实拍截图与原始 mock 日志（`doc/validation/`；`screenshots/44`–`53` 与 `logs/remote-e2e-*` 为遥控控制模块证据）。
 
 ## 6. 成功判据
 
 - L2：Debug APK 构建通过、lint 0 errors。
-- L3：JVM 测试全绿；模拟器在**相机 AP 风格 mock（标准 PTP、无配对）**下完成「引导 → 搜索自动连接 → 相册 → 预览 → 勾选 → 下载（含注入断线续传）→ 本地查看」；兼容直读+配对路径同样可列可下。
-- L4（未完成，挂起）：在真实尼康机身 Wi‑Fi（相机 AP 显示 SSID/密码）与真机手机上复测，按 `real-camera-checklist.md` 记录实际吞吐/成功率/系统切网行为。详见 `doc/registers/parked.md`。
+- L3：JVM 测试全绿；模拟器在**相机 AP 风格 mock（标准 PTP、无配对）**下完成「引导 → 搜索自动连接 → 相册 → 预览 → 勾选 → 下载（含注入断线续传）→ 本地查看」；兼容直读+配对路径同样可列可下；**遥控页签在模拟器 + mock 下完成实时取景、点击对焦、快门拍摄与相册刷新、曝光参数读写、录像与自拍**。
+- L4（未完成，挂起）：在真实尼康机身 Wi‑Fi（相机 AP 显示 SSID/密码）与真机手机上复测，按 `real-camera-checklist.md` 记录实际吞吐/成功率/系统切网行为与 §8 遥控验收。详见 `doc/registers/parked.md`。

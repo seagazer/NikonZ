@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Badge
@@ -77,6 +78,7 @@ fun NikonStRoot(vm: MainViewModel) {
         val showSettings by vm.showSettings.collectAsStateWithLifecycle()
         val usbCameras by vm.usbCameras.collectAsStateWithLifecycle()
         val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
+        val remoteState by vm.remoteState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
 
         val view = LocalView.current
@@ -89,8 +91,9 @@ fun NikonStRoot(vm: MainViewModel) {
         }
 
         val activity = view.context as? Activity
-        DisposableEffect(transferSnap.isTransferring, activity) {
-            if (transferSnap.isTransferring) {
+        val keepScreenOn = transferSnap.isTransferring || remoteState.liveViewActive || remoteState.recording
+        DisposableEffect(keepScreenOn, activity) {
+            if (keepScreenOn) {
                 activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             onDispose {
@@ -140,6 +143,7 @@ fun NikonStRoot(vm: MainViewModel) {
                         when (tab) {
                             MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
                             MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState)
+                            MainTab.REMOTE -> RemoteControlScreen(vm, sessionState)
                             MainTab.TRANSFER -> TransferScreen(vm)
                             MainTab.LOCAL -> LocalScreen(vm)
                         }
@@ -161,6 +165,7 @@ private data class TabSpec(val tab: MainTab, val label: String, val icon: ImageV
 private val TABS = listOf(
     TabSpec(MainTab.CONNECT, "连接", Icons.Rounded.WifiTethering),
     TabSpec(MainTab.CAMERA, "相机", Icons.Rounded.PhotoCamera),
+    TabSpec(MainTab.REMOTE, "遥控", Icons.Rounded.SettingsRemote),
     TabSpec(MainTab.TRANSFER, "传输", Icons.Rounded.SwapVert),
     TabSpec(MainTab.LOCAL, "本地", Icons.Rounded.PhotoLibrary),
 )

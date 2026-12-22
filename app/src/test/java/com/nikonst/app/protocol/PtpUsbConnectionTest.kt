@@ -257,6 +257,50 @@ class PtpUsbConnectionTest {
     }
 
     @Test
+    fun usbRemoteControl_supportsDataOutPropertiesLiveViewFocusCaptureAndMovie() {
+        val camera = MockUsbPtpCamera(inChunkSize = 1024).apply { addJpeg(1, 120_000, "20261220T103000") }
+        val conn = openUsb(camera)
+        val client = NikonCameraClient(conn)
+        val rc = RemoteControlClient(client, afSettleMs = 30, afAreaSettleMs = 5)
+        try {
+            // Properties (GetDevicePropDesc 0x1014 + SetDevicePropValue 0x1016 data-out over USB).
+            val props = rc.loadProperties().associateBy { it.title }
+            assertEquals("f/4", props["光圈"]!!.valueText)
+            assertTrue(rc.setProperty(PtpProp.F_NUMBER, 560).ok)
+            assertEquals(560L, camera.propCurrent(PtpProp.F_NUMBER))
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_TIME, 40).ok)
+            assertEquals(40L, camera.propCurrent(PtpProp.EXPOSURE_TIME))
+            assertEquals(ShutterValues.packNikon(40), camera.propCurrent(PtpProp.NIKON_SHUTTER_SPEED))
+            assertEquals("f/5.6", rc.loadProperties().first { it.code == PtpProp.F_NUMBER }.valueText)
+            assertTrue(PtpOp.SET_DEVICE_PROP_VALUE in camera.opLog)
+
+            // Live view over USB: start, fetch frame, tap focus.
+            assertTrue(rc.startLiveView().ok)
+            val frame = rc.fetchLiveView()
+            assertTrue(frame.ok)
+            assertTrue(isJpeg(frame.frame!!.jpeg))
+            assertEquals(1, camera.liveViewRequests)
+            assertTrue(rc.touchFocus(0.5f, 0.5f, frame.frame).ok)
+            assertEquals(2000 to 1500, camera.lastAfArea)
+            assertTrue(camera.afDriveCount >= 1)
+
+            // Capture adds an object; movie toggles.
+            assertTrue(rc.capture(autofocus = false).ok)
+            assertEquals(1, camera.captures)
+            assertEquals(2, camera.objects.size)
+            assertTrue(rc.startMovie().ok)
+            assertTrue(camera.movieRecording)
+            assertTrue(rc.stopMovie().ok)
+            assertFalse(camera.movieRecording)
+
+            rc.endLiveView()
+            assertFalse(camera.liveViewOn)
+        } finally {
+            conn.close(true)
+        }
+    }
+
+    @Test
     fun usbCameraIdentity_isStable16BytesAndDistinctPerCamera() {
         val a1 = UsbCameraIdentity.guid(0x04B0, 0x0410, "00000000000000000000000006066971")
         val a2 = UsbCameraIdentity.guid(0x04B0, 0x0410, "00000000000000000000000006066971")

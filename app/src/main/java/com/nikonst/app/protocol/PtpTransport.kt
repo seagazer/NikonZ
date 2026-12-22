@@ -32,6 +32,17 @@ interface PtpTransport {
         onData: (ByteArray, Int, Int) -> Unit,
     ): PtpDataResult
 
+    /**
+     * Runs a data-out transaction (e.g. SetDevicePropValue): the command is followed by [data] sent from
+     * host to camera, then the camera response is returned. PTP error codes are not exceptions.
+     */
+    fun dataOut(
+        opcode: Int,
+        params: List<Long> = emptyList(),
+        data: ByteArray,
+        timeoutMs: Int = 0,
+    ): PtpResponse
+
     /** Closes the connection. When [closeSession] is true a best-effort CloseSession is sent first. */
     fun close(closeSession: Boolean = true)
 }

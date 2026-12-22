@@ -316,6 +316,70 @@ class PtpIpConnection(
         }
     }
 
+    /**
+     * Runs a data-out transaction (OperationRequest with DataPhaseInfo=Out, then StartData/Data/EndData on the
+     * command channel, then OperationResponse). Mirrors [dataIn] for occasional writes such as SetDevicePropValue.
+     */
+    override fun dataOut(
+        opcode: Int,
+        params: List<Long>,
+        data: ByteArray,
+        timeoutMs: Int,
+    ): PtpResponse = commandLock.withLock {
+        ensureUsable()
+        val tid = nextTxId++
+        try {
+            if (timeoutMs > 0) setCommandTimeout(timeoutMs)
+            val request = buildOperationRequest(opcode, tid, params, PtpIp.DATA_PHASE_OUT)
+            synchronized(cmdWriteLock) {
+                val out = cmdOut!!
+                sendPacket(out, PtpIp.OPERATION_REQUEST, request)
+                val start = ByteArray(12)
+                Le.put32(start, 0, tid)
+                Le.put64(start, 4, data.size.toLong())
+                sendPacket(out, PtpIp.START_DATA, start)
+                var offset = 0
+                if (data.isEmpty()) {
+                    val end = ByteArray(4)
+                    Le.put32(end, 0, tid)
+                    sendPacket(out, PtpIp.END_DATA, end)
+                }
+                while (offset < data.size) {
+                    val n = minOf(STREAM_BUFFER, data.size - offset)
+                    val last = offset + n >= data.size
+                    val payload = ByteArray(4 + n)
+                    Le.put32(payload, 0, tid)
+                    System.arraycopy(data, offset, payload, 4, n)
+                    sendPacket(out, if (last) PtpIp.END_DATA else PtpIp.DATA, payload)
+                    offset += n
+                }
+            }
+            val input = cmdIn!!
+            while (true) {
+                val pkt = readControlPacket(input, MAX_CONTROL_PAYLOAD)
+                    ?: throw EOFException("命令通道已被相机关闭")
+                when (pkt.type) {
+                    PtpIp.OPERATION_RESPONSE -> {
+                        val response = parseOperationResponse(pkt.payload)
+                        if (response.txId != tid) throw PtpProtocolException("事务编号不匹配：期望 $tid，收到 ${response.txId}")
+                        log("${PtpOp.name(opcode)} -> 0x%04X".format(response.code))
+                        return@withLock response
+                    }
+                    PtpIp.PROBE_REQUEST -> replyPongOnCommand()
+                    PtpIp.PROBE_RESPONSE -> Unit
+                    PtpIp.EVENT -> dispatchEvent(pkt.payload)
+                    else -> throw PtpProtocolException("等待响应时收到意外的包类型 ${pkt.type}")
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            PtpResponse(PtpRc.GENERAL_ERROR, tid)
+        } catch (e: Throwable) {
+            throw failTransaction(opcode, e)
+        } finally {
+            if (timeoutMs > 0) runCatching { setCommandTimeout(readTimeoutMs) }
+        }
+    }
+
     /** Closes the connection. When [closeSession] is true a best-effort CloseSession is sent first. */
     override fun close(closeSession: Boolean) {
         if (!closingFlag.compareAndSet(false, true)) return
@@ -569,9 +633,9 @@ class PtpIpConnection(
         return out
     }
 
-    private fun buildOperationRequest(opcode: Int, txId: Int, params: List<Long>): ByteArray {
+    private fun buildOperationRequest(opcode: Int, txId: Int, params: List<Long>, dataPhase: Int = PtpIp.DATA_PHASE_NONE_OR_IN): ByteArray {
         val out = ByteArray(10 + params.size * 4)
-        Le.put32(out, 0, PtpIp.DATA_PHASE_NONE_OR_IN)
+        Le.put32(out, 0, dataPhase)
         Le.put16(out, 4, opcode)
         Le.put32(out, 6, txId)
         params.forEachIndexed { i, p -> Le.put32(out, 10 + i * 4, p and 0xFFFFFFFFL) }

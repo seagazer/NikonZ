@@ -7,6 +7,8 @@ import com.nikonst.app.protocol.CameraDeviceInfo
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.DirectPreviewParser
 import com.nikonst.app.protocol.ExifReader
+import com.nikonst.app.protocol.LiveFrameResult
+import com.nikonst.app.protocol.LiveViewFrame
 import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.MediaListing
 import com.nikonst.app.protocol.NikonCameraClient
@@ -23,6 +25,9 @@ import com.nikonst.app.protocol.PtpTimeoutException
 import com.nikonst.app.protocol.PtpTransport
 import com.nikonst.app.protocol.PtpUsbConnection
 import com.nikonst.app.protocol.PtpUsbPipe
+import com.nikonst.app.protocol.RemoteControlClient
+import com.nikonst.app.protocol.RemoteOpResult
+import com.nikonst.app.protocol.RemotePropertyState
 import com.nikonst.app.protocol.UsbCameraIdentity
 import com.nikonst.app.protocol.ViewerImageData
 import com.nikonst.app.protocol.extractJpeg
@@ -949,6 +954,65 @@ class CameraSessionManager(
     }
 
     private fun LongRange.length(): Long = last - first + 1
+
+    // ---------------------------------------------------------------- remote control
+
+    private suspend fun remoteCall(block: (RemoteControlClient) -> RemoteOpResult): RemoteOpResult = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext RemoteOpResult(false, PtpRc.SESSION_NOT_OPEN, "相机未连接")
+        try {
+            block(RemoteControlClient(client, log))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            RemoteOpResult(false, PtpRc.GENERAL_ERROR, e.message ?: "与相机的通信失败")
+        }
+    }
+
+    /** Reads the supported exposure properties (DevicePropDesc/0xD100); null when the link is unavailable. */
+    suspend fun remoteProperties(): List<RemotePropertyState>? = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext null
+        try {
+            RemoteControlClient(client, log).loadProperties()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun remoteSetProperty(code: Int, value: Long): RemoteOpResult =
+        remoteCall { it.setProperty(code, value) }
+
+    suspend fun remoteStartLiveView(): RemoteOpResult = remoteCall { it.startLiveView() }
+
+    suspend fun remoteStopLiveView() {
+        withContext(Dispatchers.IO) {
+            val client = activeClient ?: return@withContext
+            runCatching { RemoteControlClient(client, log).endLiveView() }
+        }
+    }
+
+    suspend fun remoteLiveViewFrame(): LiveFrameResult = withContext(Dispatchers.IO) {
+        val client = activeClient ?: return@withContext LiveFrameResult(PtpRc.SESSION_NOT_OPEN, null, "相机未连接")
+        try {
+            RemoteControlClient(client, log).fetchLiveView()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LiveFrameResult(PtpRc.GENERAL_ERROR, null, e.message ?: "实时取景读取失败")
+        }
+    }
+
+    suspend fun remoteAfDrive(): RemoteOpResult = remoteCall { it.afDrive() }
+
+    suspend fun remoteTouchFocus(normalizedX: Float, normalizedY: Float, frame: LiveViewFrame?): RemoteOpResult =
+        remoteCall { it.touchFocus(normalizedX, normalizedY, frame) }
+
+    suspend fun remoteCapture(autofocus: Boolean): RemoteOpResult = remoteCall { it.capture(autofocus) }
+
+    suspend fun remoteStartMovie(): RemoteOpResult = remoteCall { it.startMovie() }
+
+    suspend fun remoteStopMovie(): RemoteOpResult = remoteCall { it.stopMovie() }
 
     // ---------------------------------------------------------------- TransferCamera
 

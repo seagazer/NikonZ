@@ -1,6 +1,6 @@
 # 设计文档: NikonSpeed 1.0（原 NikonST）
 
-日期: 2026-12-21（2026-12-22 增量：USB 连接方式 R22/ADR-016）。关联: `requirements.md`（需求基线）、`registers/decisions.md`（ADR）、`registers/evidence.md`（证据）、`context/nikon-usb-research.md`（USB 调研）。本文档描述**已实现**的设计；目标与实测严格区分。
+日期: 2026-12-21（2026-12-22 增量：USB 连接方式 R22/ADR-016；遥控控制模块 R23/ADR-017）。关联: `requirements.md`（需求基线）、`registers/decisions.md`（ADR）、`registers/evidence.md`（证据）、`context/nikon-usb-research.md`（USB 调研）、`context/snapbridge-control-research.md`（遥控调研）。本文档描述**已实现**的设计；目标与实测严格区分。
 
 ---
 
@@ -22,6 +22,7 @@
 | A11 | 设置 MD3/主题切换、应用更名与图标 | 模拟器：设置面板亮/暗截图、切换深色立即生效且强杀重启保留；`aapt2` 标签 `NikonSpeed`；桌面抽屉显示新自适应图标与名称（图标旧/新对比经无头 Chrome 渲染复核，含单色层） | L3 | 通过（`screenshots/20`–`21`、`25`–`26`） |
 | A12 | 反馈 6：页签图标、相机查看器快预览/RAW 全尺寸预览、本地高清与完整 EXIF | JVM 单测 49/49（ExifReader 新增完整拍摄参数/GPS/withFallback，PtpDatasets 新增 MPF 1620 预览选择、NEF SubIFD 512 KB 预览头、SOF 尺寸，集成测试新增 512 KB 预览头与带进度区间读）；Pixel_10 模拟器 + 15741 临时 mock（2 MB/s 限速；真实 Z6II 11 MB JPEG ×2 + 按真机布局组装的 Z6II NEF 36.99 MB）：点开后 1.2 s 内显示 1620 预览（仅 256 KB 头 + 658 KB 区间）且仅底部小胶囊提示原图进度，约 6 s 后台原图升级完成；双击 2.5× 触发全分辨率位图清晰显示；Orientation=8 竖拍正立；NEF 先 964 KB 1620 预览（~0.5 s）再 3.0 MB 6048×4024 预览（~1.5 s，旧 640×424 模糊修复）；滑动可在下一 1 MB 分块边界取消原图下载且无多余回退请求；本地 JPEG/NEF 修复 160 px 回退 bug 后全分辨率解码并放大清晰；「照片信息」显示完整 EXIF（分辨率+MP、含秒与时区、厂商、曝光补偿/程序/测光/闪光灯/白平衡/等效焦距/色彩空间/序列号/固件） | L3 | 通过（`logs/feedback6-*`、`screenshots/27`–`37`；真机待复测） |
 | A13 | USB 连接（R22/ADR-016）：协议正确性、与现有模块一致、Wi‑Fi 无回归 | JVM：`PtpUsbConnectionTest` 9 项（`MockUsbPtpCamera` 按 Z6II USB 能力裁剪：不提供 0x9805；验证 OpenSession txid 0/无 0x952B、`0x1008` 列表、`0x90C4` 缩略图、1 KB 分片 bulk IN 下的 0x101B 分块下载与 0x9431/0x1009 回退、数据阶段错误响应、残留会话 0x201E 关闭重试、声明长度超限、数据中途断开仅一次 `onLinkLost`、外部拔出、cameraKey 派生）；全套 58/58；`assembleDebug` 63,710,117 字节（SHA-256 `f42b0799…`），`lintDebug` 0 errors/14 warnings/1 hint；Pixel_10 模拟器安装新 APK：连接页显示「USB 连接相机」按钮（无设备点击提示“未检测到 USB 相机…”）、USB 引导卡、已连接提示更新，Wi‑Fi mock 回归（搜索自动连接 → 6 项列表 → 下载 DSC_1005.JPG 690 KB 完成） | L2/L3 | 通过（`screenshots/38`–`41`、`logs/usb-wifi-regression-logcat.txt`）；**真实 Z6II USB 枚举/授权/吞吐/拔出为 L4 未验证（P7/B6）** |
+| A14 | 遥控控制（R23/ADR-017）：协议编解码/帧头/快门换算/属性读写/拍摄回退/data-out、模拟器 UI 与现有模块无回归 | JVM：**67/67**（新增 9：`RemoteControlTest` 4——DevicePropDesc 枚举/区间/只读与编码、`parseLiveViewFrame` JPEG 提取 + display/whole/默认坐标域、`ShutterValues` 档位/打包/解析、`RemoteValues` 标签；`RemoteControlIntegrationTest` 4（PTP/IP）——实时取景/触摸对焦/6 项属性读写/快门双源回读/拍摄新增对象/录像、`0x9207` 单参与 `0x100E` 回退、不支持实时取景与只读属性报错、`0x500D` 只读经 `0xD100` 写入；`PtpUsbConnectionTest` 新增 USB 遥控 1 项——`0x1016` data-out 容器/属性/取景/触摸对焦/拍摄/录像）；`assembleDebug` **64,519,668** 字节（SHA-256 `52730f40…`）、`lintDebug` 0 errors/14 warnings/1 hint；Pixel_10 模拟器 + Python mock 最终构建 E2E：进入「遥控」自动 `0x9201` 实时取景（~8–10 fps）→ 点击画面 `0x9205 (2240,1129)` + `0x90C1`（对焦框）→ 快门 `0x90C1` + `0x9207 [0xffffffff,0]` 新增 `DSC_1007.JPG` + Snackbar「已拍摄」→ 光圈 f/5.6（`0x5007→560`）、快门 1/800（`0x500d→13` + `0xd100→66336` 回读确认）、白平衡 白炽灯（`0x5005→6`）→ 录制/停止（`0x9435(1)+0x920A` / `0x920B+0x9435(0)`）→ 自拍 2 s 倒计时后拍摄 `DSC_1008.JPG` → 切回相机页自动 `0x9202` 并刷新为 8 个文件 20.6 MB（截图 44–53，`logs/remote-e2e-*`） | L2/L3 | 通过（`screenshots/44`–`53`、`logs/remote-e2e-mock.log`、`logs/remote-e2e-logcat.txt`）；**真实 Z6II 遥控（Wi‑Fi AP / USB）为 L4 未验证（P8/B7）** |
 
 > “吞吐快”的用户要求在本设计中被拆成可检查的机制指标（P2–P4：批量元数据 1 RTT、8 MB 分段、断线可恢复），真机绝对吞吐仍待 L4。
 
@@ -59,8 +60,9 @@
 
 | 模块 | 关键文件 | 职责 |
 |---|---|---|
-| 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpTransport.kt`、`PtpIpConnection.kt`、`PtpUsbPipe.kt`、`PtpUsbConnection.kt`、`NikonCameraClient.kt`、`DirectPreviewParser.kt`、`ExifReader.kt`、`Models.kt` | `PtpTransport` 统一命令通道（`open/command/dataIn/close`、`cameraGuid/cameraName/isOpen`）；PTP/IP 帧与事务；PTP/USB 12 字节容器与数据阶段流式读取；设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、EXIF 解析、直读/标准媒体与按需读取操作 |
-| 连接编排 | `connection/CameraSessionManager.kt`、`CameraState.kt` | 单会话所有权、GUID 主机注册、两种配对形态、重连、TransferCamera 实现；`CameraEndpoint.link`（WIFI/USB）与 USB 临时设备字段；`openTransport` 按 link 构造 `PtpIpConnection` 或 `PtpUsbConnection`（USB 跳过配对探测、不持久化上次端点、拔出通知 `onUsbDeviceDetached`） |
+| 协议层（无 Android 依赖） | `protocol/PtpConstants.kt`、`PtpDatasets.kt`、`PtpTransport.kt`、`PtpIpConnection.kt`、`PtpUsbPipe.kt`、`PtpUsbConnection.kt`、`NikonCameraClient.kt`、`RemoteControl.kt`、`DirectPreviewParser.kt`、`ExifReader.kt`、`Models.kt` | `PtpTransport` 统一命令通道（`open/command/dataIn/dataOut/close`、`cameraGuid/cameraName/isOpen`）；PTP/IP 帧与事务（含 data-out）；PTP/USB 12 字节容器与 data-out 容器、数据阶段流式读取；设备/对象/属性/0x9434 解析、内嵌 JPEG 解析、EXIF 解析、直读/标准媒体与按需读取操作；遥控协议：`DevicePropDesc`、`LiveViewFrame`、`ShutterValues`、`RemoteValues`、`RemoteControlClient` |
+| 连接编排 | `connection/CameraSessionManager.kt`、`CameraState.kt` | 单会话所有权、GUID 主机注册、两种配对形态、重连、TransferCamera 实现、遥控 API（属性读写/实时取景/对焦/拍摄/录像，IO 线程）；`CameraEndpoint.link`（WIFI/USB）与 USB 临时设备字段；`openTransport` 按 link 构造 `PtpIpConnection` 或 `PtpUsbConnection`（USB 跳过配对探测、不持久化上次端点、拔出通知 `onUsbDeviceDetached`） |
+| 遥控控制 | `remote/RemoteControlManager.kt`、`ui/RemoteControlScreen.kt` | 实时取景帧循环与状态机（IDLE/STARTING/LIVE/ERROR）、6 项参数读取/写入/刷新、点击对焦与 AF、快门（自动对焦/自拍倒计时/保护窗口）、录像、离开停止与相册刷新、代际计数；Compose「遥控」页（固定 3:2 取景框、对焦框、快门/对焦/录制、Chip、参数卡片与选择 BottomSheet） |
 | USB 宿主 | `usb/UsbCameraManager.kt`、`AndroidUsbPtpPipe.kt` | `UsbManager` 枚举（尼康 VID 0x04B0 优先；Still Image 类 0x06/子类 1/协议 1 且含批量 IN/OUT 端点；尼康设备仅回退 class 6 或 vendor-specific 接口）、系统授权 PendingIntent/广播接收（60 秒超时与拔出兜底）、attach/detach 事件、`openDevice`+`claimInterface(force=true)`、16 KB 分块 `bulkTransfer`、`cameraKey` 派生输入（序列号/相机显示名） |
 | 发现 | `discovery/CameraDiscovery.kt`、`WifiNetworks.kt` | 本机 IPv4 子网枚举/源地址匹配、相机 AP 网关直连候选、Wi‑Fi `Network` 的 SocketFactory 绑定、15740 并发探测（仅回退）、NsdManager mDNS、MulticastLock |
 | 传输 | `transfer/TransferEngine.kt`、`TransferModels.kt`、（测试）`MockNikonCamera.kt` | 队列、分块降级、方法回退、`.part` 续传、重连预算、速度/ETA、状态快照 |
@@ -77,6 +79,7 @@
 - **传输引擎**：`TransferEngine` 在应用级 `CoroutineScope` 中用 `workerMutex` 保证单 worker；UI 状态 `StateFlow<TransferSnapshot>` 80 ms 节流刷新。
 - **缩略图**：`viewModelScope` + `Semaphore(2)`（本地 thumb 为 3）；传输进行时轮询等待，不与下载抢相机命令通道。
 - **发现**：独立 `scanJob`；相机 AP 主路径在 `scanJob` 内直接对网关做真实 PTP/IP 握手（无扫描）；回退扫描线程池 48，每地址 connect 超时 250 ms；取消时 `isActive` 阻断新探测。`WifiNetworks` 同步枚举 `ConnectivityManager.getAllNetworks()`（主线程外的快照调用，结果随端点传给会话）。
+- **遥控**：`RemoteControlManager` 运行在 `viewModelScope`（主线程状态机），相机 I/O 经 `CameraSessionManager` 切到 `Dispatchers.IO` 并沿用传输 `commandLock`；帧 JPEG 在 `Dispatchers.Default` 解码（上限 1280 px）；帧循环在存在对焦/拍摄/参数写入/录像操作或拍摄保护窗口时暂停拉帧（操作优先）；`generation` 计数使离开/重连前的旧协程失效；`MainViewModel` 用 `combine(transfer.snapshot, remoteState)` 驱动 Wi‑Fi 低延迟锁，根界面驱动屏幕常亮。
 
 ## 3. 连接与主机配对
 
@@ -129,7 +132,35 @@
 4. **会话编排（`CameraSessionManager`）**：`PtpTransport` 抽象取代 `PtpIpConnection` 字段；`connect()` 整体在 `Dispatchers.IO` 上执行（关闭旧传输/在途 `bulkTransfer` 绝不阻塞主线程；USB 拔出事件收集也切到 IO）。`createTransport` 按 `endpoint.isUsb` 构造 `PtpUsbConnection(pipe, guid=UsbCameraIdentity.guid(vid,pid,serial ?: displayName ?: deviceName), cameraName=displayName, host=deviceName, onLinkLost=handleLinkLost)` 或原 `PtpIpConnection`；`openTransport` 统一重试一次（InitFail 不重试、SESSION_ALREADY_OPEN 换新管道重试）。USB 连接跳过 `0x952B` 配对探测/配对重开会话分支、不写配对记录与「上次连接」、`rePair`/`rePairFailed` 等价重连；`currentEndpoint` 在连接开始即记录，失败卡「重试连接」对 USB 重新打开同一端点；`handleLinkLost`/`refresh`/`reconnectForTransfer` 失败提示按 `endpoint.isUsb` 切换为 USB 排查文案；`onUsbDeviceDetached(deviceId)` 匹配当前 USB 端点时通知传输层断链，**显式拔出立即置 Failed（USB 提示，不空转 4 次重连）**，传输 I/O 中断仍走既有自动重连（设备仍在可恢复）。`WiFiPerfLock` 仅在当前会话端点非 USB 时持有（传输/重连期间按 `session.lastEndpoint` 判定，断线重连不提前释放）。
 5. **媒体与传输复用**：`NikonCameraClient(val transport: PtpTransport)` 的列表/缩略图/方向/查看器/下载逻辑零改动即适用于 USB：标准优先（`0x9805` → `0x1008` + 目录递归）→ 直读兜底（`0x9434/0x9421/0x9431`）；`0x90C4`→`0x100A`→`0x9530`；`0x101B`（8 MB）→`0x9431`→`0x1009`；查看器 256 KB/512 KB 头 + 区间读 + 1 MB 分块升级；`TransferEngine` 队列/暂停/取消/续传/批次汇总完全复用。
 6. **连接页（`ConnectScreen`）**：紧凑头部（`statusBarsPadding` 后单行标题「连接相机」+ 右侧设置按钮，下一行副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」；不再叠放 TopAppBar 与大标题）；按钮顺序 搜索相机（Wi‑Fi）/ **USB 连接相机**（等待授权时显示进度与「等待 USB 授权…」）；检测到 USB 相机时在「USB 相机」分区显示卡片（USB 图标、设备名、「USB VID:PID · 尼康相机/PTP 相机 · 高速传输」、右侧「USB 连接」/等待授权），点击按 deviceId 连接；无设备点击按钮弹 Snackbar「未检测到 USB 相机：…」；引导卡保留 Wi‑Fi 三步并在分隔线下新增「USB 有线连接（更快）」说明与三步（连接数据线 / 打开相机电源、如有 USB 菜单选 MTP/PTP / 在 App 中授权连接）；已连接卡对 USB 显示「标准 PTP 模式 · USB 连接」，底部提示改为保持数据线与相机开机；失败卡对 USB 隐藏「重新配对」与「重新搜索」。
-7. **模拟器/测试**：`MockUsbPtpCamera` 实现 `PtpUsbPipe` 与 Z6II 风格操作集（可配 `propListSupported`、`standardPartialEnabled`、`inChunkSize`、`failNextDataAfter`、`forceNextSessionAlreadyOpen`）；`PtpUsbConnectionTest` 9 项覆盖第 3/4/5 条的主要路径与错误分支（见验收 A13）。
+7. **模拟器/测试**：`MockUsbPtpCamera` 实现 `PtpUsbPipe` 与 Z6II 风格操作集（可配 `propListSupported`、`standardPartialEnabled`、`inChunkSize`、`failNextDataAfter`、`forceNextSessionAlreadyOpen`）；`PtpUsbConnectionTest` 9 项覆盖第 3/4/5 条的主要路径与错误分支（见验收 A13）；另加 1 项 USB 遥控（`0x1016` data-out + 取景/对焦/拍摄/录像，见 §3.6）。
+
+### 3.6 遥控控制模块（R23 / ADR-017；调研见 `doc/context/snapbridge-control-research.md`）
+
+**协议层（纯 JVM）**
+
+1. **data-out**：`PtpTransport.dataOut(opcode, params, data, timeoutMs): PtpResponse`。
+   - `PtpIpConnection`：锁内 `nextTxId++` → `OperationRequest(DataPhase=2 Out)` → `StartData(type 9, txId + u64 总长)` → `Data(10)/EndData(12, txId + 分片 ≤64 KB)` → 读取 `OperationResponse`（期间处理 Probe/Event，错误码原样返回）；异常经 `failTransaction` 断开并按链路失败处理。
+   - `PtpUsbConnection`：`Command` 容器 → `Data` 容器（12 字节头 type=2、code=opcode、同 txId、length=12+len、载荷）→ 读取 `Response`；`writeContainer` 循环 `pipe.bulkOut`（`AndroidUsbPtpPipe` 内部分块 16 KB）。
+2. **`protocol/RemoteControl.kt`**：
+   - `DevicePropDesc.parse(code, data)`：解析 `code(u16) type(u16) getSet(u8) factory current form(...)`；GetSet=1 可写；支持 INT8/UINT8/INT16/UINT16/INT32/UINT32；form 0/1（min/max/step）/2（u16 count + 值列表，上限 1024）；`choices()` 枚举或展开 ≤512 的区间；`encode(value)` 校验可写、取值合法后输出小端标量。
+   - `LiveViewFrame` / `parseLiveViewFrame`：`extractJpeg` 取 SOI..EOI；若帧头 major∈1..2 且 whole 合理，读 big-endian `whole(16/18) display(20/22) center(24/26)`；display 合法时 `left/top = clamp(center - size/2, 0, whole-size)`，否则回退 whole 域或默认 4000×3000；`afCoord(nx, ny)` 映射 `left + nx*width` 并限幅到 whole-1。
+   - `ShutterValues`：0x500D 档位表（1/4000..1/2.5 + 0.5s..30s，1/3 档两位有效数字）、`formatStd`（B门/T门/自动/分数/秒）、`matchStd(seconds)`（对数最近档）、`parseNikonPacked`/`packNikon`（0xD100 高 16 分子/低 16 分母，按档位标称秒数还原最简分数）。
+   - `RemoteValues`：光圈 f/x、ISO（自动/Lo）、曝光补偿 ±x.x EV、拍摄模式（M/P/A/S/AUTO）、白平衡（标准 1–7 + 尼康 0x8010–0x8013 标签）；`remoteErrorText` 错误码中文说明。
+   - `RemoteControlClient`：`loadProperties()`（顺序：拍摄模式、快门[0x500D desc + 0x1015 0xD100]、光圈、ISO、曝光补偿、白平衡；不支持的属性不返回）、`setProperty()`（重读 desc 校验后 `0x1016`；快门双写 `0x500D`+`0xD100` 并回读 5% 容差确认，不符给拨盘提示）、`startLiveView()`（OK/DeviceBusy 接受）、`endLiveView()`、`fetchLiveView()`（解析帧或返回错误码/文案）、`afDrive()`、`touchFocus(nx, ny, frame)`（`0x9205` → 150 ms → `0x90C1`）、`capture(autofocus)`（`0x90C1` → 1.2 s → `0x9207 [0xFFFFFFFF,0]` → `0x2006` 单参 → `0x2005` `0x100E [0,0]`，忙重试 ≤5×350 ms）、`startMovie()/stopMovie()`（best-effort `0x9435` + `0x920A/0x920B`）。等待时间与模拟测试可注入（`afSettleMs`、`afAreaSettleMs`）。
+3. **`NikonCameraClient` / `CameraSessionManager`**：新增 `getDevicePropDesc/getDevicePropValue/setDevicePropValue/startLiveView/endLiveView/getLiveViewImage/afDrive/afDriveCancel/changeAfArea/capture/startMovieRecording/endMovieRecording/changeApplicationMode`；会话层在 `Dispatchers.IO` 调用 `RemoteControlClient`，把异常映射为 `RemoteOpResult(false, message)`（不抛出到 UI），链路异常仍由传输层触发自动重连。
+
+**Android 控制层（`remote/RemoteControlManager.kt`）**
+
+- `RemoteUiState(phase: IDLE/STARTING/LIVE/ERROR, message, frame: ImageBitmap?, properties, propertiesLoading/Loaded, capturing, focusing, movieBusy, recording, busyProperty, shutterAutoFocus, selfTimerSeconds, countdown, focusPoint)`。
+- `enter()`：已连接且非传输中 → `generation++`、STARTING、启动 `runLiveView(gen)`；若 `isTransferring` 只显示「传输进行中：请先在『传输』页暂停或等待完成后再使用遥控拍摄」。`leave()`：`entered=false`、`generation++`、取消取景/属性/自拍任务、重置状态（保留自动对焦开关与自拍档位），异步 `join` 后停止录制（如有）、`0x9202`、若本次有拍摄则刷新相册。`abort()`：会话非 Connected 时仅本地清空（不做 I/O），重连成功且仍在遥控页则 `enter()`。
+- `runLiveView`：先 `join` 上一次 shutdown → `0x9201` → LIVE → 并发加载属性 → 逐帧循环：若 `capturing/focusing/movieBusy/busyProperty != null` 或处于拍摄保护窗口则 60 ms 后跳过；否则 `remoteLiveViewFrame()` → 成功则解码（上限 1280 px）并更新 `frame`（**固定 3:2 取景框，不随帧尺寸变化**）→ 失败：`OK` 空帧 120 ms 重试；`0x2019/0xA004/0xA00B/通用` 分类重试（NotLiveView 6 次、其余 25 次，180 ms 间隔）超限进入 ERROR 并尽力 `0x9202`；硬错误立即 ERROR。
+- `setProperty(code, value)`：`busyProperty=code`（暂停拉帧）→ `remoteSetProperty` → 失败 Toast → 无论成败整组重读属性 → 清除 busy。`tapFocus(nx, ny)` / `afDrive()`：`focusing=true`，更新对焦框（点击时），完成后恢复并 Toast 失败原因。`capture()`：自拍档位>0 时先倒计时（每秒更新 `countdown`，离开取消），然后 `doCapture`（`capturing=true`、保护窗口 4 s、完成 Toast「已拍摄」、0.7 s 后释放、保留 1.2 s 保护）；离开后完成的拍摄 1.5 s 后补一次相册刷新。`toggleRecording()`：`movieBusy` → 开始/停止 → 状态与 Toast（失败附视频模式提示）。`toggleAutoFocus()` / `cycleSelfTimer()`（0→2→5→10→0）。
+- **资源协调**：根界面在 `isTransferring || liveViewActive || recording` 时 `FLAG_KEEP_SCREEN_ON`；`MainViewModel` 在 `isTransferring || liveViewActive` 且非 USB 时持有 `WiFiPerfLock`（`distinctUntilChanged` 避免帧更新重复触发）。
+
+**UI（`ui/RemoteControlScreen.kt`）**
+
+- 未连接：TopAppBar「遥控拍摄」+ 空态「尚未连接相机」+「去连接相机」。
+- 已连接：TopAppBar（标题 + 「相机名 · 实时取景中/遥控相机」+ 刷新参数按钮）；固定 3:2 圆角取景框（黑底、`ContentScale.Fit`；点击归一化坐标→`tapRemoteFocus`；对焦框 44 dp 暖金描边叠加在点击位置；左上状态 Chip：实时取景/自拍倒计时/拍摄中…/REC 录制中；左下「正在对焦…」；中央倒计时大数字；非 LIVE 时半透明覆盖层：STARTING 转圈+文案 / IDLE+ERROR 原因与「开启实时取景」或「重试」按钮）；提示行「点击实时取景画面可移动对焦点并自动对焦」；操作行「对焦」56 dp tonal 圆形按钮、「快门」88 dp 主色圆形按钮（拍摄中显示转圈）、「录制/停止」56 dp 圆形按钮（录制中 errorContainer + Stop 图标）；Chip 行「快门自动对焦」「自拍: 关/2s/5s/10s」；「拍摄参数」卡片（标题+刷新；加载中转圈；未取景提示先开启实时取景；空列表提示相机不支持；行=标题+当前值+（只读锁图标/「只读」、忙转圈、可调 `ChevronRight`）；只读不可点，忙/拍摄/无候选时禁用）；选择 BottomSheet（标题、当前值、`LazyColumn` 选项 RadioButton+选中高亮+对勾，`busy` 时禁点）。
 
 ## 4. 媒体路径设计（`NikonCameraClient`）
 
@@ -226,8 +257,9 @@ chunked(method):
 
 | 页签 | 关键内容 | 关键交互 |
 |---|---|---|
-| 连接 | 底部页签图标：连接 `WifiTethering`、相机 `PhotoCamera`（相机机身造型）、传输 `SwapVert`、本地 `PhotoLibrary`（图库叠片造型，与相机图标区分）。紧凑头部「连接相机」+ 设置按钮 / 副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」（[`NikonStRoot`](NikonStRoot) 的 Scaffold `contentWindowInsets=0`，状态栏 inset 仅由各页 TopAppBar / 连接页 `statusBarsPadding` 处理一次）；状态卡（Connected/Busy/Failed；USB 连接显示「标准 PTP 模式 · USB 连接」）；搜索相机 / **USB 连接相机**（等待授权时进度）；USB 相机卡片（检测到 PTP USB 设备时）；上次连接卡；发现设备卡（Wi‑Fi）；扫描进度+网段 Chip；引导卡（Wi‑Fi 三步 + 「USB 有线连接（更快）」说明与三步） | 自动扫描（Wi‑Fi）；点卡片/连接；USB 授权弹窗后自动连接；失败重试/重搜（USB 不显示重新配对）；设置齿轮 |
+| 连接 | 底部页签图标（5 个）：连接 `WifiTethering`、相机 `PhotoCamera`（相机机身造型）、**遥控 `SettingsRemote`（遥控器造型）**、传输 `SwapVert`、本地 `PhotoLibrary`（图库叠片造型，与相机图标区分）。紧凑头部「连接相机」+ 设置按钮 / 副标题「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」（[`NikonStRoot`](NikonStRoot) 的 Scaffold `contentWindowInsets=0`，状态栏 inset 仅由各页 TopAppBar / 连接页 `statusBarsPadding` 处理一次）；状态卡（Connected/Busy/Failed；USB 连接显示「标准 PTP 模式 · USB 连接」）；搜索相机 / **USB 连接相机**（等待授权时进度）；USB 相机卡片（检测到 PTP USB 设备时）；上次连接卡；发现设备卡（Wi‑Fi）；扫描进度+网段 Chip；引导卡（Wi‑Fi 三步 + 「USB 有线连接（更快）」说明与三步） | 自动扫描（Wi‑Fi）；点卡片/连接；USB 授权弹窗后自动连接；失败重试/重搜（USB 不显示重新配对）；设置齿轮 |
 | 相机 | TopAppBar（连接点、相机名、模式·文件数·总大小、刷新、更多）；筛选 Chip+全选；日期分组 3 列网格；选择圈/已下载角标/RAW·视频角标；已下载项覆盖半透明灰黑遮罩（勾标、角标、选择圈在遮罩之上） | 点图→查看器；点选择圈/长按→选择；多选后底部栏→下载 |
+| 遥控 | TopAppBar「遥控拍摄」+「相机名 · 实时取景中/遥控相机」+ 刷新参数；3:2 实时取景框（状态 Chip/对焦框/倒计时/非 LIVE 覆盖层）；对焦/快门/录制按钮；「快门自动对焦」「自拍」Chip；「拍摄参数」卡片（拍摄模式/快门速度/光圈/ISO/曝光补偿/白平衡，值+只读锁/忙碌指示） | 进入自动开启实时取景、离开自动停止；点击画面移动对焦点并自动对焦；快门（支持自拍倒计时；拍摄中禁用并保留上一帧）；对焦按钮；录制/停止；参数行→底部选择面板（写后重读整组）；错误覆盖层「重试」 |
 | 传输 | TopAppBar（标题 + 「本次传输 x / y 项」）；本次批次汇总卡（速度/状态/批次进度条/完成计数/正在下载或已暂停文件）；筛选 Chip（全部/进行中/未完成/已完成）；任务卡（缩略图、状态行、进度条、字节，进行中/排队显示暂停+取消，已暂停显示继续+取消，失败显示清除+重试，已完成显示移除记录） | 暂停/继续/取消并清理/重试/移除记录；重试全部失败；清除已结束；点已完成→本地查看器 |
 | 本地 | TopAppBar（计数/总大小/路径）；日期分组 3 列网格 | 点图→本地查看器；查看器内打开/分享/删除 |
 
@@ -255,3 +287,4 @@ chunked(method):
 3. 其他体验项：查看器内视频播放、本地图库按拍摄日期分组（EXIF/MediaStore DATE_TAKEN）按真机反馈增量改进。
 4. 包体：`material-icons-extended` 可替换为少量自绘/按需图标以缩小 debug APK。
 5. USB 兼容性：部分 ROM 可能自动弹系统导入/占用 PTP 接口（`claimInterface(force=true)` 失败时给出提示）；>4 GB 文件的标准 `0x101B` 32 位偏移在 USB 下同样会回退 `0x9431`（既有逻辑）；USB 相机插入后不自动弹授权，需用户点击入口。
+6. 遥控模块真机差异：真实 Z6II 的相机 AP 模式与 USB 模式是否开放 `0x9201/0x9203/0x9207/0x1016` 与 `0xD100`、取景帧率/分辨率、触摸对焦坐标、录像前置条件（视频模式/`0xD1A6`）与白平衡/拍摄模式标签映射均待 L4 真机验证（挂起 P8/B7）；若某属性/操作被固件拒绝，现有 UI 会隐藏属性或显示错误提示，必要时按真机日志调整等待时间或补充 `0x90C2`/`0x9436` 等前置序列。

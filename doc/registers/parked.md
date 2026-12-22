@@ -18,7 +18,7 @@
 
 ## P3 非目标功能（v1 明确不做）
 
-- BLE 配对/常连、自动 2MP 回传、遥控拍摄/实时取景/录像、相机参数与时间地点同步、云上传、多相机管理。
+- BLE 配对/常连、自动 2MP 回传、相机参数与时间地点同步、云上传、多相机管理。**2026-12-22 起「遥控拍摄/实时取景」已按用户需求单独立项实现（R23/ADR-017：实时取景、触摸对焦、快门/自拍、曝光参数、录像 best-effort）；真机 L4 见 P8。**
 - **下一步**: 如需要另立增量需求与 ADR。
 
 ## P4 无互联网相机 Wi‑Fi 下 Android 自动切移动数据 / 厂商 ROM 差异（真机）
@@ -48,3 +48,10 @@
 - **已排除**: 协议编解码/错误响应/残留会话/分片流式读取/断链一旦回调已由内存模拟相机（Z6II 能力裁剪）覆盖（L3）；`bulkTransfer` 16 KB 分块与 `FLAG_MUTABLE`/`RECEIVER_NOT_EXPORTED` 按平台文档与 AOSP 约定实现（L1/L2）；Wi‑Fi 主路径在新构建回归通过（V17）。
 - **影响**: 若真机 `claimInterface` 被 ROM 拒绝、固件接口类/端点与假设不符、或 `0x1008` 逐条列表在大卡上偏慢，用户可能看到连接失败/列表慢；真实吞吐未知（设计预期数十 MB/s）。
 - **下一步**: 用真实 Z6II + Xiaomi 14 Pro（USB-C OTG 数据线）按 `doc/validation/real-camera-checklist.md` USB 章节执行：记录 `adb logcat -s NikonSt:I` 中 `usb attached`、`usb permission requested/granted`、`usb pipe opened … iface/out/in`、`usb: OpenSession 成功`、`GetObjectInfo`/`GetObjectPropList` 行为、`0x101B` 分块耗时与速度；测试拔出/重插/传输中拔线/拒绝授权/屏幕锁定；回填 §4.12 与 V17/P7。
+
+## P8 遥控控制模块真机 L4 未验证（实时取景/对焦/快门/参数/录像）
+
+- **现象**: 「遥控」控制模块（R23/ADR-017）已完成代码、协议封装与模拟验证：JVM 测试 67/67（新增 9 项覆盖 DevicePropDesc、live view 帧头/JPEG、快门打包分数、`0x1016` data-out（PTP/IP 与 USB）、拍摄回退、录像）、lint 0 errors、Pixel_10 模拟器 + Python mock 最终构建 E2E（进入取景 ~8–10 fps、点击对焦 `0x9205`+`0x90C1`、快门 `0x90C1`+`0x9207` 新增相册对象、光圈/快门/白平衡修改并回读、录像启停、2 s 自拍与相册刷新；截图 44–53、`logs/remote-e2e-*`）。但本机无实体 Z6II，无法验证真实机身在**相机 Wi‑Fi AP（连接至智能设备）**与 **USB** 两种链路下的遥控行为。
+- **已排除**: 协议编解码/回退/data-out 时序/状态机/UI 与传输互斥/离开停止与相册刷新已由内存 mock 与模拟器 + Python mock 覆盖（L3）；调研依据 libgphoto2/N-link/ZENCHE 的公开实现与真机日志（E15）。
+- **影响**: 若 Z6II 固件在 AP 模式拒绝部分遥控操作（如 `0x9203`、`0x9207`、`0x1016` 或 `0xD100`），用户会看到对应中文错误提示、属性被隐藏或参数只读；实时取景分辨率/帧率、触摸对焦落点精度、录像是否需手动切视频模式、白平衡/拍摄模式枚举标签均可能与 mock 不同。
+- **下一步**: 用真实 Z6II + Xiaomi 14 Pro 按 `doc/validation/real-camera-checklist.md` §8（RC-R1..R9）分别执行 Wi‑Fi AP 与 USB 遥控验收：记录 `adb logcat -s NikonSt:I` 中 `NikonStartLiveView`/`NikonGetDevicePropDesc`/`SetDevicePropValue`/`NikonInitiateCaptureRecInMedia`/`NikonStartMovieRecInCard` 等响应码与耗时、首帧时间与 10 s 帧数、触摸对焦后机身 AF 框位置、曝光参数写入/回读一致性、录像是否成功；回填 §4.14、V18 与 P8/B7，并按真机结果调整等待时间/标签映射/录像前置步骤。

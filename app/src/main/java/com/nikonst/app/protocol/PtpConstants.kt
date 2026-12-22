@@ -40,6 +40,7 @@ object PtpOp {
     const val GET_OBJECT = 0x1009
     const val GET_THUMB = 0x100A
     const val DELETE_OBJECT = 0x100B
+    const val INITIATE_CAPTURE = 0x100E
     const val GET_DEVICE_PROP_DESC = 0x1014
     const val GET_DEVICE_PROP_VALUE = 0x1015
     const val SET_DEVICE_PROP_VALUE = 0x1016
@@ -50,6 +51,16 @@ object PtpOp {
 
     // Nikon vendor operations
     const val NIKON_GET_LARGE_THUMB = 0x90C4
+    const val NIKON_AF_DRIVE = 0x90C1
+    const val NIKON_START_LIVE_VIEW = 0x9201
+    const val NIKON_END_LIVE_VIEW = 0x9202
+    const val NIKON_GET_LIVE_VIEW_IMAGE = 0x9203
+    const val NIKON_CHANGE_AF_AREA = 0x9205
+    const val NIKON_AF_DRIVE_CANCEL = 0x9206
+    const val NIKON_INITIATE_CAPTURE_REC_IN_MEDIA = 0x9207
+    const val NIKON_START_MOVIE_REC_IN_CARD = 0x920A
+    const val NIKON_END_MOVIE_REC = 0x920B
+    const val NIKON_CHANGE_APPLICATION_MODE = 0x9435
     const val NIKON_GET_OBJECT_SIZE = 0x9421
     const val NIKON_GET_PARTIAL_OBJECT_EX = 0x9431
     const val NIKON_GET_OBJECTS_METADATA = 0x9434
@@ -68,12 +79,23 @@ object PtpOp {
         GET_OBJECT -> "GetObject"
         GET_THUMB -> "GetThumb"
         DELETE_OBJECT -> "DeleteObject"
+        INITIATE_CAPTURE -> "InitiateCapture"
         GET_DEVICE_PROP_DESC -> "GetDevicePropDesc"
         GET_DEVICE_PROP_VALUE -> "GetDevicePropValue"
         SET_DEVICE_PROP_VALUE -> "SetDevicePropValue"
         GET_PARTIAL_OBJECT -> "GetPartialObject"
         MTP_GET_OBJECT_PROP_LIST -> "GetObjectPropList"
         NIKON_GET_LARGE_THUMB -> "NikonGetLargeThumb"
+        NIKON_AF_DRIVE -> "NikonAfDrive"
+        NIKON_START_LIVE_VIEW -> "NikonStartLiveView"
+        NIKON_END_LIVE_VIEW -> "NikonEndLiveView"
+        NIKON_GET_LIVE_VIEW_IMAGE -> "NikonGetLiveViewImage"
+        NIKON_CHANGE_AF_AREA -> "NikonChangeAfArea"
+        NIKON_AF_DRIVE_CANCEL -> "NikonAfDriveCancel"
+        NIKON_INITIATE_CAPTURE_REC_IN_MEDIA -> "NikonInitiateCaptureRecInMedia"
+        NIKON_START_MOVIE_REC_IN_CARD -> "NikonStartMovieRecInCard"
+        NIKON_END_MOVIE_REC -> "NikonEndMovieRec"
+        NIKON_CHANGE_APPLICATION_MODE -> "NikonChangeApplicationMode"
         NIKON_GET_OBJECT_SIZE -> "NikonGetObjectSize"
         NIKON_GET_PARTIAL_OBJECT_EX -> "NikonGetPartialObjectEx"
         NIKON_GET_OBJECTS_METADATA -> "NikonGetObjectsMetaData"
@@ -82,6 +104,23 @@ object PtpOp {
         NIKON_GET_PARTIAL_IMAGE -> "NikonGetPartialImage"
         else -> "0x%04X".format(opcode)
     }
+}
+
+/** Standard PTP device properties and the Nikon vendor codes used by the remote-control module. */
+object PtpProp {
+    const val WHITE_BALANCE = 0x5005
+    const val F_NUMBER = 0x5007
+    const val FOCUS_MODE = 0x500A
+    const val EXPOSURE_TIME = 0x500D
+    const val EXPOSURE_PROGRAM_MODE = 0x500E
+    const val EXPOSURE_INDEX = 0x500F
+    const val EXPOSURE_BIAS_COMPENSATION = 0x5010
+    const val STILL_CAPTURE_MODE = 0x5013
+
+    /** Nikon vendor shutter speed: u32 packed fraction (high u16 numerator, low u16 denominator). */
+    const val NIKON_SHUTTER_SPEED = 0xD100
+    const val NIKON_LIVE_VIEW_STATUS = 0xD1A2
+    const val NIKON_LIVE_VIEW_SELECTOR = 0xD1A6
 }
 
 object PtpRc {
@@ -104,7 +143,11 @@ object PtpRc {
     const val SESSION_ALREADY_OPEN = 0x201E
     const val TRANSACTION_CANCELLED = 0x201F
     const val STORE_NOT_AVAILABLE = 0x2013
+    const val INVALID_DEVICE_PROP_VALUE = 0x201C
     const val DEVICE_BUSY = 0x2019
+    const val NIKON_OUT_OF_FOCUS = 0xA002
+    const val NIKON_INVALID_STATUS = 0xA004
+    const val NIKON_NOT_LIVE_VIEW = 0xA00B
 
     fun describe(code: Int): String = when (code) {
         OK -> "OK"
@@ -122,6 +165,10 @@ object PtpRc {
         DEVICE_BUSY -> "相机忙"
         SESSION_ALREADY_OPEN -> "会话已打开"
         TRANSACTION_CANCELLED -> "事务被取消"
+        INVALID_DEVICE_PROP_VALUE -> "参数值不被相机接受"
+        NIKON_OUT_OF_FOCUS -> "相机未能合焦"
+        NIKON_INVALID_STATUS -> "相机当前状态不允许该操作"
+        NIKON_NOT_LIVE_VIEW -> "相机尚未进入实时取景"
         else -> "相机错误 0x%04X".format(code)
     }
 }

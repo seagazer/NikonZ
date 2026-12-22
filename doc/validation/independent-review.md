@@ -60,3 +60,21 @@
 | UR-6 | Low | `writeTimeoutMs` 构造参数未使用；`open()` 未持命令锁；显式拔出触发必然失败的 4 次重连（约 9.5 s）延迟错误卡 | `sendCommand` 使用 `min(timeout, writeTimeoutMs)`；`open()` 纳入 `commandLock`；显式拔出（消息含「已断开」）在 `handleLinkLost` 直接 Failed 并保留 USB 提示（传输 I/O 异常仍走自动重连） | 已修复（`PtpUsbConnection.kt`、`CameraSessionManager.kt`） |
 
 修复后回归：`./gradlew :app:testDebugUnitTest` 58/58 通过、`assembleDebug` 与 `lintDebug`（0 errors / 14 warnings / 1 hint）通过（最终 APK 数值见 `validation-report.md` §4.12 / `evidence.md` V17）。保留边界：USB 真机 L4 未验证（P7/B6），模拟器无法直通 USB PTP 相机；`UsbCameraManager` 的 Android USB Host 真机路径仍只有编译与走查证据。
+
+---
+
+## 6. 2026-12-22 遥控控制增量独立审阅（R23 / ADR-017）
+
+审阅方式：对遥控增量（`PtpTransport.dataOut` 与 PTP/IP、PTP/USB 两处实现；`PtpConstants` 新操作码/属性码/错误码；`protocol/RemoteControl.kt` 的 DevicePropDesc / LiveViewFrame / ShutterValues / RemoteValues / RemoteControlClient；`NikonCameraClient` 与 `CameraSessionManager` 遥控 API；`remote/RemoteControlManager.kt` 状态机；`ui/RemoteControlScreen.kt` 与 `NikonStRoot`/`MainViewModel` 接线；`MockNikonCamera`/`MockUsbPtpCamera`/`tools/mock_camera/mock_camera.py` 与测试/文档）做只读走查，并核对「假设 vs 结论」「证据级别」「文档与实现一致性」「作废/过期表述」。审阅确认：data-out 两种传输的线格式与公开依据（E15）一致；快门双源写入 + 回读确认逻辑成立；拍摄 `0x2006`/`0x2005` 回退链路与忙重试正确；帧循环操作优先、拍摄保护窗口、世代计数与离开/断开/重连清理无状态回写竞态；传输互斥、Wi‑Fi 锁与屏幕常亮条件一致；UI 只读/忙碌/空态与错误映射符合 R23；文档均标注 L3 与真实 Z6II L4 未验证（P8/B7），未越级。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| RR-1 | Medium | E2E 中发现：初始实现让取景框宽高比跟随每帧 JPEG（`frameAspect`），mock 循环播放不同宽高比预览帧时取景框高度与下方按钮位置持续变化，点击「录制」多次落空（mock 日志无 `NikonStartMovieRecInCard`） | 取景框改为固定 3:2 + `ContentScale.Fit`，`RemoteUiState` 移除动态 `frameAspect`，仅更新帧位图；重新构建后在模拟器完成全流程 E2E（截图 44–53） | 已修复并复测（§4.14、`screenshots/44`–`53`） |
+| RR-2 | Low | 若拍摄请求在离开遥控页后才完成，`capturedSinceOpen` 未清理，后续进入/离开遥控页可能多触发一次相册刷新 | `doCapture` 在代际不匹配的成功分支中先复位 `capturedSinceOpen=false` 再延时 1.5 s 触发一次 `onCaptured()` | 已修复（代码走查 + 编译/67 项测试） |
+| RR-3 | Low | `MainViewModel` 用 `combine(transfer.snapshot, remoteControl.state)` 驱动 Wi‑Fi 低延迟锁，而实时取景每帧都会更新 `remoteState`（~8–10 次/秒），导致每帧都调用 acquire/release（虽幂等但多余同步调用） | 组合流增加 `distinctUntilChanged()`（按 `isTransferring || liveViewActive` 布尔值去重） | 已修复（编译/测试通过） |
+| RR-4 | Low | `RemoteControlManager.runLiveView` 在 `0x9201` 启动失败进入 ERROR 时未复位 `entered`；走查确认 `enter()` 仅在 `entered && (STARTING || LIVE)` 时早退，ERROR 下重试可正常重新进入，`leave()` 的 `wasActive`/停止调用也无害——无功能影响 | 保留现状并记录；若后续增加「自动重连后自动恢复」再统一清理状态标志 | 保留（已核实无缺陷） |
+| RR-5 | Info | 真实 Z 机身遥控下 `0x500D` 可能只读/被忽略（E15），若只依赖标准属性会静默失败 | 已实现 `0x500D` + `0xD100` 双源下发与 5% 容差回读确认；`MockNikonCamera` 增加 `0x500D` 只读时经 `0xD100` 写入成功的集成测试；`RemoteControlTest` 覆盖 1/125、1/800、1/2.5、30s 等打包往返 | 已覆盖（L3；L4 待真机） |
+| RR-6 | Info | DeviceInfo 操作列表在 PTP/IP 可能受限（E2），若据此拦截会误隐藏功能 | 遥控不依赖 `supportsOp` 预判：属性经 `0x1014` 失败自动隐藏，操作按错误码提示（`0x2005/0x200F/0x200A/0x201C/0x2019/0xA002/0xA004/0xA00B` 中文映射） | 已覆盖（单测/集成测试） |
+| RR-7 | Info | Python mock 的实时取景帧为循环播放的 `media/prev_*.jpg`（真实 JPEG 但宽高比不固定、非 Z6II 实时取景分辨率/帧率），仅用于联调 | 文档（`tools/mock_camera/README.md`、调研、验证报告）明确标注；App 固定 3:2 + Fit 允许黑边；不据此声称真机帧率/画质 | 已记录边界 |
+
+保留边界：真实 Z6II 的相机 Wi‑Fi AP / USB 遥控行为、帧率/分辨率、触摸坐标精度、录像前置条件与属性标签映射未实测（L4 挂起 P8/B7，`real-camera-checklist.md` §8）；未对 SnapBridge 抓包；B 门长曝光、间隔/延时摄影、对焦峰值等未在本增量范围。审阅结论：在**模拟器 + 模拟相机 + 单元/集成测试**范围内，遥控增量的实现与文档一致、证据级别标注诚实；真机行为保持「未验证」。

@@ -34,6 +34,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `--pairing off`（默认） | 不要求主机配对；`0x952B` 返回 NotSupported（或已配对时 TransactionCancelled），App 继续标准列表。对应相机 Wi-Fi AP 主路径。 |
 | `--pairing digits --code 4821` | 未配对时仅允许 OpenSession/GetDeviceInfo/`0x952B`/`0x935A`：`0x952B` 返回 `u32 4 + 数字值`，`0x935A(0x2001)` 后记住 GUID 并发送 `0x4008` 事件；其他 GUID 收到 `InitFail(1)`。用于 STA/PC 兼容路径。 |
 | `--pairing text` | `0x952B` 返回 8 字节头 + UTF-16LE `"Confirm on camera"`，验证 App 的相机确认形态（App 会等待约 9 秒后发 `0x935A`）。 |
+| 遥控控制（默认开启，两种模式均支持） | 属性表 `0x500E/0x500D/0x5007/0x500F/0x5010/0x5005/0xD100`：`0x1014 GetDevicePropDesc`、`0x1015 GetDevicePropValue`、`0x1016 SetDevicePropValue`（PTP/IP data-out：请求 DataPhase=2 → StartData→Data/EndData → 响应；校验枚举/只读/非法值），`0x500D` 与 `0xD100` 打包分数联动；`0x9201/0x9202` 实时取景开关 + `0x9203` 返回 512 字节 Nikon 大端帧头（whole 4000×3000 / display 4000×3000）+ 循环播放的 `media/prev_*.jpg` 真实 JPEG（模拟画面变化）；`0x90C1` AF、`0x9205` 移动 AF 区（记录坐标）；`0x9207`/`0x100E` 拍摄：在内存中追加一张新 `DSC_nnnn.JPG`（沿用首张样本字节）并发事件 `0x400D`；`0x9435`/`0x920A`/`0x920B` 录像状态；`GetDeviceInfo` 声明对应操作/事件/属性。 |
 
 媒体数据来自 `media/` 与 `manifest.json`（6 个文件共 19.7 MB：4 个普通 JPEG、1 个 6.2 MB 填充大 JPEG、1 个 12.6 MB 的 NEF 结构 TIFF，含内嵌预览）。`media_src/` 为 Unsplash 源图，来源与署名见 `media_src/SOURCES.md`。
 
@@ -65,4 +66,5 @@ python3 -m venv /tmp/nikonst-venv && /tmp/nikonst-venv/bin/pip install pillow
 - mock 本身监听的地址由 `--host/--port` 决定（默认 `0.0.0.0:15740`），不模拟真实相机热点 SSID/密码/网关；模拟器里 App 通过 `10.0.2.2` 访问 mock，而真实相机 AP 常见为 `192.168.1.1`，由同一套「本机子网扫描 + 绑定源地址」发现逻辑覆盖。
 - 不模拟真实相机 Wi-Fi 建链/断开延迟、射频吞吐、相机休眠、存储卡错误等；Wi-Fi 无互联网时 Android 的默认路由/自动切移动数据行为也需真机验证。
 - NEF 是合成的 TIFF 演示文件，JPEG 内含预览与缩略图来自 `prepare_media.py` 的缩放结果；大 JPEG 的尾部零填充不代表真实照片数据。
-- mock 不实现 mDNS 广播（App 的 mDNS 发现不会在 mock 上触发）；也不模拟 BLE、遥控、实时取景等非目标能力。
+- mock 不实现 mDNS 广播（App 的 mDNS 发现不会在 mock 上触发）；不模拟 BLE。
+- 遥控模拟为协议级近似：实时取景帧是 `media/prev_*.jpg` 真实预览 JPEG 循环播放（宽高比不固定，App 固定 3:2 取景框内 `Fit` 显示可能出现黑边），不代表真实相机实时取景分辨率/帧率与黑帧行为；拍摄只在内存追加对象（不写磁盘、不改 `manifest.json`，重启 mock 即恢复）；属性枚举/标签仅用于联调（真实机身以 `GetDevicePropDesc` 返回为准）；无真实曝光/对焦延迟与录像文件。

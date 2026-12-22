@@ -695,6 +695,68 @@ class NikonCameraClient(
             onData,
         )
 
+    // ---------------------------------------------------------------- remote control
+
+    /** GetDevicePropDesc (0x1014) parsed into a [DevicePropDesc]; null when unsupported or unparsable. */
+    fun getDevicePropDesc(code: Int): DevicePropDesc? {
+        val (res, data) = dataInBytes(PtpOp.GET_DEVICE_PROP_DESC, listOf(code.toLong()), 64L * 1024, 8_000)
+        if (!res.isOk || data.isEmpty()) return null
+        return DevicePropDesc.parse(code, data)
+    }
+
+    /** GetDevicePropValue (0x1015) raw little-endian scalar bytes; null when unsupported. */
+    fun getDevicePropValue(code: Int): ByteArray? {
+        val (res, data) = dataInBytes(PtpOp.GET_DEVICE_PROP_VALUE, listOf(code.toLong()), 64L * 1024, 8_000)
+        return if (res.isOk) data else null
+    }
+
+    /** SetDevicePropValue (0x1016) over a data-out transaction (PTP/IP DataPhase=Out or PTP/USB Data container). */
+    fun setDevicePropValue(code: Int, value: ByteArray, timeoutMs: Int = 8_000): PtpResponse =
+        transport.dataOut(PtpOp.SET_DEVICE_PROP_VALUE, listOf(code.toLong()), value, timeoutMs)
+
+    fun startLiveView(): PtpResponse =
+        transport.command(PtpOp.NIKON_START_LIVE_VIEW, emptyList(), 8_000)
+
+    fun endLiveView(): PtpResponse =
+        transport.command(PtpOp.NIKON_END_LIVE_VIEW, emptyList(), 5_000)
+
+    fun getLiveViewImage(maxBytes: Long = 8L * 1024 * 1024, timeoutMs: Int = 6_000): Pair<PtpDataResult, ByteArray> =
+        dataInBytes(PtpOp.NIKON_GET_LIVE_VIEW_IMAGE, emptyList(), maxBytes, timeoutMs)
+
+    fun afDrive(timeoutMs: Int = 15_000): PtpResponse =
+        transport.command(PtpOp.NIKON_AF_DRIVE, emptyList(), timeoutMs)
+
+    fun afDriveCancel(): PtpResponse =
+        transport.command(PtpOp.NIKON_AF_DRIVE_CANCEL, emptyList(), 5_000)
+
+    /** ChangeAfArea (0x9205): [x], [y] in the live-view whole coordinate domain. */
+    fun changeAfArea(x: Int, y: Int): PtpResponse =
+        transport.command(PtpOp.NIKON_CHANGE_AF_AREA, listOf(x.toLong(), y.toLong()), 8_000)
+
+    /**
+     * Shutter release: 0x9207 InitiateCaptureRecInMedia(0xFFFFFFFF no pre-AF, 0 = card), falling back to
+     * the single-parameter form on 0x2006 and to standard 0x100E InitiateCapture on 0x2005.
+     */
+    fun capture(): PtpResponse {
+        var res = transport.command(PtpOp.NIKON_INITIATE_CAPTURE_REC_IN_MEDIA, listOf(0xFFFFFFFFL, 0L), 10_000)
+        if (res.code == PtpRc.PARAMETER_NOT_SUPPORTED) {
+            res = transport.command(PtpOp.NIKON_INITIATE_CAPTURE_REC_IN_MEDIA, listOf(0xFFFFFFFFL), 10_000)
+        }
+        if (res.code == PtpRc.OPERATION_NOT_SUPPORTED) {
+            res = transport.command(PtpOp.INITIATE_CAPTURE, listOf(0L, 0L), 10_000)
+        }
+        return res
+    }
+
+    fun startMovieRecording(): PtpResponse =
+        transport.command(PtpOp.NIKON_START_MOVIE_REC_IN_CARD, emptyList(), 10_000)
+
+    fun endMovieRecording(): PtpResponse =
+        transport.command(PtpOp.NIKON_END_MOVIE_REC, emptyList(), 10_000)
+
+    fun changeApplicationMode(enter: Boolean): PtpResponse =
+        transport.command(PtpOp.NIKON_CHANGE_APPLICATION_MODE, listOf(if (enter) 1L else 0L), 5_000)
+
     // ---------------------------------------------------------------- helpers
 
     private fun dataInBytes(

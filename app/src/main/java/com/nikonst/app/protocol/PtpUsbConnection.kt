@@ -175,6 +175,39 @@ class PtpUsbConnection(
         }
     }
 
+    /** Data-out transaction: command container, one data container carrying [data], then the response. */
+    override fun dataOut(
+        opcode: Int,
+        params: List<Long>,
+        data: ByteArray,
+        timeoutMs: Int,
+    ): PtpResponse = commandLock.withLock {
+        ensureUsable()
+        val tid = nextTxId++
+        val timeout = effectiveTimeout(timeoutMs)
+        try {
+            sendCommand(opcode, tid, params, timeout)
+            sendDataContainer(opcode, tid, data, timeout)
+            while (true) {
+                val header = readHeader(timeout)
+                if (header.txId != tid) throw PtpProtocolException("事务编号不匹配：期望 $tid，收到 ${header.txId}")
+                when (header.type) {
+                    PtpUsb.CONTAINER_RESPONSE -> {
+                        val resp = readResponse(header, timeout)
+                        log("${PtpOp.name(opcode)} -> 0x%04X".format(resp.code))
+                        return@withLock resp
+                    }
+                    PtpUsb.CONTAINER_DATA -> drainPayload(header, timeout)
+                    else -> throw PtpProtocolException("等待响应时收到意外的容器类型 ${header.type}")
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            PtpResponse(PtpRc.GENERAL_ERROR, tid)
+        } catch (e: Throwable) {
+            throw failTransaction(opcode, e)
+        }
+    }
+
     override fun close(closeSession: Boolean) {
         if (!closingFlag.compareAndSet(false, true)) return
         if (closeSession && openFlag.get()) {
@@ -226,15 +259,29 @@ class PtpUsbConnection(
         Le.put16(container, 6, opcode)
         Le.put32(container, 8, txId)
         params.forEachIndexed { i, p -> Le.put32(container, 12 + i * 4, p and 0xFFFFFFFFL) }
+        writeContainer(container, timeoutMs, "USB 命令发送失败")
+    }
+
+    private fun sendDataContainer(opcode: Int, txId: Int, data: ByteArray, timeoutMs: Int) {
+        val container = ByteArray(PtpUsb.HEADER_SIZE + data.size)
+        Le.put32(container, 0, container.size.toLong())
+        Le.put16(container, 4, PtpUsb.CONTAINER_DATA)
+        Le.put16(container, 6, opcode)
+        Le.put32(container, 8, txId)
+        System.arraycopy(data, 0, container, PtpUsb.HEADER_SIZE, data.size)
+        writeContainer(container, timeoutMs, "USB 数据发送失败")
+    }
+
+    private fun writeContainer(container: ByteArray, timeoutMs: Int, errorPrefix: String) {
         var written = 0
         val outTimeout = minOf(timeoutMs, writeTimeoutMs)
         while (written < container.size) {
             val n = try {
                 pipe.bulkOut(container, written, container.size - written, outTimeout)
             } catch (e: IOException) {
-                throw PtpLinkException("USB 命令发送失败：${e.message ?: e.javaClass.simpleName}", e)
+                throw PtpLinkException("$errorPrefix：${e.message ?: e.javaClass.simpleName}", e)
             }
-            if (n <= 0) throw PtpLinkException("USB 命令发送失败（$n）")
+            if (n <= 0) throw PtpLinkException("$errorPrefix（$n）")
             written += n
         }
     }

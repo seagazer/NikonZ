@@ -18,6 +18,9 @@ import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.PairingPrompt
 import com.nikonst.app.protocol.PhotoExif
+import com.nikonst.app.remote.RemoteControlManager
+import com.nikonst.app.remote.RemotePhase
+import com.nikonst.app.remote.RemoteUiState
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
@@ -35,6 +38,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -46,7 +51,7 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 
-enum class MainTab { CONNECT, CAMERA, TRANSFER, LOCAL }
+enum class MainTab { CONNECT, CAMERA, REMOTE, TRANSFER, LOCAL }
 
 enum class MediaFilter(val label: String) {
     ALL("全部"), PHOTO("照片"), RAW("RAW"), VIDEO("视频");
@@ -171,6 +176,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val sessionMessages: SharedFlow<String> get() = session.messages
 
+    private val remoteControl = RemoteControlManager(
+        scope = viewModelScope,
+        session = session,
+        isTransferBusy = { transfer.snapshot.value.isTransferring },
+        onCaptured = { refreshCamera() },
+        onToast = { message -> toast(message) },
+    )
+    val remoteState: StateFlow<RemoteUiState> = remoteControl.state
+
     private val thumbSemaphore = Semaphore(2)
     private val localSemaphore = Semaphore(3)
     private val thumbLoading: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -223,11 +237,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (filtered == 0 && state.listing.mode == AccessMode.UNKNOWN) {
                         // Nothing to do; UI shows an empty state.
                     }
+                    // Reconnected while the remote tab is visible: restart live view.
+                    if (_tab.value == MainTab.REMOTE && remoteControl.state.value.phase == RemotePhase.IDLE) {
+                        remoteControl.enter()
+                    }
                 } else {
                     _pairingError.value = null
                     if (state !is CameraState.Reconnecting && state !is CameraState.PairingConfirming) {
                         _selection.value = emptySet()
                     }
+                    remoteControl.abort()
                 }
             }
         }
@@ -240,15 +259,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            transfer.snapshot.collect { snap ->
-                // Key off the session endpoint (not Connected) so a Wi-Fi reconnect mid-transfer keeps the lock.
-                val usb = session.lastEndpoint?.isUsb == true
-                if (snap.isTransferring && !usb) {
-                    container.wifiPerfLock.acquire()
-                } else {
-                    container.wifiPerfLock.release()
+            combine(transfer.snapshot, remoteControl.state) { snap, remote -> snap.isTransferring || remote.liveViewActive }
+                .distinctUntilChanged()
+                .collect { needLock ->
+                    // Key off the session endpoint (not Connected) so a Wi-Fi reconnect mid-transfer keeps the lock.
+                    val usb = session.lastEndpoint?.isUsb == true
+                    if (needLock && !usb) {
+                        container.wifiPerfLock.acquire()
+                    } else {
+                        container.wifiPerfLock.release()
+                    }
                 }
-            }
         }
         refreshLocal()
         startScan(autoConnect = true)
@@ -262,9 +283,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------------------------------------------------------- navigation
 
     fun switchTab(target: MainTab) {
+        val previous = _tab.value
+        if (previous == MainTab.REMOTE && target != MainTab.REMOTE) remoteControl.leave()
         _tab.value = target
+        if (target == MainTab.REMOTE && session.state.value is CameraState.Connected) remoteControl.enter()
         if (target == MainTab.LOCAL) refreshLocal()
     }
+
+    // ---------------------------------------------------------------- remote control
+
+    fun startRemoteLiveView() = remoteControl.restartLiveView()
+    fun refreshRemoteProperties() = remoteControl.refreshProperties()
+    fun setRemoteProperty(code: Int, value: Long) = remoteControl.setProperty(code, value)
+    fun remoteAfDrive() = remoteControl.afDrive()
+    fun tapRemoteFocus(normalizedX: Float, normalizedY: Float) = remoteControl.tapFocus(normalizedX, normalizedY)
+    fun captureRemote() = remoteControl.capture()
+    fun toggleRemoteRecording() = remoteControl.toggleRecording()
+    fun toggleRemoteAutoFocus() = remoteControl.toggleAutoFocus()
+    fun cycleRemoteSelfTimer() = remoteControl.cycleSelfTimer()
 
     // ---------------------------------------------------------------- discovery
 
@@ -438,6 +474,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pendingNavigateOnConnect = false
         closeViewer()
         _viewerImages.value = emptyMap()
+        remoteControl.abort()
         session.disconnect()
         _tab.value = MainTab.CONNECT
     }

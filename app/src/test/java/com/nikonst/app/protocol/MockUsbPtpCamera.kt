@@ -47,6 +47,34 @@ class MockUsbPtpCamera(
     private val inbound = ArrayDeque<ByteArray>()
     private var pendingDisconnect = false
 
+    // ---- remote control mock state ----
+    val props = LinkedHashMap<Int, MockNikonCamera.MockProp>()
+    @Volatile var liveViewOn = false
+    @Volatile var liveViewRequests = 0
+    @Volatile var lastAfArea: Pair<Int, Int>? = null
+    @Volatile var afDriveCount = 0
+    @Volatile var captures = 0
+    @Volatile var movieRecording = false
+    private var pendingDataOut: Triple<Int, Int, List<Long>>? = null
+
+    init {
+        props[PtpProp.EXPOSURE_PROGRAM_MODE] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_PROGRAM_MODE, PtpDataTypes.UINT16, true, 3, values = listOf(1, 2, 3, 4))
+        props[PtpProp.EXPOSURE_TIME] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_TIME, PtpDataTypes.UINT32, true, 80, values = ShutterValues.stopsRaw())
+        props[PtpProp.F_NUMBER] = MockNikonCamera.MockProp(PtpProp.F_NUMBER, PtpDataTypes.UINT16, true, 400, values = listOf(140, 200, 280, 400, 560, 800, 1100, 1600, 2200))
+        props[PtpProp.EXPOSURE_INDEX] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_INDEX, PtpDataTypes.UINT16, true, 800, values = listOf(100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 0xFFFF))
+        props[PtpProp.EXPOSURE_BIAS_COMPENSATION] = MockNikonCamera.MockProp(
+            PtpProp.EXPOSURE_BIAS_COMPENSATION, PtpDataTypes.INT16, true, 0,
+            values = listOf(-3000, -2000, -1667, -1333, -1000, -667, -333, 0, 333, 667, 1000, 1333, 1667, 2000, 3000),
+        )
+        props[PtpProp.WHITE_BALANCE] = MockNikonCamera.MockProp(PtpProp.WHITE_BALANCE, PtpDataTypes.UINT16, true, 2, values = listOf(1, 2, 4, 5, 6, 7, 0x8010, 0x8011, 0x8012))
+        props[PtpProp.NIKON_SHUTTER_SPEED] = MockNikonCamera.MockProp(
+            PtpProp.NIKON_SHUTTER_SPEED, PtpDataTypes.UINT32, true,
+            ShutterValues.packNikon(80) ?: 0x0001_007DL,
+        )
+    }
+
+    fun propCurrent(code: Int): Long? = props[code]?.current
+
     fun addJpeg(index: Int, size: Int = 180_000, captureDate: String = "20261220T103000"): Obj {
         val handle = 0x29000000L + index
         val obj = Obj(
@@ -81,23 +109,41 @@ class MockUsbPtpCamera(
     override fun bulkOut(buffer: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
         if (detached) throw IOException("device detached")
         maxOutContainer = maxOf(maxOutContainer, length)
-        if (length < PtpUsb.HEADER_SIZE) throw IOException("short command container")
+        if (length < PtpUsb.HEADER_SIZE) throw IOException("short container")
         val totalLen = Le.u32(buffer, offset)
-        if (totalLen != length.toLong()) throw IOException("command container length mismatch $totalLen != $length")
+        if (totalLen != length.toLong()) throw IOException("container length mismatch $totalLen != $length")
         val type = Le.u16(buffer, offset + 4)
-        if (type != PtpUsb.CONTAINER_COMMAND) throw IOException("unexpected container type $type")
-        val opcode = Le.u16(buffer, offset + 6)
+        val code = Le.u16(buffer, offset + 6)
         val txId = Le.u32i(buffer, offset + 8)
-        val params = ArrayList<Long>()
-        var p = offset + 12
-        while (p + 4 <= offset + length) {
-            params.add(Le.u32(buffer, p))
-            p += 4
-        }
         synchronized(lock) {
-            opLog.add(opcode)
-            txIdLog.add(txId)
-            handleCommand(opcode, txId, params)
+            when (type) {
+                PtpUsb.CONTAINER_COMMAND -> {
+                    val params = ArrayList<Long>()
+                    var p = offset + 12
+                    while (p + 4 <= offset + length) {
+                        params.add(Le.u32(buffer, p))
+                        p += 4
+                    }
+                    opLog.add(code)
+                    txIdLog.add(txId)
+                    if (code == PtpOp.SET_DEVICE_PROP_VALUE) {
+                        // Data-out transaction: the Data container with the value follows before any response.
+                        pendingDataOut = Triple(code, txId, params)
+                    } else {
+                        handleCommand(code, txId, params)
+                    }
+                }
+                PtpUsb.CONTAINER_DATA -> {
+                    val pending = pendingDataOut
+                    if (pending == null || pending.first != code || pending.second != txId) {
+                        throw IOException("unexpected data container code=$code tx=$txId")
+                    }
+                    pendingDataOut = null
+                    val payload = buffer.copyOfRange(offset + PtpUsb.HEADER_SIZE, offset + length)
+                    handleCommand(code, txId, pending.third, payload)
+                }
+                else -> throw IOException("unexpected container type $type")
+            }
         }
         return length
     }
@@ -125,7 +171,7 @@ class MockUsbPtpCamera(
         // Simulate the camera dropping its session when the USB pipe is closed without CloseSession only if needed.
     }
 
-    private fun handleCommand(opcode: Int, txId: Int, params: List<Long>) {
+    private fun handleCommand(opcode: Int, txId: Int, params: List<Long>, dataOut: ByteArray? = null) {
         when (opcode) {
             PtpOp.OPEN_SESSION -> {
                 if (sessionOpen || forceNextSessionAlreadyOpen) {
@@ -216,8 +262,150 @@ class MockUsbPtpCamera(
                 }
             }
             PtpOp.NIKON_HOST_REG_PREPARE, PtpOp.NIKON_HOST_REG_CONFIRM -> enqueueResponse(txId, PtpRc.OPERATION_NOT_SUPPORTED)
+            // ---- remote control ----
+            PtpOp.GET_DEVICE_PROP_DESC, PtpOp.GET_DEVICE_PROP_VALUE, PtpOp.SET_DEVICE_PROP_VALUE -> {
+                val code = params.getOrElse(0) { 0L }.toInt()
+                val prop = props[code]
+                when {
+                    prop == null -> enqueueResponse(txId, PtpRc.DEVICE_PROP_NOT_SUPPORTED)
+                    opcode == PtpOp.GET_DEVICE_PROP_DESC -> enqueueData(opcode, txId, propDescDataset(prop))
+                    opcode == PtpOp.GET_DEVICE_PROP_VALUE -> {
+                        val bytes = DevicePropDesc.encodeScalar(prop.current, prop.type)
+                        if (bytes == null) enqueueResponse(txId, PtpRc.DEVICE_PROP_NOT_SUPPORTED) else enqueueData(opcode, txId, bytes)
+                    }
+                    else -> enqueueResponse(txId, if (dataOut == null) PtpRc.INVALID_DEVICE_PROP_VALUE else setMockProp(prop, dataOut))
+                }
+            }
+            PtpOp.INITIATE_CAPTURE -> {
+                addCapturedObject()
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_AF_DRIVE -> {
+                afDriveCount++
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_AF_DRIVE_CANCEL -> enqueueResponse(txId, PtpRc.OK)
+            PtpOp.NIKON_START_LIVE_VIEW -> {
+                liveViewOn = true
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_END_LIVE_VIEW -> {
+                liveViewOn = false
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_GET_LIVE_VIEW_IMAGE -> {
+                if (!liveViewOn) {
+                    enqueueResponse(txId, PtpRc.NIKON_NOT_LIVE_VIEW)
+                } else {
+                    liveViewRequests++
+                    enqueueData(opcode, txId, liveViewDataset())
+                }
+            }
+            PtpOp.NIKON_CHANGE_AF_AREA -> {
+                if (params.size < 2) enqueueResponse(txId, PtpRc.PARAMETER_NOT_SUPPORTED) else {
+                    lastAfArea = params[0].toInt() to params[1].toInt()
+                    enqueueResponse(txId, PtpRc.OK)
+                }
+            }
+            PtpOp.NIKON_INITIATE_CAPTURE_REC_IN_MEDIA -> {
+                if (params.isEmpty()) enqueueResponse(txId, PtpRc.PARAMETER_NOT_SUPPORTED) else {
+                    addCapturedObject()
+                    enqueueResponse(txId, PtpRc.OK)
+                }
+            }
+            PtpOp.NIKON_START_MOVIE_REC_IN_CARD -> {
+                movieRecording = true
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_END_MOVIE_REC -> {
+                movieRecording = false
+                enqueueResponse(txId, PtpRc.OK)
+            }
+            PtpOp.NIKON_CHANGE_APPLICATION_MODE -> enqueueResponse(txId, PtpRc.OK)
             else -> enqueueResponse(txId, PtpRc.OPERATION_NOT_SUPPORTED)
         }
+    }
+
+    private fun propDescDataset(p: MockNikonCamera.MockProp): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(le16(p.code))
+        out.write(le16(p.type))
+        out.write(if (p.writable) 1 else 0)
+        val factory = p.values.firstOrNull() ?: p.current
+        out.write(DevicePropDesc.encodeScalar(factory, p.type) ?: ByteArray(0))
+        out.write(DevicePropDesc.encodeScalar(p.current, p.type) ?: ByteArray(0))
+        when {
+            p.values.isNotEmpty() -> {
+                out.write(2)
+                out.write(le16(p.values.size))
+                for (v in p.values) out.write(DevicePropDesc.encodeScalar(v, p.type) ?: ByteArray(0))
+            }
+            p.min != null && p.max != null && p.step != null -> {
+                out.write(1)
+                out.write(DevicePropDesc.encodeScalar(p.min, p.type) ?: ByteArray(0))
+                out.write(DevicePropDesc.encodeScalar(p.max, p.type) ?: ByteArray(0))
+                out.write(DevicePropDesc.encodeScalar(p.step, p.type) ?: ByteArray(0))
+            }
+            else -> out.write(0)
+        }
+        return out.toByteArray()
+    }
+
+    private fun setMockProp(prop: MockNikonCamera.MockProp, data: ByteArray): Int {
+        if (!prop.writable) return PtpRc.ACCESS_DENIED
+        val value = DevicePropDesc.scalarAt(data, 0, prop.type) ?: return PtpRc.INVALID_DEVICE_PROP_VALUE
+        if (prop.values.isNotEmpty() && value !in prop.values) return PtpRc.INVALID_DEVICE_PROP_VALUE
+        when (prop.code) {
+            PtpProp.EXPOSURE_TIME -> {
+                val packed = ShutterValues.packNikon(value) ?: return PtpRc.INVALID_DEVICE_PROP_VALUE
+                prop.current = value
+                props[PtpProp.NIKON_SHUTTER_SPEED]?.current = packed
+            }
+            PtpProp.NIKON_SHUTTER_SPEED -> {
+                val seconds = ShutterValues.parseNikonPacked(value) ?: return PtpRc.INVALID_DEVICE_PROP_VALUE
+                prop.current = value
+                props[PtpProp.EXPOSURE_TIME]?.current = ShutterValues.matchStd(seconds)
+            }
+            else -> prop.current = value
+        }
+        return PtpRc.OK
+    }
+
+    private fun addCapturedObject() {
+        captures++
+        val next = (objects.filter { (it.handle ushr 24) == 0x29L }.maxOfOrNull { (it.handle and 0xFFFF).toInt() } ?: 0) + 1
+        objects.add(
+            Obj(
+                handle = 0x29000000L + next,
+                formatCode = PtpFormat.JPEG,
+                fileName = String.format("DSC_%04d.JPG", next),
+                data = MockNikonCamera.fakeJpeg(64_000, "capture-$next"),
+                captureDate = "20261222T120000",
+                thumb = MockNikonCamera.fakeJpeg(9_000, "capture-thumb-$next"),
+                largeThumb = MockNikonCamera.fakeJpeg(48_000, "capture-large-$next"),
+            )
+        )
+    }
+
+    private fun liveViewDataset(): ByteArray {
+        val jpeg = MockNikonCamera.fakeJpeg(24_000, "liveview-$liveViewRequests")
+        val header = ByteArray(512)
+        fun be16(off: Int, v: Int) {
+            header[off] = ((v ushr 8) and 0xFF).toByte()
+            header[off + 1] = (v and 0xFF).toByte()
+        }
+        fun be32(off: Int, v: Int) {
+            header[off] = ((v ushr 24) and 0xFF).toByte()
+            header[off + 1] = ((v ushr 16) and 0xFF).toByte()
+            header[off + 2] = ((v ushr 8) and 0xFF).toByte()
+            header[off + 3] = (v and 0xFF).toByte()
+        }
+        be16(0, 1); be16(2, 0)
+        be32(8, 512); be32(12, jpeg.size)
+        be16(16, 4000); be16(18, 3000)
+        be16(20, 4000); be16(22, 3000); be16(24, 2000); be16(26, 1500)
+        be16(28, 1024); be16(30, 768)
+        return header + jpeg
     }
 
     private fun enqueueResponse(txId: Int, code: Int, params: List<Long> = emptyList()) {
@@ -266,6 +454,12 @@ class MockUsbPtpCamera(
             PtpOp.GET_OBJECT, PtpOp.GET_THUMB, PtpOp.GET_PARTIAL_OBJECT, PtpOp.NIKON_GET_LARGE_THUMB,
             PtpOp.NIKON_GET_OBJECT_SIZE, PtpOp.NIKON_GET_PARTIAL_OBJECT_EX, PtpOp.NIKON_GET_OBJECTS_METADATA,
             PtpOp.NIKON_GET_PARTIAL_IMAGE,
+            PtpOp.GET_DEVICE_PROP_DESC, PtpOp.GET_DEVICE_PROP_VALUE, PtpOp.SET_DEVICE_PROP_VALUE,
+            PtpOp.INITIATE_CAPTURE, PtpOp.NIKON_AF_DRIVE, PtpOp.NIKON_AF_DRIVE_CANCEL,
+            PtpOp.NIKON_START_LIVE_VIEW, PtpOp.NIKON_END_LIVE_VIEW, PtpOp.NIKON_GET_LIVE_VIEW_IMAGE,
+            PtpOp.NIKON_CHANGE_AF_AREA, PtpOp.NIKON_INITIATE_CAPTURE_REC_IN_MEDIA,
+            PtpOp.NIKON_START_MOVIE_REC_IN_CARD, PtpOp.NIKON_END_MOVIE_REC,
+            PtpOp.NIKON_CHANGE_APPLICATION_MODE,
         ).let { if (propListSupported) it + PtpOp.MTP_GET_OBJECT_PROP_LIST else it }
         val out = ByteArrayOutputStream()
         out.write(le16(100))
@@ -279,7 +473,7 @@ class MockUsbPtpCamera(
         }
         u16Array(ops)
         u16Array(listOf(0x4002, 0x4006, 0x4008, 0x400D))
-        u16Array(listOf(0x5001, 0x5013))
+        u16Array(listOf(0x5001, 0x5005, 0x5007, 0x500D, 0x500E, 0x500F, 0x5010, 0x5013))
         u16Array(emptyList())
         u16Array(listOf(PtpFormat.JPEG, PtpFormat.NEF))
         out.write(buildPtpString(manufacturer))
