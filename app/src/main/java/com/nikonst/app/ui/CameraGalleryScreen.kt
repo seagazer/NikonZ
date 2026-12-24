@@ -1,5 +1,15 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -17,7 +27,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +36,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FilterList
@@ -38,15 +46,14 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,7 +77,6 @@ import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
 import com.nikonst.app.MediaFilter
 import com.nikonst.app.connection.CameraState
-import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
@@ -80,12 +86,11 @@ private sealed interface GalleryEntry {
     data class Cell(val media: CameraMedia, val index: Int) : GalleryEntry
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifier = Modifier) {
     if (state !is CameraState.Connected) {
         Column(modifier.fillMaxSize()) {
-            TopAppBar(title = { Text("相机相册", fontWeight = FontWeight.SemiBold) })
+            AppTopBar(title = "相机相册")
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     icon = Icons.Rounded.PhotoLibrary,
@@ -130,38 +135,38 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
     }
 
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            state.cameraName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+        AppTopBar(
+            title = "",
+            subtitle = "${modeLabel(state.mode)} · ${all.size} 个文件 · ${formatBytes(state.listing.totalBytes)}",
+            titleContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        "${modeLabel(state.mode)} · ${all.size} 个文件 · ${formatBytes(state.listing.totalBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        state.cameraName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             },
             actions = {
                 IconButton(onClick = vm::refreshCamera, enabled = !state.refreshing) {
-                    if (state.refreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新相机相册")
+                    AnimatedContent(
+                        targetState = state.refreshing,
+                        transitionSpec = { fadeIn(tween(AppMotion.Short3)) togetherWith fadeOut(tween(AppMotion.Short3)) },
+                        label = "refreshIcon",
+                    ) { refreshing ->
+                        if (refreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "刷新相机相册")
+                        }
                     }
                 }
                 Box {
@@ -189,8 +194,12 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
             },
         )
 
-        if (state.refreshing) {
-            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        AnimatedVisibility(
+            visible = state.refreshing,
+            enter = fadeIn(tween(AppMotion.Short3)),
+            exit = fadeOut(tween(AppMotion.Short3)),
+        ) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         if (all.isEmpty()) {
@@ -228,12 +237,12 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                     onClick = { vm.setFilter(option) },
                     label = { Text("${option.label} $count") },
                     leadingIcon = if (filter == option) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(AppDimens.IconSmall)) }
                     } else null,
                 )
             }
             TextButton(onClick = { vm.selectAll(visible) }, enabled = selectableCount > 0) {
-                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(AppDimens.IconSmall))
                 Spacer(Modifier.width(4.dp))
                 Text("全选")
             }
@@ -251,9 +260,13 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                contentPadding = PaddingValues(
+                    start = AppDimens.GridEdge,
+                    end = AppDimens.GridEdge,
+                    bottom = AppDimens.GridBottom,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
             ) {
                 items(
                     items = entries,
@@ -287,6 +300,7 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                                 selected = entry.media.handle in selection && !downloaded,
                                 downloaded = downloaded,
                                 epoch = thumbEpoch,
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -308,14 +322,29 @@ private fun CameraCell(
     selected: Boolean,
     downloaded: Boolean,
     epoch: Int,
+    modifier: Modifier = Modifier,
 ) {
     val key = vm.thumbKey(cameraKey, media)
     LaunchedEffect(key, epoch) { vm.requestThumb(media) }
-    val shape = RoundedCornerShape(12.dp)
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (downloaded) 1f else 0f,
+        animationSpec = tween(AppMotion.Short4, easing = AppMotion.StandardEasing),
+        label = "downloadedScrim",
+    )
+    val circleFill by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else AppOverlays.unselectedFill,
+        animationSpec = tween(AppMotion.Short3, easing = AppMotion.StandardEasing),
+        label = "selectFill",
+    )
+    val circleBorder by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) Color.Transparent else AppOverlays.focusRing,
+        animationSpec = tween(AppMotion.Short3, easing = AppMotion.StandardEasing),
+        label = "selectBorder",
+    )
     Box(
-        Modifier
+        modifier
             .aspectRatio(1f)
-            .clip(shape)
+            .clip(AppShapes.cell)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 role = Role.Image,
@@ -325,30 +354,36 @@ private fun CameraCell(
                 onLongClick = if (downloaded) ({}) else ({ vm.toggleSelect(media) }),
             ),
     ) {
-        if (thumb != null) {
-            Image(
-                bitmap = thumb,
-                contentDescription = media.fileName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                Icons.Rounded.Image,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(34.dp),
-            )
+        Crossfade(
+            targetState = thumb,
+            animationSpec = tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardEasing),
+            label = "cameraThumb",
+        ) { bitmap ->
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = media.fileName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
         }
 
         // Grey-black scrim marks already-downloaded photos; their download checkbox is hidden while local copies exist.
-        if (downloaded) {
+        if (scrimAlpha > 0.001f) {
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color.Black.copy(alpha = 0.46f)),
+                    .background(Color.Black.copy(alpha = 0.46f * scrimAlpha)),
             )
         }
 
@@ -360,9 +395,9 @@ private fun CameraCell(
         }
         if (kindLabel != null) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.64f),
-                contentColor = Color.White,
+                shape = AppShapes.badge,
+                color = AppOverlays.badge,
+                contentColor = AppOverlays.onOverlay,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp),
@@ -376,15 +411,20 @@ private fun CameraCell(
             }
         }
 
-        if (downloaded) {
+        AnimatedVisibility(
+            visible = downloaded,
+            enter = fadeIn(tween(AppMotion.Short3)) +
+                scaleIn(initialScale = 0.5f, animationSpec = tween(AppMotion.Short4, easing = AppMotion.EmphasizedDecelerateEasing)),
+            exit = fadeOut(tween(AppMotion.Short2)) + scaleOut(targetScale = 0.6f, animationSpec = tween(AppMotion.Short2)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp),
+        ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(24.dp),
+                modifier = Modifier.size(24.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, contentDescription = "已下载", modifier = Modifier.size(15.dp))
@@ -401,16 +441,18 @@ private fun CameraCell(
                     .padding(5.dp)
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f))
-                    .border(
-                        BorderStroke(1.5.dp, if (selected) Color.Transparent else Color.White.copy(alpha = 0.9f)),
-                        CircleShape,
-                    )
+                    .background(circleFill)
+                    .border(BorderStroke(1.5.dp, circleBorder), CircleShape)
                     .clickable(role = Role.Checkbox, onClick = { vm.toggleSelect(media) })
                     .semantics { contentDescription = selectDesc },
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) {
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = fadeIn(tween(AppMotion.Short3)) +
+                        scaleIn(initialScale = 0.4f, animationSpec = tween(AppMotion.Short4, easing = AppMotion.EmphasizedDecelerateEasing)),
+                    exit = fadeOut(tween(AppMotion.Short2)) + scaleOut(targetScale = 0.6f, animationSpec = tween(AppMotion.Short2)),
+                ) {
                     Icon(
                         Icons.Rounded.Check,
                         contentDescription = null,

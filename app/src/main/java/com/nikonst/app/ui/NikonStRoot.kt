@@ -3,6 +3,17 @@ package com.nikonst.app.ui
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +68,9 @@ import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun NikonStRoot(vm: MainViewModel) {
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
@@ -115,37 +128,107 @@ fun NikonStRoot(vm: MainViewModel) {
             vm.switchTab(MainTab.CONNECT)
         }
 
-        Box(Modifier.fillMaxSize()) {
-            if (activeViewer != null) {
-                ViewerScreen(vm, activeViewer, Modifier.fillMaxSize())
-            } else {
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.background,
-                    // Each tab draws its own TopAppBar (which applies the status bar inset); avoiding the
-                    // Scaffold's default system-bar padding here prevents a double top gap.
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        val connected = sessionState as? CameraState.Connected
-                        if (tab == MainTab.CAMERA && connected != null && selection.isNotEmpty()) {
-                            SelectionBottomBar(vm, connected, filter)
-                        } else {
-                            AppNavigationBar(tab, transferSnap) { target -> vm.switchTab(target) }
-                        }
-                    },
-                ) { padding ->
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(padding),
-                    ) {
-                        when (tab) {
-                            MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
-                            MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState)
-                            MainTab.REMOTE -> RemoteControlScreen(vm, sessionState)
-                            MainTab.TRANSFER -> TransferScreen(vm)
-                            MainTab.LOCAL -> LocalScreen(vm)
+        // Shared element host for the local grid → full-screen viewer container transform. The root
+        // AnimatedContent below switches between the main scaffold and the viewer; the shared photo is
+        // rendered in SharedTransitionLayout's overlay while both contents exist during the transition.
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = activeViewer,
+                contentKey = { if (it != null) "viewer" else "main" },
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val opening = targetState != null
+                    // The shared photo performs the container transform; the surrounding pages only fade so
+                    // the pager's neighbouring pages never peek in during the transition.
+                    val enter = if (opening) {
+                        fadeIn(tween(durationMillis = AppMotion.Short4, delayMillis = 60, easing = AppMotion.StandardEasing))
+                    } else {
+                        fadeIn(tween(durationMillis = 220, delayMillis = 60, easing = AppMotion.StandardEasing))
+                    }
+                    val exit = if (opening) {
+                        fadeOut(tween(durationMillis = 120, easing = AppMotion.StandardAccelerateEasing))
+                    } else {
+                        fadeOut(tween(durationMillis = 150, easing = AppMotion.StandardEasing))
+                    }
+                    enter togetherWith exit
+                },
+                label = "viewerSwitch",
+            ) { targetViewer ->
+                val visibilityScope = this
+                val photoHost = SharedPhotoHost(this@SharedTransitionLayout, visibilityScope)
+                if (targetViewer != null) {
+                    ViewerScreen(
+                        vm = vm,
+                        viewer = targetViewer,
+                        modifier = Modifier.fillMaxSize(),
+                        photoHost = photoHost,
+                    )
+                } else {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        // Each tab draws its own TopAppBar (which applies the status bar inset); avoiding the
+                        // Scaffold's default system-bar padding here prevents a double top gap.
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            val connected = sessionState as? CameraState.Connected
+                            val selectionActive = tab == MainTab.CAMERA && connected != null && selection.isNotEmpty()
+                            AnimatedContent(
+                                targetState = selectionActive,
+                                transitionSpec = {
+                                    (
+                                        fadeIn(tween(AppMotion.Short4)) +
+                                            slideInVertically(
+                                                tween(durationMillis = 260, easing = AppMotion.EmphasizedDecelerateEasing),
+                                            ) { height -> height / 3 }
+                                        ) togetherWith (
+                                        fadeOut(tween(AppMotion.Short2)) +
+                                            slideOutVertically(
+                                                tween(durationMillis = 180, easing = AppMotion.EmphasizedAccelerateEasing),
+                                            ) { height -> height / 3 }
+                                        )
+                                },
+                                label = "bottomBar",
+                            ) { showSelection ->
+                                if (showSelection && connected != null) {
+                                    SelectionBottomBar(vm, connected, filter)
+                                } else {
+                                    AppNavigationBar(tab, transferSnap) { target -> vm.switchTab(target) }
+                                }
+                            }
+                        },
+                    ) { padding ->
+                        // MD3 shared-axis X between bottom-navigation tabs: content slides a short distance in
+                        // the direction of travel while fading (incoming: emphasized-decelerate, outgoing:
+                        // emphasized-accelerate; both limited to ~30 dp so the transition stays calm).
+                        AnimatedContent(
+                            targetState = tab,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(padding),
+                            transitionSpec = {
+                                val forward = targetState.ordinal > initialState.ordinal
+                                val dir = if (forward) 1 else -1
+                                val enter = fadeIn(tween(durationMillis = 210, delayMillis = 90)) +
+                                    slideInHorizontally(
+                                        tween(durationMillis = AppMotion.Medium2, easing = AppMotion.EmphasizedDecelerateEasing),
+                                    ) { full -> (dir * full * 0.08f).roundToInt() }
+                                val exit = fadeOut(tween(durationMillis = 90)) +
+                                    slideOutHorizontally(
+                                        tween(durationMillis = AppMotion.Medium2, easing = AppMotion.EmphasizedAccelerateEasing),
+                                    ) { full -> (-dir * full * 0.08f).roundToInt() }
+                                enter togetherWith exit
+                            },
+                            label = "tabSwitch",
+                        ) { currentTab ->
+                            when (currentTab) {
+                                MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
+                                MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState)
+                                MainTab.REMOTE -> RemoteControlScreen(vm, sessionState)
+                                MainTab.TRANSFER -> TransferScreen(vm)
+                                MainTab.LOCAL -> LocalScreen(vm, photoHost = photoHost)
+                            }
                         }
                     }
                 }

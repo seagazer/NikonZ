@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
         refreshLocal()
-        startScan(autoConnect = true)
+        // App launch never scans by itself: connecting is an explicit user action (搜索相机 / 上次连接 / USB).
     }
 
     override fun onCleared() {

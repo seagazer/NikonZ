@@ -1,5 +1,10 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,34 +12,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -61,9 +57,12 @@ private sealed interface LocalEntry {
     data class Cell(val local: LocalMedia, val index: Int) : LocalEntry
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
+fun LocalScreen(
+    vm: MainViewModel,
+    modifier: Modifier = Modifier,
+    photoHost: SharedPhotoHost? = null,
+) {
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val loading by vm.localLoading.collectAsStateWithLifecycle()
     val thumbs by vm.localThumbs.collectAsStateWithLifecycle()
@@ -85,18 +84,12 @@ fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text("本地照片", fontWeight = FontWeight.SemiBold)
-                    if (localMedia.isNotEmpty()) {
-                        Text(
-                            "共 ${localMedia.size} 个文件 · ${formatBytes(localMedia.sumOf { it.size })} · 图库/Pictures/NikonST",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+        AppTopBar(
+            title = "本地照片",
+            subtitle = if (localMedia.isNotEmpty()) {
+                "共 ${localMedia.size} 个文件 · ${formatBytes(localMedia.sumOf { it.size })} · 图库/Pictures/NikonST"
+            } else {
+                null
             },
             actions = {
                 IconButton(onClick = vm::refreshLocal) {
@@ -129,16 +122,24 @@ fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             return@Column
         }
 
-        if (loading) {
+        AnimatedVisibility(
+            visible = loading,
+            enter = fadeIn(tween(AppMotion.Short3)),
+            exit = fadeOut(tween(AppMotion.Short3)),
+        ) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            contentPadding = PaddingValues(
+                start = AppDimens.GridEdge,
+                end = AppDimens.GridEdge,
+                bottom = AppDimens.GridBottom,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
         ) {
             items(
                 items = entries,
@@ -167,6 +168,8 @@ fun LocalScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                             items = localMedia,
                             thumb = thumbs[entry.local.id],
                             epoch = thumbEpoch,
+                            photoHost = photoHost,
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -183,39 +186,54 @@ private fun LocalCell(
     items: List<LocalMedia>,
     thumb: ImageBitmap?,
     epoch: Int,
+    photoHost: SharedPhotoHost?,
+    modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(local.id, epoch) { vm.requestLocalThumb(local) }
-    val shape = RoundedCornerShape(12.dp)
     Box(
-        Modifier
+        modifier
             .aspectRatio(1f)
-            .clip(shape)
+            .clip(AppShapes.cell)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Image, onClickLabel = "查看 ${local.displayName}") { vm.openLocalViewer(items, index) }
             .semantics { contentDescription = "本地照片 ${local.displayName}" },
     ) {
-        if (thumb != null) {
-            Image(
-                bitmap = thumb,
-                contentDescription = local.displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                Icons.Rounded.Image,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(34.dp),
-            )
+        Crossfade(
+            targetState = thumb,
+            animationSpec = tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardEasing),
+            label = "localThumb",
+        ) { bitmap ->
+            if (bitmap != null) {
+                // Decoded thumbnails keep the photo's true aspect ratio; Crop fills the square cell edge to edge
+                // (no letterboxing / black bars). The shared-bounds modifier morphs this photo into the viewer.
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = local.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .sharedPhotoBounds(
+                            host = if (local.isVideo) null else photoHost,
+                            key = localPhotoSharedKey(local.id),
+                        )
+                        .clip(AppShapes.cell),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
         }
         if (local.isVideo) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.64f),
-                contentColor = Color.White,
+                shape = AppShapes.badge,
+                color = AppOverlays.badge,
+                contentColor = AppOverlays.onOverlay,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp),

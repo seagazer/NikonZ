@@ -2,6 +2,12 @@ package com.nikonst.app.ui
 
 import android.net.Uri
 import android.widget.VideoView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,7 +33,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -69,6 +74,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -82,7 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -102,15 +108,22 @@ import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun ViewerScreen(vm: MainViewModel, viewer: ViewerState, modifier: Modifier = Modifier) {
+fun ViewerScreen(
+    vm: MainViewModel,
+    viewer: ViewerState,
+    modifier: Modifier = Modifier,
+    photoHost: SharedPhotoHost? = null,
+) {
     when (viewer) {
         is ViewerState.Camera -> CameraViewer(vm, viewer.state, modifier)
-        is ViewerState.Local -> LocalViewer(vm, viewer.state, modifier)
+        is ViewerState.Local -> LocalViewer(vm, viewer.state, modifier, photoHost)
     }
 }
 
@@ -172,6 +185,17 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             )
         }
 
+        // Histogram overlay in the top-right corner (photos only, never for videos).
+        if (current.kind != MediaKind.VIDEO) {
+            PhotoHistogramPanel(
+                bitmap = currentImage?.bitmap ?: currentImage?.hdBitmap ?: currentImage?.thumb,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp, end = 12.dp),
+            )
+        }
+
         Row(
             Modifier
                 .align(Alignment.TopCenter)
@@ -181,24 +205,24 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = vm::closeViewer) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AppOverlays.onOverlay)
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     current.fileName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = AppOverlays.onOverlay,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${currentIndex + 1} / ${items.size}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = AppOverlays.onOverlayMuted,
                 )
             }
             IconButton(onClick = { showInfo = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = Color.White)
+                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = AppOverlays.onOverlay)
             }
         }
 
@@ -206,7 +230,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = AppShapes.viewerSheet,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
@@ -221,7 +245,6 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
                     Text(
                         current.fileName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -263,147 +286,165 @@ private fun CameraViewerActions(
     task: TransferTask?,
     downloaded: Boolean,
 ) {
-    when {
-        task != null && (task.isActive || task.status == TransferStatus.QUEUED) -> {
-            val label = when (task.status) {
-                TransferStatus.QUEUED -> "排队中…"
-                TransferStatus.PREPARING -> "正在准备下载…"
-                TransferStatus.RETRYING -> task.error ?: "正在重连并续传…"
-                TransferStatus.PUBLISHING -> "正在保存到系统图库…"
-                else -> "下载中 ${(task.progress * 100).roundToInt()}% · ${formatSpeed(task.speedBps)}"
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${(task.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { task.progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${formatBytes(task.bytesDone)} / ${formatBytes(task.totalBytes)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (task.status != TransferStatus.PUBLISHING) {
-                    TextButton(onClick = { vm.pauseTask(task.id) }) {
-                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("暂停")
-                    }
+    val actionState = when {
+        task != null && (task.isActive || task.status == TransferStatus.QUEUED) -> "active"
+        task != null && task.status == TransferStatus.PAUSED && !downloaded -> "paused"
+        task != null && task.status == TransferStatus.FAILED && !downloaded -> "failed"
+        downloaded -> "downloaded"
+        else -> "idle"
+    }
+    AnimatedContent(
+        targetState = actionState,
+        transitionSpec = {
+            fadeIn(
+                tween(durationMillis = AppMotion.Short4, delayMillis = 60, easing = AppMotion.StandardEasing),
+            ) togetherWith fadeOut(tween(durationMillis = 120, easing = AppMotion.StandardEasing))
+        },
+        label = "viewerActions",
+    ) { state ->
+        val t = task
+        when (state) {
+            "active" -> if (t != null) {
+                val label = when (t.status) {
+                    TransferStatus.QUEUED -> "排队中…"
+                    TransferStatus.PREPARING -> "正在准备下载…"
+                    TransferStatus.RETRYING -> t.error ?: "正在重连并续传…"
+                    TransferStatus.PUBLISHING -> "正在保存到系统图库…"
+                    else -> "下载中 ${(t.progress * 100).roundToInt()}% · ${formatSpeed(t.speedBps)}"
                 }
-                TextButton(onClick = { vm.cancelTask(task.id) }) { Text("取消下载") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("传输队列") }
-            }
-        }
-        task != null && task.status == TransferStatus.PAUSED && !downloaded -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "已暂停 · 已下载 ${formatBytes(task.bytesDone)} / ${formatBytes(task.totalBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${(t.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { t.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
                 )
-                Text("${(task.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { task.progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { vm.resumeTask(task.id) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = MaterialTheme.shapes.large,
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("继续下载")
-                }
-                OutlinedButton(
-                    onClick = { vm.cancelTask(task.id) },
-                    modifier = Modifier.height(48.dp),
-                    shape = MaterialTheme.shapes.large,
-                ) { Text("取消") }
-                TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("队列") }
-            }
-        }
-        task != null && task.status == TransferStatus.FAILED && !downloaded -> {
-            Text(
-                task.error ?: "下载失败，点击重试可续传",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { vm.retryTask(task.id) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = MaterialTheme.shapes.large,
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (task.bytesDone > 0) "继续下载" else "重试下载")
-                }
-                OutlinedButton(
-                    onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) },
-                    modifier = Modifier.height(48.dp),
-                    shape = MaterialTheme.shapes.large,
-                ) { Text("传输队列") }
-            }
-        }
-        downloaded -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("已保存到本地图库", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            FilledTonalButton(
-                onClick = { vm.openLocalCopyOf(current) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("查看本地原图")
-            }
-        }
-        else -> {
-            Button(
-                onClick = { vm.downloadSingle(current) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("下载原图 (${formatBytes(current.size)})", style = MaterialTheme.typography.titleMedium)
-            }
-            if (current.kind == MediaKind.RAW) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "预览为机身内嵌 JPEG；下载将得到原始 NEF 文件。",
+                    "${formatBytes(t.bytesDone)} / ${formatBytes(t.totalBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (t.status != TransferStatus.PUBLISHING) {
+                        TextButton(onClick = { vm.pauseTask(t.id) }) {
+                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(AppDimens.IconSmall))
+                            Spacer(Modifier.width(4.dp))
+                            Text("暂停")
+                        }
+                    }
+                    TextButton(onClick = { vm.cancelTask(t.id) }) { Text("取消下载") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("传输队列") }
+                }
+            }
+            "paused" -> if (t != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "已暂停 · 已下载 ${formatBytes(t.bytesDone)} / ${formatBytes(t.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("${(t.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { t.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { vm.resumeTask(t.id) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(AppDimens.ButtonHeight),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
+                        Spacer(Modifier.width(8.dp))
+                        Text("继续下载")
+                    }
+                    OutlinedButton(
+                        onClick = { vm.cancelTask(t.id) },
+                        modifier = Modifier.height(AppDimens.ButtonHeight),
+                        shape = MaterialTheme.shapes.large,
+                    ) { Text("取消") }
+                    TextButton(onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) }) { Text("队列") }
+                }
+            }
+            "failed" -> if (t != null) {
+                Text(
+                    t.error ?: "下载失败，点击重试可续传",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { vm.retryTask(t.id) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(AppDimens.ButtonHeight),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (t.bytesDone > 0) "继续下载" else "重试下载")
+                    }
+                    OutlinedButton(
+                        onClick = { vm.closeViewer(); vm.switchTab(MainTab.TRANSFER) },
+                        modifier = Modifier.height(AppDimens.ButtonHeight),
+                        shape = MaterialTheme.shapes.large,
+                    ) { Text("传输队列") }
+                }
+            }
+            "downloaded" -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(AppDimens.ButtonIcon))
+                    Spacer(Modifier.width(6.dp))
+                    Text("已保存到本地图库", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = { vm.openLocalCopyOf(current) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(AppDimens.ButtonHeight),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
+                    Spacer(Modifier.width(8.dp))
+                    Text("查看本地原图")
+                }
+            }
+            else -> {
+                Button(
+                    onClick = { vm.downloadSingle(current) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(AppDimens.ButtonHeight),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
+                    Spacer(Modifier.width(8.dp))
+                    Text("下载原图 (${formatBytes(current.size)})")
+                }
+                if (current.kind == MediaKind.RAW) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "预览为机身内嵌 JPEG；下载将得到原始 NEF 文件。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -411,7 +452,12 @@ private fun CameraViewerActions(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Modifier = Modifier) {
+private fun LocalViewer(
+    vm: MainViewModel,
+    state: LocalViewerState,
+    modifier: Modifier = Modifier,
+    photoHost: SharedPhotoHost? = null,
+) {
     val context = LocalContext.current
     val items = state.items
     if (items.isEmpty()) return
@@ -470,8 +516,21 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                     description = "本地照片 ${local.displayName}",
                     onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
                     onRetry = { vm.retryViewerImage(key) },
+                    sharedHost = photoHost,
+                    sharedKey = localPhotoSharedKey(local.id),
                 )
             }
+        }
+
+        // Histogram overlay in the top-right corner (photos only, never for video pages).
+        if (!current.isVideo) {
+            PhotoHistogramPanel(
+                bitmap = currentImage?.bitmap ?: currentImage?.hdBitmap ?: currentImage?.thumb,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp, end = 12.dp),
+            )
         }
 
         Row(
@@ -483,24 +542,24 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = vm::closeViewer) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AppOverlays.onOverlay)
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     current.displayName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = AppOverlays.onOverlay,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${currentIndex + 1} / ${items.size}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = AppOverlays.onOverlayMuted,
                 )
             }
             IconButton(onClick = { showInfo = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = Color.White)
+                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = AppOverlays.onOverlay)
             }
         }
 
@@ -508,7 +567,7 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = AppShapes.viewerSheet,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
@@ -523,7 +582,6 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                     Text(
                         current.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -549,10 +607,10 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                         onClick = { runCatching { context.startActivity(vm.viewIntentFor(current)) } },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(AppDimens.ButtonHeight),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
                         Spacer(Modifier.width(6.dp))
                         Text("打开")
                     }
@@ -560,10 +618,10 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                         onClick = { runCatching { context.startActivity(vm.shareIntentFor(current)) } },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(AppDimens.ButtonHeight),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
                         Spacer(Modifier.width(6.dp))
                         Text("分享")
                     }
@@ -571,10 +629,10 @@ private fun LocalViewer(vm: MainViewModel, state: LocalViewerState, modifier: Mo
                         onClick = { confirmDelete = true },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(AppDimens.ButtonHeight),
                         shape = MaterialTheme.shapes.large,
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
                         Spacer(Modifier.width(6.dp))
                         Text("删除")
                     }
@@ -727,8 +785,8 @@ private fun LocalVideoPage(
                     !playing -> Surface(
                         onClick = { togglePlayback() },
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f),
-                        contentColor = Color.White,
+                        color = AppOverlays.chip,
+                        contentColor = AppOverlays.onOverlay,
                         modifier = Modifier.size(64.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -808,12 +866,42 @@ private fun ZoomableImage(
     description: String,
     onZoomed: (Boolean) -> Unit,
     onRetry: () -> Unit,
+    sharedHost: SharedPhotoHost? = null,
+    sharedKey: Any? = null,
 ) {
     var scale by remember(itemKey) { mutableFloatStateOf(1f) }
     var offset by remember(itemKey) { mutableStateOf(Offset.Zero) }
     var container by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var zoomJob: Job? by remember(itemKey) { mutableStateOf(null) }
+    DisposableEffect(itemKey) {
+        onDispose { zoomJob?.cancel() }
+    }
     LaunchedEffect(scale) { onZoomed(scale > 1.001f) }
+
+    // Double-tap zoom animates with the MD3 standard easing (medium1) instead of jumping.
+    fun animateZoom(targetScale: Float, targetOffset: Offset) {
+        zoomJob?.cancel()
+        val fromScale = scale
+        val fromOffset = offset
+        zoomJob = scope.launch {
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = AppMotion.Medium1, easing = AppMotion.StandardEasing),
+            ) { fraction, _ ->
+                scale = fromScale + (targetScale - fromScale) * fraction
+                offset = Offset(
+                    fromOffset.x + (targetOffset.x - fromOffset.x) * fraction,
+                    fromOffset.y + (targetOffset.y - fromOffset.y) * fraction,
+                )
+            }
+        }
+    }
+
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        zoomJob?.cancel()
         val newScale = (scale * zoomChange).coerceIn(1f, 5f)
         val maxX = container.width * (newScale - 1f) / 2f
         val maxY = container.height * (newScale - 1f) / 2f
@@ -842,41 +930,78 @@ private fun ZoomableImage(
         contentAlignment = Alignment.Center,
     ) {
         if (base != null) {
-            Image(
-                bitmap = if (showHd && hdBitmap != null) hdBitmap else base,
-                contentDescription = description,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
+            // Fitted photo rect (same geometry as ContentScale.Fit inside the page). The photo lives in its own
+            // aspect-correct box so the shared-bounds element is exactly the visible image; gestures remain on
+            // the full container above it, so double tap and pan work anywhere as before.
+            val containerW = container.width
+            val containerH = container.height
+            val imgAspect = base.width.coerceAtLeast(1).toFloat() / base.height.coerceAtLeast(1)
+            val containerAspect = if (containerH > 0) containerW.toFloat() / containerH else imgAspect
+            val fitW: Int
+            val fitH: Int
+            if (containerW <= 0 || containerH <= 0) {
+                fitW = 0
+                fitH = 0
+            } else if (imgAspect >= containerAspect) {
+                fitW = containerW
+                fitH = (containerW / imgAspect).roundToInt().coerceAtLeast(1)
+            } else {
+                fitH = containerH
+                fitW = (containerH * imgAspect).roundToInt().coerceAtLeast(1)
+            }
+            val sharedModifier = if (sharedHost != null && sharedKey != null) {
+                Modifier.sharedPhotoBounds(sharedHost, sharedKey)
+            } else {
+                Modifier
+            }
+            Box(
+                Modifier
                     .fillMaxSize()
                     .pointerInput(itemKey, container) {
                         detectTapGestures(
                             onDoubleTap = { tap ->
                                 if (scale > 1.001f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
+                                    animateZoom(1f, Offset.Zero)
                                 } else {
                                     val target = 2.5f
                                     val cx = container.width / 2f
                                     val cy = container.height / 2f
                                     val maxX = container.width * (target - 1f) / 2f
                                     val maxY = container.height * (target - 1f) / 2f
-                                    offset = Offset(
+                                    val targetOffset = Offset(
                                         (-(tap.x - cx) * (target - 1f)).coerceIn(-maxX, maxX),
                                         (-(tap.y - cy) * (target - 1f)).coerceIn(-maxY, maxY),
                                     )
-                                    scale = target
+                                    animateZoom(target, targetOffset)
                                 }
                             },
                         )
                     }
-                    .transformable(transformState, canPan = { scale > 1.001f })
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
-            )
+                    .transformable(transformState, canPan = { scale > 1.001f }),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (fitW > 0 && fitH > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
+                            .then(sharedModifier)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
+                                translationY = offset.y
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            bitmap = if (showHd) hdBitmap ?: base else base,
+                            contentDescription = description,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
             when {
                 loading -> ViewerStatusChip(
                     text = if (progress != null) "正在加载原图 ${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%" else "正在加载预览…",
@@ -921,7 +1046,7 @@ private fun ZoomableImage(
                 )
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = onRetry, shape = MaterialTheme.shapes.large) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
                     Spacer(Modifier.width(6.dp))
                     Text("重试")
                 }
@@ -934,9 +1059,9 @@ private fun ZoomableImage(
 private fun ViewerStatusChip(text: String, progress: Float?, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.62f),
-        contentColor = Color.White,
+        shape = AppShapes.pill,
+        color = AppOverlays.panel,
+        contentColor = AppOverlays.onOverlay,
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -967,9 +1092,9 @@ private fun ViewerStatusChip(text: String, progress: Float?, modifier: Modifier 
 private fun RetryBadge(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = Color.Black.copy(alpha = 0.66f),
-        contentColor = Color.White,
+        shape = MaterialTheme.shapes.medium,
+        color = AppOverlays.panel,
+        contentColor = AppOverlays.onOverlay,
     ) {
         Row(
             Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
@@ -993,7 +1118,7 @@ private fun PhotoInfoSheet(onDismiss: () -> Unit, rows: List<Pair<String, String
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text("照片信息", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("照片信息", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(10.dp))
             rows.forEachIndexed { index, (label, value) ->
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -1081,8 +1206,6 @@ private fun appendExifRows(rows: MutableList<Pair<String, String>>, exif: PhotoE
     formatFocalLength(exif.focalLengthMm)?.let { rows.add("焦距" to it) }
     exif.focalLength35mm?.let { rows.add("等效焦距" to "$it mm") }
     formatColorSpace(exif.colorSpace)?.let { rows.add("色彩空间" to it) }
-    exif.bodySerial?.let { rows.add("机身序列号" to it) }
-    exif.lensSerial?.let { rows.add("镜头序列号" to it) }
     exif.software?.let { rows.add("固件/软件" to it) }
     formatGps(exif.gpsLatitude, exif.gpsLongitude, exif.gpsAltitude)?.let { rows.add("GPS 位置" to it) }
 }
@@ -1114,7 +1237,7 @@ private fun InfoPills(items: List<String>) {
     ) {
         items.forEach { item ->
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = AppShapes.badge,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ) {

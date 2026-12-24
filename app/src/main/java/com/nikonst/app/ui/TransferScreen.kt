@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -43,7 +42,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,19 +87,9 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val finishedCount = tasks.count { it.isFinished }
 
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text("传输", fontWeight = FontWeight.SemiBold)
-                    if (batchTasks.isNotEmpty()) {
-                        Text(
-                            "本次传输 $batchDone / ${batchTasks.size} 项",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
+        AppTopBar(
+            title = "传输",
+            subtitle = if (batchTasks.isNotEmpty()) "本次传输 $batchDone / ${batchTasks.size} 项" else null,
             actions = {
                 if (failedCount > 0) {
                     IconButton(onClick = vm::retryAllFailed) {
@@ -166,7 +153,7 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     onClick = { filter = option },
                     label = { Text("${option.label} $count") },
                     leadingIcon = if (filter == option) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(AppDimens.IconSmall)) }
                     } else null,
                 )
             }
@@ -209,6 +196,7 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         local = local,
                         localThumb = local?.let { localThumbs[it.id] },
                         cameraThumb = cameraThumbs[vm.thumbKey(task.cameraKey, task.media)],
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -240,7 +228,7 @@ private fun TransferSummaryCard(snapshot: TransferSnapshot, activeTask: Transfer
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(AppDimens.CardPadding)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -306,8 +294,6 @@ private fun TransferSummaryCard(snapshot: TransferSnapshot, activeTask: Transfer
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -347,6 +333,7 @@ private fun TaskCard(
     local: LocalMedia?,
     localThumb: ImageBitmap?,
     cameraThumb: ImageBitmap?,
+    modifier: Modifier = Modifier,
 ) {
     val completed = task.status == TransferStatus.COMPLETED && local != null
     val localForThumb = local.takeIf { completed }
@@ -354,7 +341,7 @@ private fun TaskCard(
         if (localForThumb != null) vm.requestLocalThumb(localForThumb)
     }
     val shape = MaterialTheme.shapes.large
-    val base = Modifier
+    val base = modifier
         .fillMaxWidth()
         .clip(shape)
         .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -366,7 +353,7 @@ private fun TaskCard(
         Box(
             Modifier
                 .size(56.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(AppShapes.cell)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -411,8 +398,6 @@ private fun TaskCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
                 if (task.totalBytes > 0) {
                     Spacer(Modifier.height(4.dp))

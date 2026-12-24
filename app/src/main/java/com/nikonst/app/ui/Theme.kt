@@ -1,5 +1,6 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +16,90 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // Single brand accent: warm viewfinder gold. All highlights derive from this hue; semantic colors are reserved for status.
+
+/**
+ * Unified size/spacing tokens for the whole app. Screens should prefer these over ad-hoc dp literals so
+ * paddings, button heights, icon sizes and grid geometry stay consistent across every tab and dialog.
+ */
+object AppDimens {
+    /** Horizontal page padding for scrollable content (connect / remote / transfer). */
+    val PageHorizontal = 16.dp
+    /** Vertical gap between major sections. */
+    val SectionGap = 16.dp
+    /** Vertical gap between stacked cards or quick-action entries. */
+    val ItemGap = 10.dp
+    /** Inner padding of all cards. */
+    val CardPadding = 18.dp
+    /** Height of the three quick-connect entries (搜索相机 / USB 连接相机 / 上次连接). */
+    val QuickActionHeight = 54.dp
+    /** Height of standard in-card action buttons. */
+    val ButtonHeight = 48.dp
+    /** Inline icon (chips, buttons with text, meta rows). */
+    val IconSmall = 16.dp
+    /** Leading icon of standard action buttons. */
+    val ButtonIcon = 18.dp
+    /** Leading icon of the 54 dp quick-connect entries. */
+    val QuickActionIcon = 20.dp
+    /** Edge padding of photo grids. */
+    val GridEdge = 4.dp
+    /** Gap between photo grid cells. */
+    val GridGap = 3.dp
+    /** Bottom padding of photo grids. */
+    val GridBottom = 16.dp
+    /** Corner radius of grid cells and thumbnails. */
+    val CellCorner = 12.dp
+    /** Size of the translucent histogram panel in the photo viewer. */
+    val HistogramWidth = 112.dp
+    val HistogramHeight = 60.dp
+}
+
+/** Extra shapes that are not part of the five MD3 [Shapes] roles. */
+object AppShapes {
+    val cell = RoundedCornerShape(AppDimens.CellCorner)
+    val badge = RoundedCornerShape(8.dp)
+    val pill = RoundedCornerShape(50)
+    val viewerSheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+}
+
+/**
+ * Fixed colours used on top of photos / live view where the theme surface roles do not apply
+ * (always dark scrims with white foreground), plus the single semantic recording red.
+ */
+object AppOverlays {
+    /** Corner badge over a photo (RAW / 视频 / 文件). */
+    val badge = Color.Black.copy(alpha = 0.64f)
+    /** Scrim over already-downloaded camera photos. */
+    val scrim = Color.Black.copy(alpha = 0.46f)
+    /** Small pill chip / status bar over photos and live view. */
+    val chip = Color.Black.copy(alpha = 0.55f)
+    /** Translucent panel (histogram, countdown, video controls). */
+    val panel = Color.Black.copy(alpha = 0.60f)
+    /** Full-area overlay on the live view when not streaming. */
+    val viewport = Color.Black.copy(alpha = 0.72f)
+    /** Unselected selection-circle fill on camera thumbnails. */
+    val unselectedFill = Color.Black.copy(alpha = 0.35f)
+    /** Selection-circle ring on camera thumbnails. */
+    val focusRing = Color.White.copy(alpha = 0.9f)
+    val onOverlay = Color.White
+    val onOverlayMuted = Color.White.copy(alpha = 0.72f)
+    /** Recording indicator (REC chip, record button state). Only non-gold semantic colour. */
+    val recording = Color(0xFFE53935)
+}
+
+/** Material 3 motion tokens (durations in ms + standard/emphasized easing curves). */
+object AppMotion {
+    const val Short2 = 100
+    const val Short3 = 150
+    const val Short4 = 200
+    const val Medium1 = 250
+    const val Medium2 = 300
+
+    val StandardEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val StandardDecelerateEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
+    val StandardAccelerateEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+    val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+}
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFF2D24B),
@@ -105,9 +190,10 @@ private val AppTypography = Typography(
     bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
 )
 
-private val AppShapes = Shapes(
+private val MaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
@@ -120,7 +206,7 @@ fun NikonStTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composabl
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         typography = AppTypography,
-        shapes = AppShapes,
+        shapes = MaterialShapes,
         content = content,
     )
 }

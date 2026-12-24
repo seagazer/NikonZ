@@ -263,7 +263,7 @@ fun SettingsSheet(vm: MainViewModel) {
         ) {
             Text(
                 "设置",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
 
@@ -393,10 +393,8 @@ private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
 
 @Composable
 private fun SettingsSectionTitle(text: String) {
-    Text(
+    SectionTitle(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
     )
 }

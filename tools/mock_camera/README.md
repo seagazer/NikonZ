@@ -17,8 +17,8 @@ python3 tools/mock_camera/mock_camera.py --throttle-bps 4000000 --fail-first-ran
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- **Android 模拟器**：模拟器内访问主机回环用 `10.0.2.2`。App 启动后自动扫描 `10.0.2.x` 并发现 `10.0.2.2:15740`，直接连接并进入相机相册（列表优先：直接走标准对象模式，不发送 `0x952B`，无需输入配对码）。也可清除 App 数据来重新观察首次流程。
-- **真机**：按真实流程让手机连接相机 Wi-Fi，App 会自动扫描相机网段（常见 `192.168.1.1:15740`）。用 mock 联调时，让手机与运行 mock 的电脑处于同一 Wi-Fi/热点，在 App「手动输入相机 IP」填电脑局域网 IP；mock 仅用于开发验证。
+- **Android 模拟器**：模拟器内访问主机回环用 `10.0.2.2`。App 打开后**不会自动扫描**（R26 起）；在「连接」页点击「搜索相机」后扫描 `10.0.2.x` 并发现 `10.0.2.2:15740`，直接连接并进入相机相册（列表优先：直接走标准对象模式，不发送 `0x952B`，无需输入配对码）。也可清除 App 数据来重新观察首次流程。
+- **真机**：按真实流程让手机连接相机 Wi-Fi，在 App 连接页点击「搜索相机」后扫描相机网段（常见 `192.168.1.1:15740`）。用 mock 联调时，让手机与运行 mock 的电脑处于同一 Wi-Fi/热点，在 App「手动输入相机 IP」填电脑局域网 IP；mock 仅用于开发验证。
 - 兼容模式（手机热点/相机 STA + 直读 + 配对码）：
   ```bash
   python3 tools/mock_camera/mock_camera.py --mode direct --pairing digits --code 4821 --reset-pairing --throttle-bps 4000000 --fail-first-range-after 2500000 --verbose

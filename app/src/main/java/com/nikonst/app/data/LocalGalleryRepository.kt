@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -181,27 +182,51 @@ class LocalGalleryRepository(private val context: Context) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
+    /**
+     * Loads a thumbnail for a local media row. Images and RAW files are decoded from the source with EXIF
+     * orientation applied so the bitmap keeps the photo's real aspect ratio (MediaStore's thumbnail can be
+     * a letterboxed square on some ROMs, which showed as black bars inside the square grid cells); the grid
+     * then center-crops it with `ContentScale.Crop` to fill the cell. MediaStore's own thumbnail is only
+     * used for videos or when the source decode fails.
+     */
     suspend fun loadThumbnail(uri: Uri, sizePx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        decodeImageThumb(uri, maxOf(sizePx, 512))?.let { return@withContext it }
         runCatching {
             val bmp: Bitmap = resolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
             bmp.asImageBitmap()
-        }.getOrNull() ?: runCatching {
-            // RAW (NEF/TIFF) is not decodable by MediaStore: fall back to the embedded JPEG preview if present.
-            val head = readStream(uri, 0, DirectPreviewParser.HEAD_BYTES) ?: return@runCatching null
-            val ranges = DirectPreviewParser.findEmbeddedJpegs(head)
-            val pick = ranges.filter { it.first >= 0 && it.last >= it.first }
-                .maxByOrNull { it.last - it.first } ?: return@runCatching null
-            val len = pick.last - pick.first + 1
-            if (len !in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES) return@runCatching null
-            val bytes = if (pick.last < head.size) {
-                head.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
-            } else {
-                readStream(uri, pick.first, len.toInt())
-            } ?: return@runCatching null
-            val jpeg = extractJpeg(bytes) ?: return@runCatching null
-            val orientation = embeddedOrientation(jpeg, head)
-            ThumbnailStore.decodeSampled(jpeg, maxOf(sizePx, 960), orientation)
         }.getOrNull()
+    }
+
+    private fun decodeImageThumb(uri: Uri, maxDim: Int): ImageBitmap? {
+        val mime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
+        if (mime.startsWith("video/")) return null
+        val head = readStream(uri, 0, 128 * 1024) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(head, 0, head.size, bounds) }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val exif = ExifReader.read(head).takeIf { it != PhotoExif() }
+            val orientation = exif?.orientation ?: 1
+            return ThumbnailStore.decodeSampled({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, maxDim, orientation)
+        }
+        // RAW (NEF/TIFF) is not decodable by BitmapFactory: use the largest embedded JPEG preview.
+        val rawHead = if (head.size >= DirectPreviewParser.PREVIEW_HEAD_BYTES) {
+            head
+        } else {
+            readStream(uri, 0, DirectPreviewParser.PREVIEW_HEAD_BYTES) ?: head
+        }
+        val ranges = DirectPreviewParser.findEmbeddedJpegs(rawHead)
+        val pick = ranges.filter { it.first >= 0 && it.last >= it.first }
+            .maxByOrNull { it.last - it.first } ?: return null
+        val len = pick.last - pick.first + 1
+        if (len !in 1..DirectPreviewParser.MAX_EMBEDDED_BYTES) return null
+        val bytes = if (pick.last < rawHead.size) {
+            rawHead.copyOfRange(pick.first.toInt(), (pick.last + 1).toInt())
+        } else {
+            readStream(uri, pick.first, len.toInt())
+        } ?: return null
+        val jpeg = extractJpeg(bytes) ?: return null
+        val orientation = embeddedOrientation(jpeg, rawHead)
+        return ThumbnailStore.decodeSampled(jpeg, maxDim, orientation)
     }
 
     data class LocalImagePreview(val bitmap: ImageBitmap, val exif: PhotoExif?)

@@ -1,8 +1,16 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -58,7 +66,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -121,7 +128,7 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
 
     if (state !is CameraState.Connected) {
         Column(modifier.fillMaxSize()) {
-            TopAppBar(title = { Text("遥控拍摄", fontWeight = FontWeight.SemiBold) })
+            AppTopBar(title = "遥控拍摄")
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     icon = Icons.Rounded.SettingsRemote,
@@ -139,17 +146,9 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
     }
 
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text("遥控拍摄", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "${state.cameraName} · ${if (remote.phase == RemotePhase.LIVE) "实时取景中" else "遥控相机"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
+        AppTopBar(
+            title = "遥控拍摄",
+            subtitle = "${state.cameraName} · ${if (remote.phase == RemotePhase.LIVE) "实时取景中" else "遥控相机"}",
             actions = {
                 IconButton(
                     onClick = vm::refreshRemoteProperties,
@@ -242,7 +241,7 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when {
-                    remote.recording -> ViewfinderChip("REC 录制中", Color(0xFFE53935))
+                    remote.recording -> ViewfinderChip("REC 录制中", AppOverlays.recording)
                     remote.countdown != null -> ViewfinderChip("自拍倒计时", MaterialTheme.colorScheme.primary)
                     remote.capturing -> ViewfinderChip("拍摄中…", MaterialTheme.colorScheme.primary)
                     live -> ViewfinderChip("实时取景", MaterialTheme.colorScheme.primary)
@@ -257,12 +256,26 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                 Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.62f),
-                        contentColor = Color.White,
+                        color = AppOverlays.panel,
+                        contentColor = AppOverlays.onOverlay,
                         modifier = Modifier.size(96.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("$n", style = MaterialTheme.typography.headlineMedium)
+                        AnimatedContent(
+                            targetState = n,
+                            transitionSpec = {
+                                (
+                                    fadeIn(tween(durationMillis = AppMotion.Short3)) +
+                                        androidx.compose.animation.scaleIn(
+                                            initialScale = 0.8f,
+                                            animationSpec = tween(AppMotion.Short4, easing = AppMotion.EmphasizedDecelerateEasing),
+                                        )
+                                    ) togetherWith fadeOut(tween(durationMillis = AppMotion.Short2))
+                            },
+                            label = "countdownNumber",
+                        ) { number ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("$number", style = MaterialTheme.typography.headlineMedium)
+                            }
                         }
                     }
                 }
@@ -271,7 +284,7 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(AppOverlays.viewport)
                         .padding(20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -287,7 +300,7 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                                 Text(
                                     remote.message ?: "正在开启实时取景…",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
+                                    color = AppOverlays.onOverlay,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -302,7 +315,7 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                                 Text(
                                     remote.message ?: "实时取景不可用",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
+                                    color = AppOverlays.onOverlay,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -314,7 +327,7 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
                                 Text(
                                     remote.message ?: "实时取景未开启",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
+                                    color = AppOverlays.onOverlay,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -389,9 +402,9 @@ private fun AfBoxOverlay(area: NormalizedRect, fit: FitRect) {
 @Composable
 private fun ViewfinderChip(text: String, dotColor: Color) {
     Surface(
-        shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.55f),
-        contentColor = Color.White,
+        shape = AppShapes.pill,
+        color = AppOverlays.chip,
+        contentColor = AppOverlays.onOverlay,
     ) {
         Row(
             Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -524,7 +537,7 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(Modifier.padding(horizontal = AppDimens.CardPadding, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("拍摄参数", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 when {
@@ -573,13 +586,31 @@ private fun ExposurePanel(vm: MainViewModel, remote: RemoteUiState) {
                             onSelect = { selectedCode = it },
                         )
                         Spacer(Modifier.height(6.dp))
-                        key(selected.code) {
-                            ParameterDial(
-                                prop = selected,
-                                busy = remote.busyProperty == selected.code,
-                                enabled = enabled,
-                                onPick = { value -> vm.setRemoteProperty(selected.code, value) },
-                            )
+                        AnimatedContent(
+                            targetState = selected.code,
+                            transitionSpec = {
+                                val forward = targetState > initialState
+                                val enter = fadeIn(tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardEasing)) +
+                                    slideInHorizontally(
+                                        tween(durationMillis = AppMotion.Medium1, easing = AppMotion.EmphasizedDecelerateEasing),
+                                    ) { full -> if (forward) full / 10 else -full / 10 }
+                                val exit = fadeOut(tween(durationMillis = AppMotion.Short3)) +
+                                    slideOutHorizontally(
+                                        tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardAccelerateEasing),
+                                    ) { full -> if (forward) -full / 14 else full / 14 }
+                                enter togetherWith exit
+                            },
+                            label = "parameterDial",
+                        ) { code ->
+                            val prop = remote.properties.firstOrNull { it.code == code } ?: selected
+                            key(code) {
+                                ParameterDial(
+                                    prop = prop,
+                                    busy = remote.busyProperty == code,
+                                    enabled = enabled,
+                                    onPick = { value -> vm.setRemoteProperty(code, value) },
+                                )
+                            }
                         }
                     }
                 }
@@ -602,6 +633,21 @@ private fun ParameterDialRow(
     ) {
         properties.forEach { prop ->
             val selected = prop.code == selectedCode
+            val knobColor by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                animationSpec = tween(AppMotion.Short4, easing = AppMotion.StandardEasing),
+                label = "knobContainer",
+            )
+            val knobBorder by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                animationSpec = tween(AppMotion.Short4, easing = AppMotion.StandardEasing),
+                label = "knobBorder",
+            )
+            val knobIcon by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(AppMotion.Short4, easing = AppMotion.StandardEasing),
+                label = "knobIcon",
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -613,19 +659,8 @@ private fun ParameterDialRow(
                 Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        border = BorderStroke(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                            },
-                        ),
+                        color = knobColor,
+                        border = BorderStroke(if (selected) 2.dp else 1.dp, knobBorder),
                         modifier = Modifier.size(42.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -635,11 +670,7 @@ private fun ParameterDialRow(
                                 Icon(
                                     propertyIcon(prop.code),
                                     contentDescription = null,
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    tint = knobIcon,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }

@@ -1,5 +1,12 @@
 package com.nikonst.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +93,7 @@ fun ConnectScreen(
             ) {
                 Text(
                     "连接相机",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
@@ -100,22 +107,44 @@ fun ConnectScreen(
                 } else {
                     "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(AppDimens.SectionGap))
 
-            when (state) {
-                is CameraState.Connected -> ConnectedCard(vm, state)
-                is CameraState.Connecting -> BusyCard("正在连接相机", state.message, showPairingHint = false)
-                is CameraState.Reconnecting -> BusyCard("正在重新连接", state.message, showPairingHint = false)
-                is CameraState.PairingConfirming -> BusyCard("正在完成配对", state.message, showPairingHint = true)
-                is CameraState.Failed -> FailedCard(vm, state, lastEndpoint)
-                else -> Unit
+            // MD3 fade-through between connection states (Idle → Connecting → Connected / Failed).
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it::class },
+                transitionSpec = {
+                    (
+                        fadeIn(tween(AppMotion.Short4, delayMillis = 90, easing = AppMotion.StandardEasing)) +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = tween(AppMotion.Short4, delayMillis = 90, easing = AppMotion.EmphasizedDecelerateEasing),
+                            )
+                        ) togetherWith (
+                        fadeOut(tween(90, easing = AppMotion.StandardAccelerateEasing)) +
+                            scaleOut(
+                                targetScale = 0.92f,
+                                animationSpec = tween(90, easing = AppMotion.StandardAccelerateEasing),
+                            )
+                        )
+                },
+                label = "connectionState",
+            ) { current ->
+                when (current) {
+                    is CameraState.Connected -> ConnectedCard(vm, current)
+                    is CameraState.Connecting -> BusyCard("正在连接相机", current.message, showPairingHint = false)
+                    is CameraState.Reconnecting -> BusyCard("正在重新连接", current.message, showPairingHint = false)
+                    is CameraState.PairingConfirming -> BusyCard("正在完成配对", current.message, showPairingHint = true)
+                    is CameraState.Failed -> FailedCard(vm, current, lastEndpoint)
+                    else -> Unit
+                }
             }
 
             if (state !is CameraState.Connected) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(AppDimens.SectionGap))
                 val busy = state is CameraState.Connecting || state is CameraState.Reconnecting ||
                     state is CameraState.PairingConfirming || state is CameraState.PairingRequired
                 Button(
@@ -123,47 +152,46 @@ fun ConnectScreen(
                     enabled = !busy && !discovery.scanning,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(AppDimens.QuickActionHeight),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     if (discovery.scanning) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(AppDimens.QuickActionIcon),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary,
                         )
                         Spacer(Modifier.width(10.dp))
                         Text("正在搜索…", style = MaterialTheme.typography.titleMedium)
                     } else {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(AppDimens.QuickActionIcon))
                         Spacer(Modifier.width(8.dp))
                         Text("搜索相机", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(AppDimens.ItemGap))
                 OutlinedButton(
                     onClick = { vm.connectUsb(null) },
                     enabled = !busy && usbPendingDeviceId == null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(AppDimens.QuickActionHeight),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     if (usbPendingDeviceId != null) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(AppDimens.ButtonIcon), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("等待 USB 授权…", style = MaterialTheme.typography.titleMedium)
                     } else {
-                        Icon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(AppDimens.QuickActionIcon))
                         Spacer(Modifier.width(8.dp))
                         Text("USB 连接相机", style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
                 if (usbCameras.isNotEmpty()) {
-                    Spacer(Modifier.height(18.dp))
-                    Text("USB 相机", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AppDimens.SectionGap))
+                    SectionTitle("USB 相机", Modifier.padding(bottom = 8.dp))
                     usbCameras.forEach { device ->
                         UsbCameraCard(
                             device = device,
@@ -176,13 +204,13 @@ fun ConnectScreen(
                 }
 
                 if (lastEndpoint != null && discovery.found.none { it.host == lastEndpoint.host && it.port == lastEndpoint.port }) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(AppDimens.ItemGap))
                     OutlinedCard(
                         onClick = { vm.connectFound(lastEndpoint) },
                         enabled = !busy,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp),
+                            .height(AppDimens.QuickActionHeight),
                         shape = MaterialTheme.shapes.large,
                     ) {
                         Row(
@@ -195,7 +223,7 @@ fun ConnectScreen(
                                 Icons.Rounded.History,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(AppDimens.QuickActionIcon),
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -216,9 +244,8 @@ fun ConnectScreen(
                 }
 
                 if (discovery.found.isNotEmpty()) {
-                    Spacer(Modifier.height(18.dp))
-                    Text("发现的设备", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AppDimens.SectionGap))
+                    SectionTitle("发现的设备", Modifier.padding(bottom = 8.dp))
                     discovery.found.forEach { endpoint ->
                         FoundCameraCard(endpoint, enabled = !busy) { vm.connectFound(endpoint) }
                         Spacer(Modifier.height(8.dp))
@@ -278,7 +305,7 @@ private fun ConnectedCard(vm: MainViewModel, state: CameraState.Connected) {
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(AppDimens.CardPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
@@ -346,16 +373,16 @@ private fun ConnectedCard(vm: MainViewModel, state: CameraState.Connected) {
                     onClick = { vm.switchTab(MainTab.CAMERA) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp),
+                        .height(AppDimens.ButtonHeight),
                     shape = MaterialTheme.shapes.large,
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(AppDimens.ButtonIcon))
                     Spacer(Modifier.width(8.dp))
                     Text("进入相册")
                 }
                 OutlinedButton(
                     onClick = vm::disconnect,
-                    modifier = Modifier.height(46.dp),
+                    modifier = Modifier.height(AppDimens.ButtonHeight),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Text("断开")
@@ -373,7 +400,7 @@ private fun BusyCard(title: String, message: String, showPairingHint: Boolean) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Row(
-            Modifier.padding(18.dp),
+            Modifier.padding(AppDimens.CardPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
@@ -405,7 +432,7 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
         ),
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(AppDimens.CardPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.ErrorOutline, contentDescription = null)
                 Spacer(Modifier.width(10.dp))
@@ -433,20 +460,26 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                     if (hasEndpoint) {
                         Button(
                             onClick = vm::retryLastOrScan,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppDimens.ButtonHeight),
                             shape = MaterialTheme.shapes.large,
                         ) { Text("重试连接") }
                         if (!usbLast) {
                             OutlinedButton(
                                 onClick = vm::rePairFailed,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(AppDimens.ButtonHeight),
                                 shape = MaterialTheme.shapes.large,
                             ) { Text("重新配对") }
                         }
                     } else {
                         Button(
                             onClick = { vm.startScan(autoConnect = true) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppDimens.ButtonHeight),
                             shape = MaterialTheme.shapes.large,
                         ) { Text("重新搜索") }
                     }
@@ -593,7 +626,7 @@ private fun GuideCard() {
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(AppDimens.CardPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
@@ -615,7 +648,7 @@ private fun GuideCard() {
             Spacer(Modifier.height(14.dp))
             GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
             GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
-            GuideStep("3", "打开 NikonSpeed 自动连接", "回到本 App 会自动发现并连接相机。若未自动发现，点击「搜索相机」。")
+            GuideStep("3", "在 NikonSpeed 中点击「搜索相机」", "回到 App 并确认手机仍连接相机 Wi-Fi 后，点击「搜索相机」，App 会直接发现并连接相机。")
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
