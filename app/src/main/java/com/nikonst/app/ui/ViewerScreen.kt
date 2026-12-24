@@ -520,7 +520,10 @@ private fun LocalViewer(
                     description = "本地照片 ${local.displayName}",
                     onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
                     onRetry = { vm.retryViewerImage(key) },
-                    sharedHost = photoHost,
+                    // Only the current page participates in the shared-element match. Pager
+                    // neighbours (beyondViewportPageCount = 1) must not share keys with their grid
+                    // cells, otherwise adjacent photos animate along with the opened/closed one.
+                    sharedHost = if (page == currentIndex) photoHost else null,
                     sharedKey = localPhotoSharedKey(local.id),
                 )
             }
@@ -1103,10 +1106,13 @@ private fun ZoomableImage(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
+                        // Crop: at rest the box has the exact photo aspect (Crop == Fit); while the
+                        // shared bounds are being remeasured to the grid cell's square bounds it
+                        // fills the morphed rect the same way the grid thumbnail does.
                         Image(
                             bitmap = if (showHd) hdBitmap ?: base else base,
                             contentDescription = description,
-                            contentScale = ContentScale.Fit,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
