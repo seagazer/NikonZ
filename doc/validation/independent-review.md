@@ -126,3 +126,18 @@
 | R30-5 | Info | 失败卡 Wi‑Fi 操作的禁用（`FailedCard(..., usbDetected)`）仅走查/编译覆盖，未在模拟器构造失败态 + USB 检测组合截图 | 文档与 §4.21 局限中明确标注，未声称已实测 | 已记录 |
 
 保留边界：真实 USB 相机插入/拔出的检测时序、置灰/恢复、失败卡 Wi‑Fi 按钮禁用与仅充电线是否被误识别为 PTP 设备均未在真机验证（L4，见 `real-camera-checklist.md` §14）。审阅结论：本轮在**编译/90 项测试 + 模拟器（临时 stub 构建与干净 APK 回归）**范围内实现与文档一致、证据分级诚实；真机 USB 检测锁定保持「未验证」。
+
+## 10. 2026-12-25 反馈第 11 轮独立审阅（R31 / ADR-025）
+
+审阅方式：对照 `requirements.md` R31 与 §3.4、`design.md` §3.6/§6.1/§6.2/§6.3、ADR-025 与代码走查 `ui/NikonStRoot.kt`、`ui/CameraGalleryScreen.kt`、`ui/LocalScreen.kt`、`ui/GridScrollbar.kt`、`ui/GridScrollbarGeometry.kt`、`ui/Theme.kt`、`protocol/RemoteControl.kt`（`ExposureModeRules`/`loadProperties`/`setStandard`/`setShutter`）、`remote/RemoteControlManager.kt`（`opLock`/`setProperty`/`tapFocus`/`afDrive`/`doCapture`/`toggleRecording`）、`ui/RemoteControlScreen.kt` 及模拟器证据（§4.22、V26、截图 91–100、`logs/feedback14-*`）。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| R31-1 | Medium（已确认/已缓解） | 只用客户端模式表锁定快门/光圈；若某固件在 A/S/P/AUTO 下实际允许写自动槽位，客户端会「过度锁定」；反之若对 ISO/EV/白平衡也返回 0x200F，本轮未纳入模式规则 | 规则限定为摄影语义确定的快门/光圈槽位，ISO/EV/白平衡继续听相机 GetSet；过度锁定可点「刷新」或切模式后恢复；其余固件差异写入 A22、P8 补充与 checklist §15 F14-R4 待真机核对 | 已记录（L4 待测） |
+| R31-2 | Medium（已确认） | `opLock` 无超时：若相机对某次写入长时间不返回，排队在后的对焦/拍摄会等待；取消依赖传输层超时/链路断开触发 `leave()`/`abort()` 取消协程 | 与既有 `PtpTransport` 锁与超时机制一致，未在应用层重复计时；`capturing/focusing/movieBusy` 状态立即置位、UI 有明确反馈；限制与重访条件写入 ADR-025 与 §4.22 | 已记录 |
+| R31-3 | Info | 滚动条几何按 `layoutInfo.totalItemsCount`/`visibleItemsInfo.size` 估算，日期标题（占满整行）与格子按同一权重计数，比例是近似值；未做数千项图库测试 | 36 项相机/本地图库实测 thumb 位置/长度合理且滚动停止淡出；纯函数单测覆盖边界；大图库近似精度写入 §4.22 局限与 ADR-025 重访 | 已记录 |
+| R31-4 | Info | `AutoHideScrollbar` 在 `Canvas` 绘制阶段读取 `layoutInfo`/`firstVisibleItemIndex`/`firstVisibleItemScrollOffset`，避免组合期读高频状态（lint 未新增 `FrequentlyChangingValue` 警告）；滚动条不挂手势、不可拖动，仅作位置指示 | 设计即指示型（用户要求「自动隐藏的滑动条」）；已用像素扫描确认显隐与位置；如需可拖动可后续迭代（ADR-025 备选 e） | 已记录 |
+| R31-5 | Info | 截图 91–99 采集自最终一处无障碍文案调整前的构建（`RemoteControlScreen` 旋钮锁标 `contentDescription` 由固定「只读」改为 `lockReason ?: "只读"`）；最终干净构建（SHA-256 `aff27f1e…`）补测了 A 档锁标文案（截图 100）与两份网格返回位置（`feedback14-final-scroll-check.txt`） | 最终 APK 已实测覆盖本轮四项改动的关键路径，其余网格/滚动条代码在最终构建中未改动；文档如实标注截图 91–99 与最终构建的差异仅该一行语义文案 | 已关闭（L3） |
+| R31-6 | Info | 模拟器 E2E 仅在浅色主题验证；深色主题下滚动条 `onSurfaceVariant` 55% 对比度与网格间距未另截屏；写入延迟用 `/tmp` mock 副本实现（未入库） | 主题颜色取自 MaterialTheme 令牌，深浅主题同源；延迟写仅用于放大写入窗口，仓库 mock 已同步模式拒绝逻辑；限制写入 §4.22 与 V26 | 已记录 |
+
+保留边界：真实 Z6II 各拍摄模式与 `ExposureModeRules` 的一致性、真实 0x200F/0xA004 行为、长写入后排队的对焦/拍摄体验、真机滚动条与间距观感均未在真机验证（L4，见 `real-camera-checklist.md` §15）。审阅结论：本轮在**96 项单测 + 模拟器（浅色、36 项扩展 mock、延迟写 mock）**范围内实现与文档一致、证据分级诚实；真机行为与手感保持「未验证」。

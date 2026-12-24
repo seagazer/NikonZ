@@ -425,8 +425,9 @@ private fun ViewfinderChip(text: String, dotColor: Color) {
 @Composable
 private fun RemoteShutterRow(vm: MainViewModel, remote: RemoteUiState) {
     val live = remote.phase == RemotePhase.LIVE
-    val busy = remote.capturing || remote.focusing || remote.movieBusy ||
-        remote.busyProperty != null || remote.countdown != null
+    // Parameter writes are queued behind the manager's operation lock, so busyProperty must not
+    // disable these controls (they would blink grey for the duration of every dial write).
+    val busy = remote.capturing || remote.focusing || remote.movieBusy || remote.countdown != null
     val canShoot = live && !busy
     Row(
         Modifier.fillMaxWidth(),
@@ -686,7 +687,11 @@ private fun ParameterDialRow(
                                 .size(16.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Lock, contentDescription = "只读", modifier = Modifier.size(10.dp))
+                                Icon(
+                                    Icons.Rounded.Lock,
+                                    contentDescription = prop.lockReason ?: "只读",
+                                    modifier = Modifier.size(10.dp),
+                                )
                             }
                         }
                     }
@@ -781,7 +786,13 @@ private fun ParameterDial(
             } else if (!prop.writable) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = onSurfaceVariant, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("只读", style = MaterialTheme.typography.labelSmall, color = onSurfaceVariant)
+                Text(
+                    prop.lockReason ?: "只读",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         Box(

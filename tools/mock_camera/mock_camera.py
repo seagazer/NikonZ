@@ -113,6 +113,26 @@ OP_NAMES = {
 PROP_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 2, 5: 4, 6: 4}
 
 
+def mode_lock_reason(code: int, program_mode) -> str | None:
+    """Mirror of protocol/RemoteControl.kt ExposureModeRules: slots auto-controlled by the shooting mode.
+
+    Nikon bodies reject writes to those slots with AccessDenied (0x200F); the app locks them up front.
+    """
+    if program_mode is None:
+        return None
+    shutter = code in (0x500D, 0xD100)
+    aperture = code == 0x5007
+    locked = (
+        (program_mode in (2, 0x8010) and (shutter or aperture))
+        or (program_mode == 3 and shutter)
+        or (program_mode == 4 and aperture)
+    )
+    if not locked:
+        return None
+    label = {2: "P", 3: "A", 4: "S", 0x8010: "AUTO"}.get(program_mode, "current")
+    return f"{label} mode"
+
+
 def encode_scalar(value: int, dtype: int) -> bytes:
     width = PROP_WIDTHS[dtype]
     mask = (1 << (width * 8)) - 1
@@ -286,7 +306,7 @@ class MockCamera:
         self.drop_done = False
         self.rate = args.throttle_bps
         self.props = {
-            0x500E: {"type": 4, "writable": True, "current": 3, "values": [1, 2, 3, 4]},
+            0x500E: {"type": 4, "writable": True, "current": 3, "values": [1, 2, 3, 4, 0x8010]},
             0x500D: {"type": 6, "writable": True, "current": 80, "values": list(SHUTTER_STOPS)},
             0x5007: {"type": 4, "writable": True, "current": 400, "values": [140, 200, 280, 400, 560, 800, 1100, 1600, 2200]},
             0x500F: {"type": 4, "writable": True, "current": 800, "values": [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 0xFFFF]},
@@ -651,6 +671,9 @@ class MockCamera:
                 self._respond(conn, tx, DEVICE_PROP_NOT_SUPPORTED)
                 return
             if not prop.get("writable", True):
+                self._respond(conn, tx, ACCESS_DENIED)
+                return
+            if mode_lock_reason(code, self.props.get(0x500E, {}).get("current")) is not None:
                 self._respond(conn, tx, ACCESS_DENIED)
                 return
             if data_out is None or len(data_out) < PROP_WIDTHS[prop["type"]]:

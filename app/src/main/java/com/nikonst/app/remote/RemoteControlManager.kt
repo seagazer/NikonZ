@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class RemotePhase { IDLE, STARTING, LIVE, ERROR }
@@ -85,6 +87,9 @@ class RemoteControlManager(
     @Volatile private var generation = 0L
     @Volatile private var captureGuardUntil = 0L
     @Volatile private var lastFrameDomain: LiveViewFrame? = null
+    // Serializes compound camera operations (write + property reload, AF, capture, movie, refreshes) so a
+    // capture/AF requested while a parameter write is still running queues behind it instead of colliding.
+    private val opLock = Mutex()
     private var liveJob: Job? = null
     private var propsJob: Job? = null
     private var shutterJob: Job? = null
@@ -302,7 +307,7 @@ class RemoteControlManager(
         _state.update { it.copy(propertiesLoading = true) }
         propsJob = scope.launch {
             val props = try {
-                session.remoteProperties()
+                opLock.withLock { session.remoteProperties() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -322,24 +327,28 @@ class RemoteControlManager(
         val gen = generation
         _state.update { it.copy(busyProperty = code) }
         scope.launch {
-            val result = try {
-                session.remoteSetProperty(code, value)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                RemoteOpResult(false, message = e.message ?: "设置失败")
+            // Write + full reload form one critical section: changing the shooting mode changes which
+            // properties are writable, and the reload must not interleave with a queued AF/capture.
+            val (result, props) = opLock.withLock {
+                val res = try {
+                    session.remoteSetProperty(code, value)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RemoteOpResult(false, message = e.message ?: "设置失败")
+                }
+                // Reload regardless of success so a rejected write rolls the dials back.
+                val reloaded = try {
+                    session.remoteProperties()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                res to reloaded
             }
             if (gen != generation || !entered) return@launch
             if (!result.ok) onToast(result.message ?: "设置失败")
-            // Changing exposure mode can change which properties are writable: reload the whole set.
-            val props = try {
-                session.remoteProperties()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (gen != generation || !entered) return@launch
             _state.update {
                 it.copy(
                     busyProperty = null,
@@ -354,14 +363,14 @@ class RemoteControlManager(
 
     fun tapFocus(normalizedX: Float, normalizedY: Float) {
         val cur = _state.value
-        if (cur.phase != RemotePhase.LIVE || cur.focusing || cur.capturing || cur.busyProperty != null) return
+        if (cur.phase != RemotePhase.LIVE || cur.focusing || cur.capturing) return
         val gen = generation
         val nx = normalizedX.coerceIn(0f, 1f)
         val ny = normalizedY.coerceIn(0f, 1f)
         _state.update { it.copy(focusing = true, focusPoint = Offset(nx, ny), cameraAfArea = null) }
         scope.launch {
             val result = try {
-                session.remoteTouchFocus(nx, ny, lastFrameDomain)
+                opLock.withLock { session.remoteTouchFocus(nx, ny, lastFrameDomain) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -380,7 +389,7 @@ class RemoteControlManager(
         _state.update { it.copy(focusing = true) }
         scope.launch {
             val result = try {
-                session.remoteAfDrive()
+                opLock.withLock { session.remoteAfDrive() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -419,7 +428,7 @@ class RemoteControlManager(
         _state.update { it.copy(capturing = true, countdown = null) }
         val autofocus = _state.value.shutterAutoFocus
         val result = try {
-            session.remoteCapture(autofocus)
+            opLock.withLock { session.remoteCapture(autofocus) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -453,7 +462,9 @@ class RemoteControlManager(
         _state.update { it.copy(movieBusy = true) }
         scope.launch {
             val result = try {
-                if (start) session.remoteStartMovie() else session.remoteStopMovie()
+                opLock.withLock {
+                    if (start) session.remoteStartMovie() else session.remoteStopMovie()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

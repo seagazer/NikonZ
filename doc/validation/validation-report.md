@@ -362,6 +362,18 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **最终干净 APK 回归（L3）**：卸载/覆盖安装还原后构建（无 stub）：连接页副标题含「Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」、搜索相机/上次连接节点 `clickable=true enabled=true`、Wi‑Fi 三步引导存在（截图 90）；启动仓库 `tools/mock_camera/mock_camera.py --port 15740 --verbose --reset-pairing` 后点「搜索相机」成功连接并进入 6 文件相册（`logs/feedback13-mock.log`）。
 - **局限（L2/L3，不越级）**：模拟器不能接入 USB PTP 相机，置灰视觉与守卫的验证依赖临时本地注入条目（代码未入库）；**真实 USB 相机插入/拔出时的检测时序、置灰/恢复、失败卡 Wi‑Fi 按钮禁用、以及仅充电数据线是否会被 `UsbCameraManager` 误识别为 PTP 设备均未在真机实测（L4）**；失败卡 Wi‑Fi 按钮禁用为代码/编译走查项，未构造截图。
 
+### 4.22 反馈第 11 轮（R31 / ADR-025）L2/L3 验证（2026-12-25 00:22–00:34）
+
+- **背景**：用户 2026-12-25 反馈 4 项：「1.连接相机后，点击相机图片列表查看大图，再返回，列表会自动滑动回顶部 2.遥控拍摄，每次调整参数后，上面的对焦，快门会闪一下 3.模式和参数可设置不匹配，例如A档是不可以调整快门的，需要给快门加锁，否则调整后一直报错0x200F 4.相机和本地图片列表的item间距稍微调大点，优化下UI的设计，让界面更加美观一点，列表右侧加上自动隐藏的滑动条」。
+- **实现概要（ADR-025）**：① `NikonStRoot` 顶层持有相机/本地两个 `rememberLazyGridState()` 并传入 `CameraGalleryScreen`/`LocalScreen`，查看器开合或页签切换不再丢失滚动位置；② `RemoteShutterRow` 忙态去掉 `busyProperty`（对焦/快门/录制在调参期间保持原色可用），`RemoteControlManager` 新增 `opLock`（`Mutex`）把「写参数 + 整组重读」、对焦/触摸对焦、拍摄、录像与属性刷新串行化，写入期间触发的操作排队执行；③ 新增 `ExposureModeRules` + `RemotePropertyState.lockReason`：M 不锁、A 锁快门、S 锁光圈、P/AUTO 锁快门+光圈（ISO/EV/白平衡仍听相机 GetSet），`loadProperties()` 计算 `writable`/`lockReason`，`setProperty()`/`setShutter()` 对锁定项直接返回 0x200F 中文提示而不下发 `0x1016`，切模式后整组重读即时解锁/上锁，UI 旋钮锁标与拨盘标题显示锁定原因（如「A 档自动控制」）；④ `AppDimens` 网格令牌 4/3/16/12 dp → 12/8/24/14 dp、日期标题内边距调整，新增 `GridScrollbarGeometry` + `AutoHideScrollbar`（4 dp 宽、最小 28 dp、滚动淡入 200 ms、停止 900 ms 后淡出 200 ms、纯绘制不拦截触摸、不足一屏不显示、首帧/恢复位置不闪现）。
+- **构建与单测（L2/L3）**：`./gradlew :app:clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` **96/96** 通过（90→96：新增 `RemoteControlTest.exposureModeRules_lockAutoControlledParameters`、`RemoteControlIntegrationTest.exposureModeLocks_followProgramModeAndRejectLockedWrites`、`GridScrollbarGeometryTest` 4 项；更新既有遥控测试 A 档预期与 `MockNikonCamera`/`MockUsbPtpCamera`/Python mock 模式拒绝）；`app-debug.apk` **64,035,753** 字节，SHA-256 `aff27f1e8dc5076e59e4f23c941ecf33adc5333af4e1d6c3028e272abec4fc66`；`lintDebug` 0 errors / 14 warnings / 1 hint。
+- **模拟器 E2E（L3，Pixel_10 Android 17，1080×2424，420 dpi，light，headless；仓库 mock + `/tmp/feedback14-mock` 36 项扩展 manifest，未入库；`logs/feedback14-mock.log`、`logs/feedback14-mock-delay.log`、`logs/feedback14-ui-semantics.txt`、`logs/feedback14-final-scroll-check.txt`，截图 91–100）**：
+  - **网格 UI 与自动隐藏滚动条**：相机/本地网格格子 325 px≈124 dp、间距 21 px=8 dp、边距 32 px≈12 dp、圆角 14 dp，日期标题文字左缘 x=43 px≈16 dp（截图 91/94）；滚动后立即截屏右侧出现 4 dp 宽缩略条（PNG 像素扫描：相机 x=1059–1072 / y=786–1441，本地 x=1059–1070 / y=816–1665），滚动停止 +0.4 s 仍可见、+2 s 无滚动条像素（截图 92/95）。
+  - **查看大图返回保持滚动位置**：相机 36 项滚至深位（首项 DSC_1021.JPG `[32,454][357,779]`、标题「12月20日 星期日」`[43,837][1048,889]`）打开 DSC_1027 返回后全部可见项 bounds 逐项一致（应用内返回与系统返回各一次，截图 93）；本地 36 项滚至 DSC_1019 深位打开 DSC_1014 返回后 bounds 一致（截图 96）；最终干净 APK 复测两份网格 BEFORE/AFTER 首项与末项 bounds 完全一致（`logs/feedback14-final-scroll-check.txt`）。
+  - **按模式锁定参数（A 档快门）**：默认 A 档下快门旋钮显示锁标（content-desc「A 档自动控制」），选中快门速度后拨盘标题「A 档自动控制」、横向拖动仍为 1/125 且 mock 无 `remote prop` 写入（0 次）；切 M 档后 mock 记录 `remote prop 0x500e -> 1`，快门解锁可调 1/125→1/100（`0x500d -> 100`、`0xd100 -> 65636`）（截图 97/99，最终干净 APK 复测锁标文案一致，截图 100）；新增集成单测覆盖 P/A/S/M/AUTO 的锁定表与 mock 原始写入 0x200F 拒绝。
+  - **调参期间对焦/快门不闪动**：临时 `/tmp` 延迟写 mock（`SET_DEVICE_PROP_VALUE` sleep 2.0 s，未入库）在光圈写入窗口内抓取：uiautomator 显示「写入中…」且「对焦」「快门」节点 `enabled=true`；写入前/中截屏像素采样快门填充均为 (106,91,0) primary、对焦均为 (237,228,191) secondaryContainer、录制均为 (235,232,223)，颜色零变化；写入完成 `remote prop 0x5007 -> 560`、界面 `光圈 当前 f/5.6`（截图 98）。
+- **局限（L2/L3，不越级）**：模拟器 + mock 验证；**真实 Z6II 各拍摄模式下哪些槽位实际可写/是否对 EV/ISO/白平衡也报 0x200F、长写入下排队对焦/拍摄的实际等待与手感、真机网格间距/圆角与滚动条明显度（900 ms 隐藏时长）均未在真机验证（L4，见 `real-camera-checklist.md` §15 与 A22/P8 补充）**；`opLock` 无超时，依赖相机响应或链路断开取消；本地图库 `layoutInfo.totalItemsCount` 在大图库下的滚动条比例精度未做千项级专项测试；滚动条为指示型，不支持拖动。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -412,3 +424,4 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - 审阅修复中的失败卡「重新配对」、配对确认中「取消配对」、清理缓存后的缩略图重载、`.part` 跨相机隔离等路径由代码/单测/编译覆盖，未逐项在模拟器点击复测；真机行为仍属 L4 缺口。
 - 模拟器主路径 E2E 日志 `logs/mock-ap-e2e.log` 已剔除同一主机上并行运行的其他进程（非 NikonST）连接行；其余日志为原始 mock 输出。
 - 仅亮/暗两套截图各若干；未做不同字体缩放/横屏/平板布局专项测试（竖屏手机布局）。Lint 已执行（0 errors / 14 warnings）；**release 签名构建未执行**，APK 为 debug 构建。
+- **反馈第 11 轮（R31/ADR-025，2026-12-25）仅有 L2/L3 证据**：`app-debug.apk` 64,035,753 字节（SHA-256 `aff27f1e…`）、96/96 JVM 测试（新增 `ExposureModeRules` 单测、模式锁定集成测试、`GridScrollbarGeometryTest` 4 项）、lint 0 errors / 14 warnings / 1 hint、Pixel_10 模拟器 E2E 截图 91–100 与 `logs/feedback14-*`（滚动位置保持、网格间距与滚动条显隐、A 档快门锁定/切 M 解锁、延迟写 mock 下对焦/快门按钮零颜色变化且 enabled）通过；**真实 Z6II 各模式下模式锁定与 0x200F 行为、写入排队体验、真机滚动条/间距观感未经 L4 确认**。

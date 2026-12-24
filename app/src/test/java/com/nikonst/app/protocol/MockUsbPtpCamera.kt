@@ -58,7 +58,7 @@ class MockUsbPtpCamera(
     private var pendingDataOut: Triple<Int, Int, List<Long>>? = null
 
     init {
-        props[PtpProp.EXPOSURE_PROGRAM_MODE] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_PROGRAM_MODE, PtpDataTypes.UINT16, true, 3, values = listOf(1, 2, 3, 4))
+        props[PtpProp.EXPOSURE_PROGRAM_MODE] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_PROGRAM_MODE, PtpDataTypes.UINT16, true, 3, values = listOf(1, 2, 3, 4, 0x8010))
         props[PtpProp.EXPOSURE_TIME] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_TIME, PtpDataTypes.UINT32, true, 80, values = ShutterValues.stopsRaw())
         props[PtpProp.F_NUMBER] = MockNikonCamera.MockProp(PtpProp.F_NUMBER, PtpDataTypes.UINT16, true, 400, values = listOf(140, 200, 280, 400, 560, 800, 1100, 1600, 2200))
         props[PtpProp.EXPOSURE_INDEX] = MockNikonCamera.MockProp(PtpProp.EXPOSURE_INDEX, PtpDataTypes.UINT16, true, 800, values = listOf(100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 0xFFFF))
@@ -353,6 +353,9 @@ class MockUsbPtpCamera(
 
     private fun setMockProp(prop: MockNikonCamera.MockProp, data: ByteArray): Int {
         if (!prop.writable) return PtpRc.ACCESS_DENIED
+        // Like a real body: writing a slot the current shooting mode auto-controls answers 0x200F.
+        val programMode = props[PtpProp.EXPOSURE_PROGRAM_MODE]?.current
+        if (ExposureModeRules.lockReason(prop.code, programMode) != null) return PtpRc.ACCESS_DENIED
         val value = DevicePropDesc.scalarAt(data, 0, prop.type) ?: return PtpRc.INVALID_DEVICE_PROP_VALUE
         if (prop.values.isNotEmpty() && value !in prop.values) return PtpRc.INVALID_DEVICE_PROP_VALUE
         when (prop.code) {

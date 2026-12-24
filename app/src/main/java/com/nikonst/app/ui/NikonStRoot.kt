@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -93,6 +94,10 @@ fun NikonStRoot(vm: MainViewModel) {
         val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
         val remoteState by vm.remoteState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
+        // Hoisted above the viewer/tab switches so both grids keep their scroll position when a
+        // full-screen viewer opens and closes (or when switching tabs).
+        val cameraGridState = rememberLazyGridState()
+        val localGridState = rememberLazyGridState()
 
         val view = LocalView.current
         SideEffect {
@@ -224,10 +229,10 @@ fun NikonStRoot(vm: MainViewModel) {
                         ) { currentTab ->
                             when (currentTab) {
                                 MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
-                                MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState)
+                                MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState, cameraGridState)
                                 MainTab.REMOTE -> RemoteControlScreen(vm, sessionState)
                                 MainTab.TRANSFER -> TransferScreen(vm)
-                                MainTab.LOCAL -> LocalScreen(vm, photoHost = photoHost)
+                                MainTab.LOCAL -> LocalScreen(vm, localGridState, photoHost = photoHost)
                             }
                         }
                     }

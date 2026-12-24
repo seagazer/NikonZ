@@ -1,6 +1,7 @@
 package com.nikonst.app.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -285,5 +286,41 @@ class RemoteControlTest {
         assertEquals("自动", RemoteValues.formatWhiteBalance(2))
         assertEquals("白炽灯", RemoteValues.formatWhiteBalance(6))
         assertTrue(remoteErrorText(PtpRc.NIKON_NOT_LIVE_VIEW).contains("实时取景"))
+    }
+
+    @Test
+    fun exposureModeRules_lockAutoControlledParameters() {
+        // A auto-controls shutter speed, S auto-controls aperture, P and AUTO lock both.
+        assertNotNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, ExposureModeRules.PROGRAM_A))
+        assertNull(ExposureModeRules.lockReason(PtpProp.F_NUMBER, ExposureModeRules.PROGRAM_A))
+        assertNotNull(ExposureModeRules.lockReason(PtpProp.F_NUMBER, ExposureModeRules.PROGRAM_S))
+        assertNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, ExposureModeRules.PROGRAM_S))
+        for (mode in listOf(ExposureModeRules.PROGRAM_P, ExposureModeRules.PROGRAM_AUTO)) {
+            assertNotNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, mode))
+            assertNotNull(ExposureModeRules.lockReason(PtpProp.F_NUMBER, mode))
+        }
+        // Vendor shutter slot is gated too so the 0xD100 write path cannot bypass the lock.
+        assertNotNull(ExposureModeRules.lockReason(PtpProp.NIKON_SHUTTER_SPEED, ExposureModeRules.PROGRAM_A))
+        assertTrue(ExposureModeRules.isModeGated(PtpProp.NIKON_SHUTTER_SPEED))
+
+        // M leaves shutter and aperture to the user.
+        assertNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, ExposureModeRules.PROGRAM_M))
+        assertNull(ExposureModeRules.lockReason(PtpProp.F_NUMBER, ExposureModeRules.PROGRAM_M))
+
+        // ISO / exposure compensation / white balance / the mode selector stay under device-prop control.
+        for (code in listOf(
+            PtpProp.EXPOSURE_INDEX,
+            PtpProp.EXPOSURE_BIAS_COMPENSATION,
+            PtpProp.WHITE_BALANCE,
+            PtpProp.EXPOSURE_PROGRAM_MODE,
+        )) {
+            assertNull(ExposureModeRules.lockReason(code, ExposureModeRules.PROGRAM_P))
+            assertFalse(ExposureModeRules.isModeGated(code))
+        }
+
+        // Missing or unknown mode values rely on the camera's GetSet flag only.
+        assertNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, null))
+        assertNull(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, 0x9999L))
+        assertTrue(ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, ExposureModeRules.PROGRAM_A)!!.contains("A"))
     }
 }

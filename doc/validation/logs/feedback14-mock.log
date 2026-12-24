@@ -1,0 +1,890 @@
+[00:22:15] Mock Nikon camera listening on 0.0.0.0:15740 mode=standard pairing=off code=4821 (camera Wi-Fi AP style)
+[00:22:35] InitCommand from 'NikonSpeed-sdkgphone16k' guid=78aabca7e25e… -> conn=101 paired=True
+[00:22:36] Event channel established conn=101
+[00:22:36]   op OpenSession tx=0 params=['0x3189b9ea'] conn=101
+[00:22:36]   op GetDeviceInfo tx=1 params=[] conn=101
+[00:22:36]   op GetStorageIDs tx=2 params=[] conn=101
+[00:22:36]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=101
+[00:22:36]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=101
+[00:22:36]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=6 params=['0x290003ee'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=7 params=['0x290003ed'] conn=101
+[00:22:36]   op GetPartialObject tx=8 params=['0x290003ee', '0x0', '0x8000'] conn=101
+[00:22:36]   op GetPartialObject tx=9 params=['0x290003ed', '0x0', '0x8000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=10 params=['0x290003eb'] conn=101
+[00:22:36]   op GetPartialObject tx=11 params=['0x290003eb', '0x0', '0x8000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=12 params=['0x290003ec'] conn=101
+[00:22:36]   op GetPartialObject tx=13 params=['0x290003ec', '0x0', '0x8000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=14 params=['0x290003ea'] conn=101
+[00:22:36]   op GetPartialObject tx=15 params=['0x290003ea', '0x0', '0x8000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=16 params=['0x290003e9'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=17 params=['0x290003f4'] conn=101
+[00:22:36]   op GetPartialObject tx=18 params=['0x290003e9', '0x0', '0x8000'] conn=101
+[00:22:36]   op GetPartialObject tx=19 params=['0x290003f4', '0x0', '0x8000'] conn=101
+[00:22:36]   op NikonGetLargeThumb tx=20 params=['0x290003f3'] conn=101
+[00:22:36]   op GetPartialObject tx=21 params=['0x290003f3', '0x0', '0x8000'] conn=101
+[00:22:37]   op NikonGetLargeThumb tx=22 params=['0x290003f2'] conn=101
+[00:22:37]   op GetPartialObject tx=23 params=['0x290003f2', '0x0', '0x8000'] conn=101
+[00:22:37]   op NikonGetLargeThumb tx=24 params=['0x290003f1'] conn=101
+[00:22:37]   op NikonGetLargeThumb tx=25 params=['0x290003f0'] conn=101
+[00:22:37]   op GetPartialObject tx=26 params=['0x290003f1', '0x0', '0x8000'] conn=101
+[00:22:37]   op GetPartialObject tx=27 params=['0x290003f0', '0x0', '0x8000'] conn=101
+[00:22:37]   op NikonGetLargeThumb tx=28 params=['0x290003ef'] conn=101
+[00:22:37]   op GetPartialObject tx=29 params=['0x290003ef', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=30 params=['0x290003fa'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=31 params=['0x290003f8'] conn=101
+[00:23:01]   op GetPartialObject tx=32 params=['0x290003fa', '0x0', '0x8000'] conn=101
+[00:23:01]   op GetPartialObject tx=33 params=['0x290003f8', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=34 params=['0x290003f9'] conn=101
+[00:23:01]   op GetPartialObject tx=35 params=['0x290003f9', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=36 params=['0x290003f5'] conn=101
+[00:23:01]   op GetPartialObject tx=37 params=['0x290003f5', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=38 params=['0x290003f7'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=39 params=['0x290003f6'] conn=101
+[00:23:01]   op GetPartialObject tx=40 params=['0x290003f7', '0x0', '0x8000'] conn=101
+[00:23:01]   op GetPartialObject tx=41 params=['0x290003f6', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=42 params=['0x29000400'] conn=101
+[00:23:01]   op GetPartialObject tx=43 params=['0x29000400', '0x0', '0x8000'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=44 params=['0x290003ff'] conn=101
+[00:23:01]   op NikonGetLargeThumb tx=45 params=['0x290003fe'] conn=101
+[00:23:01]   op GetPartialObject tx=46 params=['0x290003fe', '0x0', '0x8000'] conn=101
+[00:23:01]   op GetPartialObject tx=47 params=['0x290003ff', '0x0', '0x8000'] conn=101
+[00:23:02]   op NikonGetLargeThumb tx=48 params=['0x290003fb'] conn=101
+[00:23:02]   op GetPartialObject tx=49 params=['0x290003fb', '0x0', '0x8000'] conn=101
+[00:23:02]   op NikonGetLargeThumb tx=50 params=['0x290003fc'] conn=101
+[00:23:02]   op GetPartialObject tx=51 params=['0x290003fc', '0x0', '0x8000'] conn=101
+[00:23:02]   op NikonGetLargeThumb tx=52 params=['0x290003fd'] conn=101
+[00:23:02]   op GetPartialObject tx=53 params=['0x290003fd', '0x0', '0x8000'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=54 params=['0x29000405'] conn=101
+[00:23:05]   op GetPartialObject tx=55 params=['0x29000405', '0x0', '0x8000'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=56 params=['0x29000404'] conn=101
+[00:23:05]   op GetPartialObject tx=57 params=['0x29000404', '0x0', '0x8000'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=58 params=['0x29000406'] conn=101
+[00:23:05]   op GetPartialObject tx=59 params=['0x29000406', '0x0', '0x8000'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=60 params=['0x29000401'] conn=101
+[00:23:05]   op GetPartialObject tx=61 params=['0x29000401', '0x0', '0x8000'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=62 params=['0x29000403'] conn=101
+[00:23:05]   op NikonGetLargeThumb tx=63 params=['0x29000402'] conn=101
+[00:23:05]   op GetPartialObject tx=64 params=['0x29000403', '0x0', '0x8000'] conn=101
+[00:23:05]   op GetPartialObject tx=65 params=['0x29000402', '0x0', '0x8000'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=66 params=['0x2900040c'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=67 params=['0x2900040b'] conn=101
+[00:23:06]   op GetPartialObject tx=68 params=['0x2900040c', '0x0', '0x8000'] conn=101
+[00:23:06]   op GetPartialObject tx=69 params=['0x2900040b', '0x0', '0x8000'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=70 params=['0x2900040a'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=71 params=['0x29000407'] conn=101
+[00:23:06]   op GetPartialObject tx=72 params=['0x2900040a', '0x0', '0x8000'] conn=101
+[00:23:06]   op GetPartialObject tx=73 params=['0x29000407', '0x0', '0x8000'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=74 params=['0x29000408'] conn=101
+[00:23:06]   op NikonGetLargeThumb tx=75 params=['0x29000409'] conn=101
+[00:23:06]   op GetPartialObject tx=76 params=['0x29000408', '0x0', '0x8000'] conn=101
+[00:23:06]   op GetPartialObject tx=77 params=['0x29000409', '0x0', '0x8000'] conn=101
+[00:23:35]   op GetPartialObject tx=78 params=['0x29000403', '0x0', '0x40000'] conn=101
+[00:23:35]   op GetPartialObject tx=79 params=['0x29000403', '0x0', '0x731f5'] conn=101
+[00:23:35]   op GetPartialObject tx=80 params=['0x29000402', '0x0', '0x2f4a7'] conn=101
+[00:23:42] Event channel closed conn=101
+[00:25:19] InitCommand from 'NikonSpeed-sdkgphone16k' guid=78aabca7e25e… -> conn=102 paired=True
+[00:25:20] Event channel established conn=102
+[00:25:20]   op OpenSession tx=0 params=['0x3c82695b'] conn=102
+[00:25:20]   op GetDeviceInfo tx=1 params=[] conn=102
+[00:25:20]   op GetStorageIDs tx=2 params=[] conn=102
+[00:25:20]   op GetObjectHandles tx=3 params=['0x10001', '0x0', '0x0'] conn=102
+[00:25:20]   op GetObjectPropList tx=4 params=['0xffffffff', '0x0', '0xffffffff', '0x0', '0x0'] conn=102
+[00:25:20]   op GetObjectHandles tx=5 params=['0x10001', '0x0', '0x11004000'] conn=102
+[00:25:33]   op GetPartialObject tx=6 params=['0x29000403', '0x0', '0x40000'] conn=102
+[00:25:33]   op GetPartialObject tx=7 params=['0x29000403', '0x0', '0x731f5'] conn=102
+[00:25:33]   op GetPartialObject tx=8 params=['0x29000402', '0x0', '0x2f4a7'] conn=102
+[00:25:46]   op GetPartialObject tx=9 params=['0x29000401', '0x0', '0x40000'] conn=102
+[00:25:46]   op GetPartialObject tx=10 params=['0x29000401', '0x0', '0x76406'] conn=102
+[00:27:23]   op GetPartialObject tx=11 params=['0x290003ee', '0x0', '0x5e9ac0'] conn=102
+[00:27:23]   op GetPartialObject tx=12 params=['0x290003ed', '0x0', '0xac7d8'] conn=102
+[00:27:23]   op GetPartialObject tx=13 params=['0x290003eb', '0x0', '0x731f5'] conn=102
+[00:27:23]   op GetPartialObject tx=14 params=['0x290003ec', '0x0', '0x800000'] conn=102
+[00:27:23]   op GetPartialObject tx=15 params=['0x290003ec', '0x800000', '0x4042c0'] conn=102
+[00:27:24]   op GetPartialObject tx=16 params=['0x290003ea', '0x0', '0x2f4a7'] conn=102
+[00:27:24]   op GetPartialObject tx=17 params=['0x290003e9', '0x0', '0x76406'] conn=102
+[00:27:24]   op GetPartialObject tx=18 params=['0x290003f4', '0x0', '0x5e9ac0'] conn=102
+[00:27:24]   op GetPartialObject tx=19 params=['0x290003f3', '0x0', '0xac7d8'] conn=102
+[00:27:24]   op GetPartialObject tx=20 params=['0x290003f2', '0x0', '0x800000'] conn=102
+[00:27:24]   op GetPartialObject tx=21 params=['0x290003f2', '0x800000', '0x4042c0'] conn=102
+[00:27:24]   op GetPartialObject tx=22 params=['0x290003f1', '0x0', '0x731f5'] conn=102
+[00:27:24]   op GetPartialObject tx=23 params=['0x290003f0', '0x0', '0x2f4a7'] conn=102
+[00:27:24]   op GetPartialObject tx=24 params=['0x290003ef', '0x0', '0x76406'] conn=102
+[00:27:24]   op GetPartialObject tx=25 params=['0x290003fa', '0x0', '0x5e9ac0'] conn=102
+[00:27:24]   op GetPartialObject tx=26 params=['0x290003f8', '0x0', '0x800000'] conn=102
+[00:27:24]   op GetPartialObject tx=27 params=['0x290003f8', '0x800000', '0x4042c0'] conn=102
+[00:27:25]   op GetPartialObject tx=28 params=['0x290003f9', '0x0', '0xac7d8'] conn=102
+[00:27:25]   op GetPartialObject tx=29 params=['0x290003f7', '0x0', '0x731f5'] conn=102
+[00:27:25]   op GetPartialObject tx=30 params=['0x290003f6', '0x0', '0x2f4a7'] conn=102
+[00:27:25]   op GetPartialObject tx=31 params=['0x290003f5', '0x0', '0x76406'] conn=102
+[00:27:25]   op GetPartialObject tx=32 params=['0x29000400', '0x0', '0x5e9ac0'] conn=102
+[00:27:25]   op GetPartialObject tx=33 params=['0x290003ff', '0x0', '0xac7d8'] conn=102
+[00:27:25]   op GetPartialObject tx=34 params=['0x290003fe', '0x0', '0x800000'] conn=102
+[00:27:26]   op GetPartialObject tx=35 params=['0x290003fe', '0x800000', '0x4042c0'] conn=102
+[00:27:26]   op GetPartialObject tx=36 params=['0x290003fd', '0x0', '0x731f5'] conn=102
+[00:27:26]   op GetPartialObject tx=37 params=['0x290003fc', '0x0', '0x2f4a7'] conn=102
+[00:27:26]   op GetPartialObject tx=38 params=['0x290003fb', '0x0', '0x76406'] conn=102
+[00:27:26]   op GetPartialObject tx=39 params=['0x29000405', '0x0', '0xac7d8'] conn=102
+[00:27:26]   op GetPartialObject tx=40 params=['0x29000406', '0x0', '0x5e9ac0'] conn=102
+[00:27:26]   op GetPartialObject tx=41 params=['0x29000404', '0x0', '0x800000'] conn=102
+[00:27:26]   op GetPartialObject tx=42 params=['0x29000404', '0x800000', '0x4042c0'] conn=102
+[00:27:26]   op GetPartialObject tx=43 params=['0x29000403', '0x0', '0x731f5'] conn=102
+[00:27:26]   op GetPartialObject tx=44 params=['0x29000402', '0x0', '0x2f4a7'] conn=102
+[00:27:26]   op GetPartialObject tx=45 params=['0x29000401', '0x0', '0x76406'] conn=102
+[00:27:26]   op GetPartialObject tx=46 params=['0x2900040c', '0x0', '0x5e9ac0'] conn=102
+[00:27:27]   op GetPartialObject tx=47 params=['0x2900040b', '0x0', '0xac7d8'] conn=102
+[00:27:27]   op GetPartialObject tx=48 params=['0x2900040a', '0x0', '0x800000'] conn=102
+[00:27:27]   op GetPartialObject tx=49 params=['0x2900040a', '0x800000', '0x4042c0'] conn=102
+[00:27:27]   op GetPartialObject tx=50 params=['0x29000409', '0x0', '0x731f5'] conn=102
+[00:27:27]   op GetPartialObject tx=51 params=['0x29000408', '0x0', '0x2f4a7'] conn=102
+[00:27:27]   op GetPartialObject tx=52 params=['0x29000407', '0x0', '0x76406'] conn=102
+[00:28:23]   op NikonStartLiveView tx=53 params=[] conn=102
+[00:28:23]   remote live view ON
+[00:28:23]   op GetDevicePropDesc tx=54 params=['0x500e'] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=55 params=[] conn=102
+[00:28:23]   remote live view frame #1
+[00:28:23]   op GetDevicePropDesc tx=56 params=['0x500d'] conn=102
+[00:28:23]   op GetDevicePropValue tx=57 params=['0xd100'] conn=102
+[00:28:23]   op GetDevicePropDesc tx=58 params=['0x5007'] conn=102
+[00:28:23]   op GetDevicePropDesc tx=59 params=['0x500f'] conn=102
+[00:28:23]   op GetDevicePropDesc tx=60 params=['0x5010'] conn=102
+[00:28:23]   op GetDevicePropDesc tx=61 params=['0x5005'] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=62 params=[] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=63 params=[] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=64 params=[] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=65 params=[] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=66 params=[] conn=102
+[00:28:23]   op NikonGetLiveViewImage tx=67 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=68 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=69 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=70 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=71 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=72 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=73 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=74 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=75 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=76 params=[] conn=102
+[00:28:24]   op NikonGetLiveViewImage tx=77 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=78 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=79 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=80 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=81 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=82 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=83 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=84 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=85 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=86 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=87 params=[] conn=102
+[00:28:25]   op NikonGetLiveViewImage tx=88 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=89 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=90 params=[] conn=102
+[00:28:26]   remote live view frame #30
+[00:28:26]   op NikonGetLiveViewImage tx=91 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=92 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=93 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=94 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=95 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=96 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=97 params=[] conn=102
+[00:28:26]   op NikonGetLiveViewImage tx=98 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=99 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=100 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=101 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=102 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=103 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=104 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=105 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=106 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=107 params=[] conn=102
+[00:28:27]   op NikonGetLiveViewImage tx=108 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=109 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=110 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=111 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=112 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=113 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=114 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=115 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=116 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=117 params=[] conn=102
+[00:28:28]   op NikonGetLiveViewImage tx=118 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=119 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=120 params=[] conn=102
+[00:28:29]   remote live view frame #60
+[00:28:29]   op NikonGetLiveViewImage tx=121 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=122 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=123 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=124 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=125 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=126 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=127 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=128 params=[] conn=102
+[00:28:29]   op NikonGetLiveViewImage tx=129 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=130 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=131 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=132 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=133 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=134 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=135 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=136 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=137 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=138 params=[] conn=102
+[00:28:30]   op NikonGetLiveViewImage tx=139 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=140 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=141 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=142 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=143 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=144 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=145 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=146 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=147 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=148 params=[] conn=102
+[00:28:31]   op NikonGetLiveViewImage tx=149 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=150 params=[] conn=102
+[00:28:32]   remote live view frame #90
+[00:28:32]   op NikonGetLiveViewImage tx=151 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=152 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=153 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=154 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=155 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=156 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=157 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=158 params=[] conn=102
+[00:28:32]   op NikonGetLiveViewImage tx=159 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=160 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=161 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=162 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=163 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=164 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=165 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=166 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=167 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=168 params=[] conn=102
+[00:28:33]   op NikonGetLiveViewImage tx=169 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=170 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=171 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=172 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=173 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=174 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=175 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=176 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=177 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=178 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=179 params=[] conn=102
+[00:28:34]   op NikonGetLiveViewImage tx=180 params=[] conn=102
+[00:28:34]   remote live view frame #120
+[00:28:35]   op NikonGetLiveViewImage tx=181 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=182 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=183 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=184 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=185 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=186 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=187 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=188 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=189 params=[] conn=102
+[00:28:35]   op NikonGetLiveViewImage tx=190 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=191 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=192 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=193 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=194 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=195 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=196 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=197 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=198 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=199 params=[] conn=102
+[00:28:36]   op NikonGetLiveViewImage tx=200 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=201 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=202 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=203 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=204 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=205 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=206 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=207 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=208 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=209 params=[] conn=102
+[00:28:37]   op NikonGetLiveViewImage tx=210 params=[] conn=102
+[00:28:37]   remote live view frame #150
+[00:28:38]   op NikonGetLiveViewImage tx=211 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=212 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=213 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=214 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=215 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=216 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=217 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=218 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=219 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=220 params=[] conn=102
+[00:28:38]   op NikonGetLiveViewImage tx=221 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=222 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=223 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=224 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=225 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=226 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=227 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=228 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=229 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=230 params=[] conn=102
+[00:28:39]   op NikonGetLiveViewImage tx=231 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=232 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=233 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=234 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=235 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=236 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=237 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=238 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=239 params=[] conn=102
+[00:28:40]   op NikonGetLiveViewImage tx=240 params=[] conn=102
+[00:28:40]   remote live view frame #180
+[00:28:40]   op NikonGetLiveViewImage tx=241 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=242 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=243 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=244 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=245 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=246 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=247 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=248 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=249 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=250 params=[] conn=102
+[00:28:41]   op NikonGetLiveViewImage tx=251 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=252 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=253 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=254 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=255 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=256 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=257 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=258 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=259 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=260 params=[] conn=102
+[00:28:42]   op NikonGetLiveViewImage tx=261 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=262 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=263 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=264 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=265 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=266 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=267 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=268 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=269 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=270 params=[] conn=102
+[00:28:43]   remote live view frame #210
+[00:28:43]   op NikonGetLiveViewImage tx=271 params=[] conn=102
+[00:28:43]   op NikonGetLiveViewImage tx=272 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=273 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=274 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=275 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=276 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=277 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=278 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=279 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=280 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=281 params=[] conn=102
+[00:28:44]   op NikonGetLiveViewImage tx=282 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=283 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=284 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=285 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=286 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=287 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=288 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=289 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=290 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=291 params=[] conn=102
+[00:28:45]   op NikonGetLiveViewImage tx=292 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=293 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=294 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=295 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=296 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=297 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=298 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=299 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=300 params=[] conn=102
+[00:28:46]   remote live view frame #240
+[00:28:46]   op NikonGetLiveViewImage tx=301 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=302 params=[] conn=102
+[00:28:46]   op NikonGetLiveViewImage tx=303 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=304 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=305 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=306 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=307 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=308 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=309 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=310 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=311 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=312 params=[] conn=102
+[00:28:47]   op NikonGetLiveViewImage tx=313 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=314 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=315 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=316 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=317 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=318 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=319 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=320 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=321 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=322 params=[] conn=102
+[00:28:48]   op NikonGetLiveViewImage tx=323 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=324 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=325 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=326 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=327 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=328 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=329 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=330 params=[] conn=102
+[00:28:49]   remote live view frame #270
+[00:28:49]   op NikonGetLiveViewImage tx=331 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=332 params=[] conn=102
+[00:28:49]   op NikonGetLiveViewImage tx=333 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=334 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=335 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=336 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=337 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=338 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=339 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=340 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=341 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=342 params=[] conn=102
+[00:28:50]   op NikonGetLiveViewImage tx=343 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=344 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=345 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=346 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=347 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=348 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=349 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=350 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=351 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=352 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=353 params=[] conn=102
+[00:28:51]   op NikonGetLiveViewImage tx=354 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=355 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=356 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=357 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=358 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=359 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=360 params=[] conn=102
+[00:28:52]   remote live view frame #300
+[00:28:52]   op NikonGetLiveViewImage tx=361 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=362 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=363 params=[] conn=102
+[00:28:52]   op NikonGetLiveViewImage tx=364 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=365 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=366 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=367 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=368 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=369 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=370 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=371 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=372 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=373 params=[] conn=102
+[00:28:53]   op NikonGetLiveViewImage tx=374 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=375 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=376 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=377 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=378 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=379 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=380 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=381 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=382 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=383 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=384 params=[] conn=102
+[00:28:54]   op NikonGetLiveViewImage tx=385 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=386 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=387 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=388 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=389 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=390 params=[] conn=102
+[00:28:55]   remote live view frame #330
+[00:28:55]   op NikonGetLiveViewImage tx=391 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=392 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=393 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=394 params=[] conn=102
+[00:28:55]   op NikonGetLiveViewImage tx=395 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=396 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=397 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=398 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=399 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=400 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=401 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=402 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=403 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=404 params=[] conn=102
+[00:28:56]   op NikonGetLiveViewImage tx=405 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=406 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=407 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=408 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=409 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=410 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=411 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=412 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=413 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=414 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=415 params=[] conn=102
+[00:28:57]   op NikonGetLiveViewImage tx=416 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=417 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=418 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=419 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=420 params=[] conn=102
+[00:28:58]   remote live view frame #360
+[00:28:58]   op NikonGetLiveViewImage tx=421 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=422 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=423 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=424 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=425 params=[] conn=102
+[00:28:58]   op NikonGetLiveViewImage tx=426 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=427 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=428 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=429 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=430 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=431 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=432 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=433 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=434 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=435 params=[] conn=102
+[00:28:59]   op NikonGetLiveViewImage tx=436 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=437 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=438 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=439 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=440 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=441 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=442 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=443 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=444 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=445 params=[] conn=102
+[00:29:00]   op NikonGetLiveViewImage tx=446 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=447 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=448 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=449 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=450 params=[] conn=102
+[00:29:01]   remote live view frame #390
+[00:29:01]   op NikonGetLiveViewImage tx=451 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=452 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=453 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=454 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=455 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=456 params=[] conn=102
+[00:29:01]   op NikonGetLiveViewImage tx=457 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=458 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=459 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=460 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=461 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=462 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=463 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=464 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=465 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=466 params=[] conn=102
+[00:29:02]   op NikonGetLiveViewImage tx=467 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=468 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=469 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=470 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=471 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=472 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=473 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=474 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=475 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=476 params=[] conn=102
+[00:29:03]   op NikonGetLiveViewImage tx=477 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=478 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=479 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=480 params=[] conn=102
+[00:29:04]   remote live view frame #420
+[00:29:04]   op NikonGetLiveViewImage tx=481 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=482 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=483 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=484 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=485 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=486 params=[] conn=102
+[00:29:04]   op NikonGetLiveViewImage tx=487 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=488 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=489 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=490 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=491 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=492 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=493 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=494 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=495 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=496 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=497 params=[] conn=102
+[00:29:05]   op NikonGetLiveViewImage tx=498 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=499 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=500 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=501 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=502 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=503 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=504 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=505 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=506 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=507 params=[] conn=102
+[00:29:06]   op NikonGetLiveViewImage tx=508 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=509 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=510 params=[] conn=102
+[00:29:07]   remote live view frame #450
+[00:29:07]   op NikonGetLiveViewImage tx=511 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=512 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=513 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=514 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=515 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=516 params=[] conn=102
+[00:29:07]   op GetDevicePropDesc tx=517 params=['0x500e'] conn=102
+[00:29:07]   op SetDevicePropValue tx=518 params=['0x500e'] conn=102
+[00:29:07]   remote prop 0x500e -> 1
+[00:29:07]   op GetDevicePropDesc tx=519 params=['0x500e'] conn=102
+[00:29:07]   op GetDevicePropDesc tx=520 params=['0x500d'] conn=102
+[00:29:07]   op GetDevicePropValue tx=521 params=['0xd100'] conn=102
+[00:29:07]   op GetDevicePropDesc tx=522 params=['0x5007'] conn=102
+[00:29:07]   op GetDevicePropDesc tx=523 params=['0x500f'] conn=102
+[00:29:07]   op GetDevicePropDesc tx=524 params=['0x5010'] conn=102
+[00:29:07]   op GetDevicePropDesc tx=525 params=['0x5005'] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=526 params=[] conn=102
+[00:29:07]   op NikonGetLiveViewImage tx=527 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=528 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=529 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=530 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=531 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=532 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=533 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=534 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=535 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=536 params=[] conn=102
+[00:29:08]   op NikonGetLiveViewImage tx=537 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=538 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=539 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=540 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=541 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=542 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=543 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=544 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=545 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=546 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=547 params=[] conn=102
+[00:29:09]   op NikonGetLiveViewImage tx=548 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=549 params=[] conn=102
+[00:29:10]   remote live view frame #480
+[00:29:10]   op NikonGetLiveViewImage tx=550 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=551 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=552 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=553 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=554 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=555 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=556 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=557 params=[] conn=102
+[00:29:10]   op NikonGetLiveViewImage tx=558 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=559 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=560 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=561 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=562 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=563 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=564 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=565 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=566 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=567 params=[] conn=102
+[00:29:11]   op NikonGetLiveViewImage tx=568 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=569 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=570 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=571 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=572 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=573 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=574 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=575 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=576 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=577 params=[] conn=102
+[00:29:12]   op NikonGetLiveViewImage tx=578 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=579 params=[] conn=102
+[00:29:13]   remote live view frame #510
+[00:29:13]   op NikonGetLiveViewImage tx=580 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=581 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=582 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=583 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=584 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=585 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=586 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=587 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=588 params=[] conn=102
+[00:29:13]   op NikonGetLiveViewImage tx=589 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=590 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=591 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=592 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=593 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=594 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=595 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=596 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=597 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=598 params=[] conn=102
+[00:29:14]   op NikonGetLiveViewImage tx=599 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=600 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=601 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=602 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=603 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=604 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=605 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=606 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=607 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=608 params=[] conn=102
+[00:29:15]   op NikonGetLiveViewImage tx=609 params=[] conn=102
+[00:29:15]   remote live view frame #540
+[00:29:16]   op NikonGetLiveViewImage tx=610 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=611 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=612 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=613 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=614 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=615 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=616 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=617 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=618 params=[] conn=102
+[00:29:16]   op NikonGetLiveViewImage tx=619 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=620 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=621 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=622 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=623 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=624 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=625 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=626 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=627 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=628 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=629 params=[] conn=102
+[00:29:17]   op NikonGetLiveViewImage tx=630 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=631 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=632 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=633 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=634 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=635 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=636 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=637 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=638 params=[] conn=102
+[00:29:18]   op NikonGetLiveViewImage tx=639 params=[] conn=102
+[00:29:18]   remote live view frame #570
+[00:29:18]   op NikonGetLiveViewImage tx=640 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=641 params=[] conn=102
+[00:29:19]   op GetDevicePropDesc tx=642 params=['0x500e'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=643 params=['0x500d'] conn=102
+[00:29:19]   op GetDevicePropValue tx=644 params=['0xd100'] conn=102
+[00:29:19]   op SetDevicePropValue tx=645 params=['0x500d'] conn=102
+[00:29:19]   remote prop 0x500d -> 100
+[00:29:19]   op SetDevicePropValue tx=646 params=['0xd100'] conn=102
+[00:29:19]   remote prop 0xd100 -> 65636
+[00:29:19]   op GetDevicePropValue tx=647 params=['0xd100'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=648 params=['0x500d'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=649 params=['0x500e'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=650 params=['0x500d'] conn=102
+[00:29:19]   op GetDevicePropValue tx=651 params=['0xd100'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=652 params=['0x5007'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=653 params=['0x500f'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=654 params=['0x5010'] conn=102
+[00:29:19]   op GetDevicePropDesc tx=655 params=['0x5005'] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=656 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=657 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=658 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=659 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=660 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=661 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=662 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=663 params=[] conn=102
+[00:29:19]   op NikonGetLiveViewImage tx=664 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=665 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=666 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=667 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=668 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=669 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=670 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=671 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=672 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=673 params=[] conn=102
+[00:29:20]   op NikonGetLiveViewImage tx=674 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=675 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=676 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=677 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=678 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=679 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=680 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=681 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=682 params=[] conn=102
+[00:29:21]   op NikonGetLiveViewImage tx=683 params=[] conn=102
+[00:29:21]   remote live view frame #600
+[00:29:21]   op NikonGetLiveViewImage tx=684 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=685 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=686 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=687 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=688 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=689 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=690 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=691 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=692 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=693 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=694 params=[] conn=102
+[00:29:22]   op NikonGetLiveViewImage tx=695 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=696 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=697 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=698 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=699 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=700 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=701 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=702 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=703 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=704 params=[] conn=102
+[00:29:23]   op NikonGetLiveViewImage tx=705 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=706 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=707 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=708 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=709 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=710 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=711 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=712 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=713 params=[] conn=102
+[00:29:24]   remote live view frame #630
+[00:29:24]   op NikonGetLiveViewImage tx=714 params=[] conn=102
+[00:29:24]   op NikonGetLiveViewImage tx=715 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=716 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=717 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=718 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=719 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=720 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=721 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=722 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=723 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=724 params=[] conn=102
+[00:29:25]   op NikonGetLiveViewImage tx=725 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=726 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=727 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=728 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=729 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=730 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=731 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=732 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=733 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=734 params=[] conn=102
+[00:29:26]   op NikonGetLiveViewImage tx=735 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=736 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=737 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=738 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=739 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=740 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=741 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=742 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=743 params=[] conn=102
+[00:29:27]   remote live view frame #660
+[00:29:27]   op NikonGetLiveViewImage tx=744 params=[] conn=102
+[00:29:27]   op NikonGetLiveViewImage tx=745 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=746 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=747 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=748 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=749 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=750 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=751 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=752 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=753 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=754 params=[] conn=102
+[00:29:28]   op NikonGetLiveViewImage tx=755 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=756 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=757 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=758 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=759 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=760 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=761 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=762 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=763 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=764 params=[] conn=102
+[00:29:29]   op NikonGetLiveViewImage tx=765 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=766 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=767 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=768 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=769 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=770 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=771 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=772 params=[] conn=102
+[00:29:30]   op NikonGetLiveViewImage tx=773 params=[] conn=102
+[00:29:30]   remote live view frame #690
+[00:29:30]   op NikonGetLiveViewImage tx=774 params=[] conn=102

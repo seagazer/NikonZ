@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -87,7 +89,12 @@ private sealed interface GalleryEntry {
 }
 
 @Composable
-fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifier = Modifier) {
+fun CameraGalleryScreen(
+    vm: MainViewModel,
+    state: CameraState,
+    gridState: LazyGridState,
+    modifier: Modifier = Modifier,
+) {
     if (state !is CameraState.Connected) {
         Column(modifier.fillMaxSize()) {
             AppTopBar(title = "相机相册")
@@ -257,54 +264,66 @@ fun CameraGalleryScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                 )
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = AppDimens.GridEdge,
-                    end = AppDimens.GridEdge,
-                    bottom = AppDimens.GridBottom,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-            ) {
-                items(
-                    items = entries,
-                    span = { entry -> if (entry is GalleryEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                    key = { entry ->
+            Box(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = AppDimens.GridEdge,
+                        end = AppDimens.GridEdge,
+                        top = 4.dp,
+                        bottom = AppDimens.GridBottom,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                ) {
+                    items(
+                        items = entries,
+                        span = { entry -> if (entry is GalleryEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                        key = { entry ->
+                            when (entry) {
+                                is GalleryEntry.Header -> "h:${entry.label}"
+                                is GalleryEntry.Cell -> "c:${entry.media.handle}:${entry.media.size}"
+                            }
+                        },
+                    ) { entry ->
                         when (entry) {
-                            is GalleryEntry.Header -> "h:${entry.label}"
-                            is GalleryEntry.Cell -> "c:${entry.media.handle}:${entry.media.size}"
-                        }
-                    },
-                ) { entry ->
-                    when (entry) {
-                        is GalleryEntry.Header -> {
-                            Text(
-                                entry.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
-                            )
-                        }
-                        is GalleryEntry.Cell -> {
-                            val key = vm.thumbKey(state.cameraKey, entry.media)
-                            val downloaded = vm.isDownloaded(state.cameraKey, entry.media)
-                            CameraCell(
-                                vm = vm,
-                                cameraKey = state.cameraKey,
-                                media = entry.media,
-                                index = entry.index,
-                                visible = visible,
-                                thumb = thumbs[key],
-                                selected = entry.media.handle in selection && !downloaded,
-                                downloaded = downloaded,
-                                epoch = thumbEpoch,
-                                modifier = Modifier.animateItem(),
-                            )
+                            is GalleryEntry.Header -> {
+                                Text(
+                                    entry.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
+                                )
+                            }
+                            is GalleryEntry.Cell -> {
+                                val key = vm.thumbKey(state.cameraKey, entry.media)
+                                val downloaded = vm.isDownloaded(state.cameraKey, entry.media)
+                                CameraCell(
+                                    vm = vm,
+                                    cameraKey = state.cameraKey,
+                                    media = entry.media,
+                                    index = entry.index,
+                                    visible = visible,
+                                    thumb = thumbs[key],
+                                    selected = entry.media.handle in selection && !downloaded,
+                                    downloaded = downloaded,
+                                    epoch = thumbEpoch,
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
                         }
                     }
                 }
+                AutoHideScrollbar(
+                    state = gridState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(top = 6.dp, bottom = AppDimens.GridBottom + 6.dp, end = 3.dp)
+                        .width(GridScrollbarWidth),
+                )
             }
         }
     }

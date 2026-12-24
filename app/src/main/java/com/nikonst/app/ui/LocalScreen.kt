@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
@@ -60,6 +63,7 @@ private sealed interface LocalEntry {
 @Composable
 fun LocalScreen(
     vm: MainViewModel,
+    gridState: LazyGridState,
     modifier: Modifier = Modifier,
     photoHost: SharedPhotoHost? = null,
 ) {
@@ -130,50 +134,62 @@ fun LocalScreen(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = AppDimens.GridEdge,
-                end = AppDimens.GridEdge,
-                bottom = AppDimens.GridBottom,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-        ) {
-            items(
-                items = entries,
-                span = { entry -> if (entry is LocalEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                key = { entry ->
+        Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = AppDimens.GridEdge,
+                    end = AppDimens.GridEdge,
+                    top = 4.dp,
+                    bottom = AppDimens.GridBottom,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+            ) {
+                items(
+                    items = entries,
+                    span = { entry -> if (entry is LocalEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                    key = { entry ->
+                        when (entry) {
+                            is LocalEntry.Header -> "lh:${entry.label}"
+                            is LocalEntry.Cell -> "lc:${entry.local.id}"
+                        }
+                    },
+                ) { entry ->
                     when (entry) {
-                        is LocalEntry.Header -> "lh:${entry.label}"
-                        is LocalEntry.Cell -> "lc:${entry.local.id}"
-                    }
-                },
-            ) { entry ->
-                when (entry) {
-                    is LocalEntry.Header -> {
-                        Text(
-                            entry.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
-                        )
-                    }
-                    is LocalEntry.Cell -> {
-                        LocalCell(
-                            vm = vm,
-                            local = entry.local,
-                            index = entry.index,
-                            items = localMedia,
-                            thumb = thumbs[entry.local.id],
-                            epoch = thumbEpoch,
-                            photoHost = photoHost,
-                            modifier = Modifier.animateItem(),
-                        )
+                        is LocalEntry.Header -> {
+                            Text(
+                                entry.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
+                            )
+                        }
+                        is LocalEntry.Cell -> {
+                            LocalCell(
+                                vm = vm,
+                                local = entry.local,
+                                index = entry.index,
+                                items = localMedia,
+                                thumb = thumbs[entry.local.id],
+                                epoch = thumbEpoch,
+                                photoHost = photoHost,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
                 }
             }
+            AutoHideScrollbar(
+                state = gridState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(top = 6.dp, bottom = AppDimens.GridBottom + 6.dp, end = 3.dp)
+                    .width(GridScrollbarWidth),
+            )
         }
     }
 }

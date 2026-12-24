@@ -3,6 +3,7 @@ package com.nikonst.app.protocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -57,7 +58,8 @@ class RemoteControlIntegrationTest {
             assertEquals(0.25f, afArea!!.centerX, 1e-3f)
             assertEquals(0.5f, afArea.centerY, 1e-3f)
 
-            // Exposure properties from DevicePropDesc + vendor shutter.
+            // Exposure properties from DevicePropDesc + vendor shutter. Default mock mode is A (aperture
+            // priority): shutter speed is auto-controlled and locked, the others stay adjustable.
             val props = rc.loadProperties().associateBy { it.title }
             assertEquals(
                 listOf("拍摄模式", "快门速度", "光圈", "ISO", "曝光补偿", "白平衡"),
@@ -70,7 +72,18 @@ class RemoteControlIntegrationTest {
             assertEquals("ISO 800", props["ISO"]!!.valueText)
             assertEquals("+0.0 EV", props["曝光补偿"]!!.valueText)
             assertEquals("自动", props["白平衡"]!!.valueText)
-            assertTrue(props.values.all { it.writable && it.choices.isNotEmpty() })
+            assertFalse(props["快门速度"]!!.writable)
+            assertNotNull(props["快门速度"]!!.lockReason)
+            assertTrue(
+                props.filterKeys { it != "快门速度" }.values.all { it.writable && it.lockReason == null && it.choices.isNotEmpty() }
+            )
+
+            // Mode-locked shutter write is refused before touching the camera (the body would answer 0x200F).
+            val lockedShutter = rc.setProperty(PtpProp.EXPOSURE_TIME, 40)
+            assertFalse(lockedShutter.ok)
+            assertEquals(PtpRc.ACCESS_DENIED, lockedShutter.code)
+            assertEquals(80L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
+            assertEquals(ShutterValues.packNikon(80), mock.propCurrent(PtpProp.NIKON_SHUTTER_SPEED))
 
             // Write aperture / ISO / EV / WB / program through data-out SetDevicePropValue.
             assertTrue(rc.setProperty(PtpProp.F_NUMBER, 560).ok)
@@ -83,6 +96,12 @@ class RemoteControlIntegrationTest {
             assertEquals(6L, mock.propCurrent(PtpProp.WHITE_BALANCE))
             assertTrue(rc.setProperty(PtpProp.EXPOSURE_PROGRAM_MODE, 1).ok)
             assertEquals(1L, mock.propCurrent(PtpProp.EXPOSURE_PROGRAM_MODE))
+
+            // Switching to M unlocks shutter speed on the reloaded set.
+            val manual = rc.loadProperties().associateBy { it.title }
+            assertTrue(manual["快门速度"]!!.writable)
+            assertNull(manual["快门速度"]!!.lockReason)
+            assertTrue(manual["光圈"]!!.writable)
 
             val rejected = rc.setProperty(PtpProp.F_NUMBER, 999)
             assertFalse(rejected.ok)
@@ -190,19 +209,88 @@ class RemoteControlIntegrationTest {
     @Test
     fun shutter_succeedsViaVendorD100WhenStandardPropIsReadOnly() {
         val mock = MockNikonCamera()
+        mock.props[PtpProp.EXPOSURE_PROGRAM_MODE] = mock.props[PtpProp.EXPOSURE_PROGRAM_MODE]!!.copy(current = 1) // M
         mock.props[PtpProp.EXPOSURE_TIME] = mock.props[PtpProp.EXPOSURE_TIME]!!.copy(writable = false)
         val (transport, client) = openClient(mock)
         val rc = remote(client)
         try {
             assertTrue(rc.startLiveView().ok)
             val shutter = rc.loadProperties().first { it.code == PtpProp.EXPOSURE_TIME }
-            assertTrue(shutter.writable) // vendor 0xD100 remains readable/writable
+            assertTrue(shutter.writable) // M mode; vendor 0xD100 remains readable/writable
+            assertNull(shutter.lockReason)
             val res = rc.setProperty(PtpProp.EXPOSURE_TIME, 13) // 1/800
             assertTrue(res.ok)
             assertEquals(13L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
             assertEquals(ShutterValues.packNikon(13), mock.propCurrent(PtpProp.NIKON_SHUTTER_SPEED))
             val refreshed = rc.loadProperties().first { it.code == PtpProp.EXPOSURE_TIME }
             assertEquals("1/800", refreshed.valueText)
+        } finally {
+            transport.close()
+            mock.close()
+        }
+    }
+
+    @Test
+    fun exposureModeLocks_followProgramModeAndRejectLockedWrites() {
+        val mock = MockNikonCamera()
+        val (transport, client) = openClient(mock)
+        val rc = remote(client)
+        try {
+            fun propsByCode() = rc.loadProperties().associateBy { it.code }
+
+            // Default A: shutter locked, aperture free; the raw write path answers 0x200F like a real body.
+            val a = propsByCode()
+            assertFalse(a[PtpProp.EXPOSURE_TIME]!!.writable)
+            assertNotNull(a[PtpProp.EXPOSURE_TIME]!!.lockReason)
+            assertTrue(a[PtpProp.F_NUMBER]!!.writable)
+            assertNull(a[PtpProp.F_NUMBER]!!.lockReason)
+            val rawShutter = client.setDevicePropValue(
+                PtpProp.EXPOSURE_TIME,
+                DevicePropDesc.encodeScalar(40, PtpDataTypes.UINT32)!!,
+            )
+            assertEquals(PtpRc.ACCESS_DENIED, rawShutter.code)
+            assertEquals(80L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
+
+            // S: aperture locked, shutter free.
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_PROGRAM_MODE, ExposureModeRules.PROGRAM_S).ok)
+            val s = propsByCode()
+            assertTrue(s[PtpProp.EXPOSURE_TIME]!!.writable)
+            assertFalse(s[PtpProp.F_NUMBER]!!.writable)
+            assertNotNull(s[PtpProp.F_NUMBER]!!.lockReason)
+            val lockedAperture = rc.setProperty(PtpProp.F_NUMBER, 560)
+            assertFalse(lockedAperture.ok)
+            assertEquals(PtpRc.ACCESS_DENIED, lockedAperture.code)
+            assertEquals(400L, mock.propCurrent(PtpProp.F_NUMBER))
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_TIME, 40).ok)
+            assertEquals(40L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
+
+            // P and AUTO: shutter and aperture both locked; ISO / EV / WB stay adjustable.
+            for (mode in listOf(ExposureModeRules.PROGRAM_P, ExposureModeRules.PROGRAM_AUTO)) {
+                assertTrue(rc.setProperty(PtpProp.EXPOSURE_PROGRAM_MODE, mode).ok)
+                val p = propsByCode()
+                assertFalse(p[PtpProp.EXPOSURE_TIME]!!.writable)
+                assertFalse(p[PtpProp.F_NUMBER]!!.writable)
+                assertNotNull(p[PtpProp.EXPOSURE_TIME]!!.lockReason)
+                assertNotNull(p[PtpProp.F_NUMBER]!!.lockReason)
+                assertEquals(PtpRc.ACCESS_DENIED, rc.setProperty(PtpProp.EXPOSURE_TIME, 13).code)
+                assertEquals(PtpRc.ACCESS_DENIED, rc.setProperty(PtpProp.F_NUMBER, 800).code)
+                assertTrue(p[PtpProp.EXPOSURE_INDEX]!!.writable)
+                assertTrue(p[PtpProp.EXPOSURE_BIAS_COMPENSATION]!!.writable)
+                assertTrue(p[PtpProp.WHITE_BALANCE]!!.writable)
+                assertEquals(40L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
+                assertEquals(400L, mock.propCurrent(PtpProp.F_NUMBER))
+            }
+
+            // M: shutter and aperture both unlocked and writable again.
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_PROGRAM_MODE, ExposureModeRules.PROGRAM_M).ok)
+            val m = propsByCode()
+            assertTrue(m[PtpProp.EXPOSURE_TIME]!!.writable)
+            assertTrue(m[PtpProp.F_NUMBER]!!.writable)
+            assertNull(m[PtpProp.EXPOSURE_TIME]!!.lockReason)
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_TIME, 13).ok)
+            assertTrue(rc.setProperty(PtpProp.F_NUMBER, 800).ok)
+            assertEquals(13L, mock.propCurrent(PtpProp.EXPOSURE_TIME))
+            assertEquals(800L, mock.propCurrent(PtpProp.F_NUMBER))
         } finally {
             transport.close()
             mock.close()

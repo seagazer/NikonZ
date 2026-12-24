@@ -496,7 +496,48 @@ data class RemotePropertyState(
     val valueText: String,
     val choices: List<RemoteChoice>,
     val writable: Boolean,
+    /** Why the current shooting mode locks this property (e.g. shutter speed in A), or null when not mode-locked. */
+    val lockReason: String? = null,
 )
+
+/**
+ * Which exposure properties the camera body controls automatically in each shooting mode. Writing a
+ * mode-controlled slot is rejected by Nikon bodies with AccessDenied (0x200F), so the remote UI locks
+ * it and the client refuses the write up front. ISO, exposure compensation and white balance stay
+ * governed by the camera's own DevicePropDesc writable flag.
+ */
+object ExposureModeRules {
+    const val PROGRAM_M = 1L
+    const val PROGRAM_P = 2L
+    const val PROGRAM_A = 3L
+    const val PROGRAM_S = 4L
+    const val PROGRAM_AUTO = 0x8010L
+
+    /** Property codes whose write can be locked by the current shooting mode (shutter 0x500D/0xD100, aperture 0x5007). */
+    fun isModeGated(code: Int): Boolean =
+        code == PtpProp.EXPOSURE_TIME || code == PtpProp.NIKON_SHUTTER_SPEED || code == PtpProp.F_NUMBER
+
+    /** User-facing lock reason when [programMode] auto-controls [code]; null when the mode allows manual control. */
+    fun lockReason(code: Int, programMode: Long?): String? {
+        if (programMode == null) return null
+        val shutterSlot = code == PtpProp.EXPOSURE_TIME || code == PtpProp.NIKON_SHUTTER_SPEED
+        val apertureSlot = code == PtpProp.F_NUMBER
+        val locked = when (programMode) {
+            PROGRAM_P, PROGRAM_AUTO -> shutterSlot || apertureSlot
+            PROGRAM_A -> shutterSlot
+            PROGRAM_S -> apertureSlot
+            else -> false
+        }
+        if (!locked) return null
+        return when (programMode) {
+            PROGRAM_P -> "P 档自动控制"
+            PROGRAM_A -> "A 档自动控制"
+            PROGRAM_S -> "S 档自动控制"
+            PROGRAM_AUTO -> "AUTO 档自动控制"
+            else -> "当前模式自动控制"
+        }
+    }
+}
 
 data class LiveFrameResult(
     val code: Int,
@@ -552,13 +593,17 @@ class RemoteControlClient(
     // ---------------------------------------------------------------- exposure properties
 
     fun loadProperties(): List<RemotePropertyState> {
+        val programDesc = cam.getDevicePropDesc(PtpProp.EXPOSURE_PROGRAM_MODE)
+        val programMode = programDesc?.current
         val out = ArrayList<RemotePropertyState>(6)
-        addStandard(out, PtpProp.EXPOSURE_PROGRAM_MODE, TITLE_PROGRAM, RemoteValues::formatExposureProgram)
-        addShutter(out)
-        addStandard(out, PtpProp.F_NUMBER, TITLE_APERTURE, RemoteValues::formatAperture)
-        addStandard(out, PtpProp.EXPOSURE_INDEX, TITLE_ISO, RemoteValues::formatIso)
-        addStandard(out, PtpProp.EXPOSURE_BIAS_COMPENSATION, TITLE_EXPOSURE_COMP, RemoteValues::formatExposureComp)
-        addStandard(out, PtpProp.WHITE_BALANCE, TITLE_WHITE_BALANCE, RemoteValues::formatWhiteBalance)
+        if (programDesc != null) {
+            out.add(stateOf(programDesc, TITLE_PROGRAM, RemoteValues::formatExposureProgram, null))
+        }
+        addShutter(out, programMode)
+        addStandard(out, PtpProp.F_NUMBER, TITLE_APERTURE, RemoteValues::formatAperture, programMode)
+        addStandard(out, PtpProp.EXPOSURE_INDEX, TITLE_ISO, RemoteValues::formatIso, programMode)
+        addStandard(out, PtpProp.EXPOSURE_BIAS_COMPENSATION, TITLE_EXPOSURE_COMP, RemoteValues::formatExposureComp, programMode)
+        addStandard(out, PtpProp.WHITE_BALANCE, TITLE_WHITE_BALANCE, RemoteValues::formatWhiteBalance, programMode)
         return out
     }
 
@@ -567,22 +612,31 @@ class RemoteControlClient(
         code: Int,
         title: String,
         format: (Long) -> String,
+        programMode: Long?,
     ) {
         val desc = cam.getDevicePropDesc(code) ?: return
+        out.add(stateOf(desc, title, format, ExposureModeRules.lockReason(code, programMode)))
+    }
+
+    private fun stateOf(
+        desc: DevicePropDesc,
+        title: String,
+        format: (Long) -> String,
+        lockReason: String?,
+    ): RemotePropertyState {
         val choices = desc.choices().distinct().map { RemoteChoice(it, format(it)) }
-        out.add(
-            RemotePropertyState(
-                code = code,
-                title = title,
-                valueRaw = desc.current,
-                valueText = format(desc.current),
-                choices = choices,
-                writable = desc.writable,
-            )
+        return RemotePropertyState(
+            code = desc.code,
+            title = title,
+            valueRaw = desc.current,
+            valueText = format(desc.current),
+            choices = choices,
+            writable = desc.writable && lockReason == null,
+            lockReason = lockReason,
         )
     }
 
-    private fun addShutter(out: MutableList<RemotePropertyState>) {
+    private fun addShutter(out: MutableList<RemotePropertyState>, programMode: Long?) {
         val std = cam.getDevicePropDesc(PtpProp.EXPOSURE_TIME)
         val d100 = readD100Raw()
         val d100Seconds = d100?.let { ShutterValues.parseNikonPacked(it) }
@@ -596,6 +650,7 @@ class RemoteControlClient(
         }
         val base = std?.choices()?.takeIf { it.isNotEmpty() } ?: ShutterValues.stopsRaw()
         val choices = base.distinct().map { RemoteChoice(it, ShutterValues.formatStd(it)) }
+        val lockReason = ExposureModeRules.lockReason(PtpProp.EXPOSURE_TIME, programMode)
         out.add(
             RemotePropertyState(
                 code = PtpProp.EXPOSURE_TIME,
@@ -603,7 +658,8 @@ class RemoteControlClient(
                 valueRaw = raw,
                 valueText = ShutterValues.formatStd(raw),
                 choices = choices,
-                writable = std?.writable == true || d100 != null,
+                writable = lockReason == null && (std?.writable == true || d100 != null),
+                lockReason = lockReason,
             )
         )
     }
@@ -617,9 +673,18 @@ class RemoteControlClient(
     fun setProperty(code: Int, value: Long): RemoteOpResult =
         if (code == PtpProp.EXPOSURE_TIME) setShutter(value) else setStandard(code, value)
 
+    /** Refuses mode-controlled writes up front (the body would reject them with 0x200F). */
+    private fun modeLockMessage(code: Int): String? {
+        if (!ExposureModeRules.isModeGated(code)) return null
+        val reason = ExposureModeRules.lockReason(code, cam.getDevicePropDesc(PtpProp.EXPOSURE_PROGRAM_MODE)?.current)
+            ?: return null
+        return "当前拍摄模式下不可调整：$reason"
+    }
+
     private fun setStandard(code: Int, value: Long): RemoteOpResult {
         val desc = cam.getDevicePropDesc(code) ?: return fail(PtpRc.DEVICE_PROP_NOT_SUPPORTED, "读取设置失败")
         if (!desc.writable) return fail(PtpRc.ACCESS_DENIED, "当前拍摄模式下不可调整")
+        modeLockMessage(code)?.let { return RemoteOpResult(false, PtpRc.ACCESS_DENIED, it) }
         val choices = desc.choices()
         if (choices.isNotEmpty() && value !in choices) {
             return RemoteOpResult(false, PtpRc.INVALID_DEVICE_PROP_VALUE, "该数值不在相机允许范围内")
@@ -637,6 +702,7 @@ class RemoteControlClient(
      * vice versa on other firmwares). Confirmed by readback when the camera exposes either channel.
      */
     private fun setShutter(value: Long): RemoteOpResult {
+        modeLockMessage(PtpProp.EXPOSURE_TIME)?.let { return RemoteOpResult(false, PtpRc.ACCESS_DENIED, it) }
         val std = cam.getDevicePropDesc(PtpProp.EXPOSURE_TIME)
         val d100Before = readD100Raw()
         if (std == null && d100Before == null) return fail(PtpRc.DEVICE_PROP_NOT_SUPPORTED, "调整快门失败")

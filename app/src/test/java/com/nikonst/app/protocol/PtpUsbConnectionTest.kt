@@ -266,8 +266,10 @@ class PtpUsbConnectionTest {
             // Properties (GetDevicePropDesc 0x1014 + SetDevicePropValue 0x1016 data-out over USB).
             val props = rc.loadProperties().associateBy { it.title }
             assertEquals("f/4", props["光圈"]!!.valueText)
+            assertFalse(props["快门速度"]!!.writable) // default A mode auto-controls shutter speed
             assertTrue(rc.setProperty(PtpProp.F_NUMBER, 560).ok)
             assertEquals(560L, camera.propCurrent(PtpProp.F_NUMBER))
+            assertTrue(rc.setProperty(PtpProp.EXPOSURE_PROGRAM_MODE, 1).ok) // switch to M to unlock shutter
             assertTrue(rc.setProperty(PtpProp.EXPOSURE_TIME, 40).ok)
             assertEquals(40L, camera.propCurrent(PtpProp.EXPOSURE_TIME))
             assertEquals(ShutterValues.packNikon(40), camera.propCurrent(PtpProp.NIKON_SHUTTER_SPEED))
