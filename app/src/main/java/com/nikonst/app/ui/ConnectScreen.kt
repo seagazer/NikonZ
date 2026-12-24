@@ -77,6 +77,8 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
 ) {
     val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
+    val usbDetected = usbCameras.isNotEmpty()
+    val usbOnly = usbConnected || usbDetected
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
@@ -102,7 +104,7 @@ fun ConnectScreen(
                 }
             }
             Text(
-                if (usbConnected) {
+                if (usbOnly) {
                     "USB 高速传输 · 原图快传 · 断点续传"
                 } else {
                     "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
@@ -138,7 +140,7 @@ fun ConnectScreen(
                     is CameraState.Connecting -> BusyCard("正在连接相机", current.message, showPairingHint = false)
                     is CameraState.Reconnecting -> BusyCard("正在重新连接", current.message, showPairingHint = false)
                     is CameraState.PairingConfirming -> BusyCard("正在完成配对", current.message, showPairingHint = true)
-                    is CameraState.Failed -> FailedCard(vm, current, lastEndpoint)
+                    is CameraState.Failed -> FailedCard(vm, current, lastEndpoint, usbDetected)
                     else -> Unit
                 }
             }
@@ -149,7 +151,7 @@ fun ConnectScreen(
                     state is CameraState.PairingConfirming || state is CameraState.PairingRequired
                 Button(
                     onClick = { vm.startScan(autoConnect = true) },
-                    enabled = !busy && !discovery.scanning,
+                    enabled = !busy && !discovery.scanning && !usbDetected,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(AppDimens.QuickActionHeight),
@@ -205,9 +207,11 @@ fun ConnectScreen(
 
                 if (lastEndpoint != null && discovery.found.none { it.host == lastEndpoint.host && it.port == lastEndpoint.port }) {
                     Spacer(Modifier.height(AppDimens.ItemGap))
+                    val lastEnabled = !busy && !usbDetected
+                    val lastAccent = if (lastEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     OutlinedCard(
                         onClick = { vm.connectFound(lastEndpoint) },
-                        enabled = !busy,
+                        enabled = lastEnabled,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(AppDimens.QuickActionHeight),
@@ -222,7 +226,7 @@ fun ConnectScreen(
                             Icon(
                                 Icons.Rounded.History,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = lastAccent,
                                 modifier = Modifier.size(AppDimens.QuickActionIcon),
                             )
                             Spacer(Modifier.width(10.dp))
@@ -237,7 +241,7 @@ fun ConnectScreen(
                             Text(
                                 "快速连接",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = lastAccent,
                             )
                         }
                     }
@@ -247,7 +251,7 @@ fun ConnectScreen(
                     Spacer(Modifier.height(AppDimens.SectionGap))
                     SectionTitle("发现的设备", Modifier.padding(bottom = 8.dp))
                     discovery.found.forEach { endpoint ->
-                        FoundCameraCard(endpoint, enabled = !busy) { vm.connectFound(endpoint) }
+                        FoundCameraCard(endpoint, enabled = !busy && !usbDetected) { vm.connectFound(endpoint) }
                         Spacer(Modifier.height(8.dp))
                     }
                 }
@@ -279,7 +283,7 @@ fun ConnectScreen(
                 }
 
                 Spacer(Modifier.height(22.dp))
-                GuideCard()
+                GuideCard(usbOnly = usbDetected)
             } else {
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -423,7 +427,7 @@ private fun BusyCard(title: String, message: String, showPairingHint: Boolean) {
 }
 
 @Composable
-private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoint: CameraEndpoint?) {
+private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoint: CameraEndpoint?, usbDetected: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -453,6 +457,7 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                 val lastEp = vm.session.lastEndpoint ?: lastEndpoint
                 val hasEndpoint = lastEp != null
                 val usbLast = lastEp?.isUsb == true
+                val wifiLocked = usbDetected && !usbLast
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -460,6 +465,7 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                     if (hasEndpoint) {
                         Button(
                             onClick = vm::retryLastOrScan,
+                            enabled = !wifiLocked,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(AppDimens.ButtonHeight),
@@ -468,6 +474,7 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                         if (!usbLast) {
                             OutlinedButton(
                                 onClick = vm::rePairFailed,
+                                enabled = !wifiLocked,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(AppDimens.ButtonHeight),
@@ -477,6 +484,7 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                     } else {
                         Button(
                             onClick = { vm.startScan(autoConnect = true) },
+                            enabled = !usbDetected,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(AppDimens.ButtonHeight),
@@ -487,8 +495,18 @@ private fun FailedCard(vm: MainViewModel, state: CameraState.Failed, lastEndpoin
                 if (hasEndpoint && !usbLast) {
                     TextButton(
                         onClick = { vm.startScan(autoConnect = true) },
+                        enabled = !usbDetected,
                         modifier = Modifier.align(Alignment.End),
-                    ) { Text("重新搜索", color = MaterialTheme.colorScheme.onErrorContainer) }
+                    ) {
+                        Text(
+                            "重新搜索",
+                            color = if (usbDetected) {
+                                MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.38f)
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -538,7 +556,11 @@ private fun FoundCameraCard(endpoint: CameraEndpoint, enabled: Boolean, onClick:
             Text(
                 "连接",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                },
             )
         }
     }
@@ -620,39 +642,41 @@ private fun SubnetChip(subnet: LocalSubnet) {
 }
 
 @Composable
-private fun GuideCard() {
+private fun GuideCard(usbOnly: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(AppDimens.CardPadding)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.PhoneAndroid,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(19.dp),
-                        )
+            if (!usbOnly) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.PhoneAndroid,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text("三步连接相机", style = MaterialTheme.typography.titleMedium)
                 }
-                Spacer(Modifier.width(10.dp))
-                Text("三步连接相机", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(14.dp))
+                GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
+                GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
+                GuideStep("3", "在 NikonSpeed 中点击「搜索相机」", "回到 App 并确认手机仍连接相机 Wi-Fi 后，点击「搜索相机」，App 会直接发现并连接相机。")
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
-            Spacer(Modifier.height(14.dp))
-            GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
-            GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
-            GuideStep("3", "在 NikonSpeed 中点击「搜索相机」", "回到 App 并确认手机仍连接相机 Wi-Fi 后，点击「搜索相机」，App 会直接发现并连接相机。")
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
@@ -681,15 +705,17 @@ private fun GuideCard() {
             GuideStep("1", "连接数据线", "使用支持数据传输的 USB-C 数据线连接相机与手机（手机需支持 USB OTG）；部分机型需要 USB-C 转接。")
             GuideStep("2", "打开相机电源", "打开相机；若相机菜单中有「USB」或「USB 数据连接」选项，请选择「MTP/PTP」。")
             GuideStep("3", "在 App 中授权连接", "回到 NikonSpeed 点击「USB 连接相机」（或上方检测到的 USB 相机卡片），在系统弹窗中允许访问，即可浏览和下载。")
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Text(
-                "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；相机机身热点较慢（如 Z6II 仅 2.4 GHz）时，可让相机改用该模式接入手机 5 GHz 热点，或直接使用 USB 连接。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!usbOnly) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Text(
+                    "不同机型/固件的菜单名称略有差异。兼容「连接到计算机 / 连接到 PC」STA 模式或同一局域网：首次按弹窗输入 4 位配对码即可；相机机身热点较慢（如 Z6II 仅 2.4 GHz）时，可让相机改用该模式接入手机 5 GHz 热点，或直接使用 USB 连接。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

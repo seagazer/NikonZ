@@ -205,7 +205,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            usbCamera.cameras.collect { _usbCameras.value = it }
+            usbCamera.cameras.collect { list ->
+                val hadNone = _usbCameras.value.isEmpty()
+                _usbCameras.value = list
+                if (list.isNotEmpty() && hadNone) {
+                    // A USB camera is attached: Wi-Fi controls are locked, so drop any Wi-Fi scan and its results.
+                    scanJob?.cancel()
+                    scanJob = null
+                    runCatching { mdnsClose?.close() }
+                    mdnsClose = null
+                    autoConnectKey = null
+                    _discovery.value = DiscoveryUiState()
+                }
+            }
         }
         viewModelScope.launch {
             usbCamera.events.collect { event ->
@@ -311,6 +323,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startScan(autoConnect: Boolean = true) {
         val state = session.state.value
         if (state is CameraState.Connected || state is CameraState.Connecting || state.isPairingFlow()) return
+        // A detected USB camera owns the connection entry: Wi-Fi scanning is unavailable until it is unplugged.
+        if (_usbCameras.value.isNotEmpty()) return
         scanJob?.cancel()
         runCatching { mdnsClose?.close() }
         mdnsClose = null

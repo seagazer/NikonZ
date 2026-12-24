@@ -112,3 +112,17 @@
 | R25-7 | Info | 已下载判定不再读取 `completedIds` Flow；`NikonStRoot` 底部栏与 `CameraGalleryScreen` 需同时收集 `localMedia` 与 `transferSnapshot` 才能实时重组 | 走查两处均收集两路状态并作为 `remember` key；`MainViewModel` 删除未使用的 `completedIds` 属性与相关 import；编译/lint 通过 | 已关闭 |
 
 保留边界：真实 Z6II 上拨盘写入耗时/禁用/回弹与点刻度手感、真实相机视频在 `VideoView` 的解码与拖动定位、USB 已连接时连接页文案均为 L4 未实测；视频播放器基于系统 `VideoView`（不新增依赖），仅验证模拟器 H.264 640×360 样本。审阅结论：本轮在**单元测试 + 模拟器 + 自研 mock** 范围内实现与文档一致、证据分级诚实；真机体验项保持「未验证」。
+
+## 9. 2026-12-25 反馈增量独立审阅（R30 / ADR-024）
+
+审阅方式：对照 `requirements.md` R30、`design.md` §3.5/§6.2/A21、ADR-024 与代码走查 `MainViewModel.kt`（USB 相机列表 collector、`startScan` 守卫）、`ui/ConnectScreen.kt`（`usbDetected`/`usbOnly`、搜索相机/上次连接/发现设备/引导卡/失败卡门控与置灰）及模拟器证据（§4.21、V25、截图 89–90、`logs/feedback13-*`）。
+
+| 编号 | 级别 | 发现 | 处置 | 状态 |
+|---|---|---|---|---|
+| R30-1 | Medium（已确认/缓解） | 仅靠 UI 禁用「搜索相机」仍可从其他页签空态「去连接相机」调用 `startScan(autoConnect=true)` 触发 Wi‑Fi 扫描；若扫描在 USB 插入时已在进行，还可能 `onDiscovered` 自动连上 Wi‑Fi | `MainViewModel` 在 `usbCamera.cameras` 空→非空时取消 `scanJob`/mDNS/`autoConnectKey` 并重置 `_discovery`；`startScan` 在 `_usbCameras` 非空时直接返回；E2E 从相机空态点「去连接相机」复测无扫描状态 | 已关闭（L3） |
+| R30-2 | Medium（已确认） | 上次连接 OutlinedCard/发现设备卡禁用后，内部显式 `primary` 色的 History 图标与「快速连接」/「连接」文字不会自动置灰 | 显式颜色按 `enabled` 切换为 `onSurface.copy(alpha = 0.38f)`；临时 stub 构建截图 89 与 uiautomator 节点核对整卡视觉与 `enabled=false` | 已关闭（L3 stub） |
+| R30-3 | Info | 模拟器无法接入 USB PTP 相机，视觉态通过临时本地注入假 `UsbCameraDevice` 的构建核对，代码改动未入库；最终 APK 已 clean 重建且 dex 内无 stub 字符串 | 文档/证据/报告中将截图 89 明确标注为临时 stub 构建、截图 90 为还原后的最终干净 APK；真机核验项写入 `real-camera-checklist.md` §14 与 `parked.md` P7 | 已记录 |
+| R30-4 | Info | 未在 `connectTo` 一刀切拦截 Wi‑Fi，以免影响已建立 Wi‑Fi 会话的自动重连/重新配对；USB 插入时正在进行的 Wi‑Fi 连接尝试会被 `scanJob.cancel()` 终止，但已建立会话保持 | 符合「锁定连接入口、不打断现有会话」的边界；重访条件已写入 ADR-024 | 已记录 |
+| R30-5 | Info | 失败卡 Wi‑Fi 操作的禁用（`FailedCard(..., usbDetected)`）仅走查/编译覆盖，未在模拟器构造失败态 + USB 检测组合截图 | 文档与 §4.21 局限中明确标注，未声称已实测 | 已记录 |
+
+保留边界：真实 USB 相机插入/拔出的检测时序、置灰/恢复、失败卡 Wi‑Fi 按钮禁用与仅充电线是否被误识别为 PTP 设备均未在真机验证（L4，见 `real-camera-checklist.md` §14）。审阅结论：本轮在**编译/90 项测试 + 模拟器（临时 stub 构建与干净 APK 回归）**范围内实现与文档一致、证据分级诚实；真机 USB 检测锁定保持「未验证」。

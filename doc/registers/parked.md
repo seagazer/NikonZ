@@ -48,6 +48,7 @@
 - **已排除**: 协议编解码/错误响应/残留会话/分片流式读取/断链一旦回调已由内存模拟相机（Z6II 能力裁剪）覆盖（L3）；`bulkTransfer` 16 KB 分块与 `FLAG_MUTABLE`/`RECEIVER_NOT_EXPORTED` 按平台文档与 AOSP 约定实现（L1/L2）；Wi‑Fi 主路径在新构建回归通过（V17）。
 - **影响**: 若真机 `claimInterface` 被 ROM 拒绝、固件接口类/端点与假设不符、或 `0x1008` 逐条列表在大卡上偏慢，用户可能看到连接失败/列表慢；真实吞吐未知（设计预期数十 MB/s）。
 - **补充（2026-12-22 反馈第 8 轮）**: 「USB 已连接时连接页隐藏 Wi‑Fi 副标题与提示」（R25/ADR-019）无法在无 USB PTP 的模拟器上实拍，仅代码/编译验证；真机连接后按 `real-camera-checklist.md` §9 F8-R1 核对。
+- **补充（2026-12-25 反馈增量 R30/ADR-024）**: 「检测到 USB 相机时锁定并置灰 Wi‑Fi 入口」已在模拟器用临时 stub 注入条目核对视觉/语义/`startScan` 守卫（L3），真实 USB 相机插入/拔出的检测与恢复、失败卡 Wi‑Fi 按钮禁用按 `real-camera-checklist.md` §14 F13-R1..R5 核对。
 - **下一步**: 用真实 Z6II + Xiaomi 14 Pro（USB-C OTG 数据线）按 `doc/validation/real-camera-checklist.md` USB 章节执行：记录 `adb logcat -s NikonSt:I` 中 `usb attached`、`usb permission requested/granted`、`usb pipe opened … iface/out/in`、`usb: OpenSession 成功`、`GetObjectInfo`/`GetObjectPropList` 行为、`0x101B` 分块耗时与速度；测试拔出/重插/传输中拔线/拒绝授权/屏幕锁定；回填 §4.12 与 V17/P7。
 
 ## P8 遥控控制模块真机 L4 未验证（实时取景/对焦/快门/参数/录像）

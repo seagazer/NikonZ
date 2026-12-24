@@ -349,6 +349,19 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
   - **相机 EXIF 滚动（截图 86/87）**：临时 mock 的 EXIF 齐全测试图展开后显示相机/厂商/镜头/快门/光圈/ISO/曝光补偿/曝光程序等行；在明细区上滑滚动后显示测光模式/白平衡/焦距/等效焦距/色彩空间/固件/软件/状态等后续行，概要区（`[53,2024][888,2073]`）与「下载原图」按钮保持固定；本地照片拖动容器内「删除」按钮仍正常弹出确认对话框；全程 `AndroidRuntime` `FATAL EXCEPTION` 0。
 - **局限（L3，不越级）**：仅 Pixel_10 模拟器（深色、竖屏 1080×2424）验证；**真实手机上的上滑/甩动手感、50% 阈值与展开留白观感、小屏/横屏下 360 dp 预留与 600 dp 上限未实测（L4 待用户）**；明细区向下拖动收起未实现（需拖把手或概要区）；已测本地短内容（7 行）展开时明细底部有留白（固定展开高度）；EXIF 丰富场景用临时注入完整 EXIF 的测试图（未入库）而非真实 Z6II 文件。
 
+### 4.21 反馈增量（R30 / ADR-024）L2/L3 验证（2026-12-25 00:08–00:12）
+
+- **背景**：用户 2026-12-25 反馈「当检测到usb连接时，就不能操控wifi连接相关的信息，搜索相机和上次连接就可以置灰」。R25 只在 USB 已连接时隐藏 Wi‑Fi 文案，空闲连接页在 `usbCameras` 非空时仍可点「搜索相机」「上次连接」并触发 Wi‑Fi 扫描。
+- **实现概要（ADR-024）**：连接页 `usbDetected = usbCameras.isNotEmpty()`、`usbOnly = usbConnected || usbDetected`；USB 检测时副标题切 USB-only、搜索相机 Button 禁用、上次连接 OutlinedCard 禁用（图标/「快速连接」文字随 `onSurface 38%` 置灰）、发现的设备卡禁用、引导卡只保留 USB 段；`FailedCard` 对 Wi‑Fi 端点/无端点禁用「重试连接/重新配对/重新搜索」（USB 端点仍可重试）；`MainViewModel` 在 `usbCamera.cameras` 由空变非空时取消 `scanJob`/关闭 mDNS/清空 `autoConnectKey` 并重置 `_discovery = DiscoveryUiState()`，`startScan` 在 `_usbCameras` 非空时直接返回。拔出 USB 后自动恢复（不自动扫描）。
+- **构建与单测（L2/L3）**：`./gradlew :app:clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` **90/90** 通过；`app-debug.apk` **64,002,985** 字节，SHA-256 `890c70a23acb50ada34c1cfd359b02efe78560fb365d459096f37614275184fc`；`lintDebug` 0 errors / 14 warnings / 1 hint。
+- **模拟器视觉/语义核对（L3，临时 stub）**：模拟器无 USB PTP 设备；临时在 `UsbCameraManager.refresh()` 注入 1 个假 `UsbCameraDevice` 条目构建安装（改动未入库，验证后还原并 `clean` 重建，最终 APK 的 dex 中无 stub 字符串）。Pixel_10（Android 17，1080×2424，dark）：
+  - 截图 89：副标题「USB 高速传输 · 原图快传 · 断点续传」；「搜索相机」按钮整体变暗置灰；「上次连接：Z 8 (Mock)」「快速连接」与历史图标一并置灰；「USB 连接相机」描边按钮与「USB 相机」卡片（假设备 `Z 6_2 (USB 检测验证)` → 「USB 连接」）正常可点；引导卡仅显示「USB 有线连接（更快）」+ 三步，无 Wi‑Fi 三步/兼容脚注/扫描状态。
+  - `uiautomator`：搜索相机容器 `clickable=true enabled=false`、上次连接容器 `clickable=true enabled=false`、USB 连接相机 `enabled=true`、USB 相机卡片 `enabled=true`；点击 `(540,485)`（搜索相机）与 `(540,1135)`（上次连接）后页面无任何变化（未开始扫描、未进入连接中）。
+  - 守卫：切到「相机」空态点「去连接相机」（内部调用 `switchTab(CONNECT)` + `startScan(autoConnect=true)`）返回连接页后无扫描进度/状态文本，证明 `startScan` 守卫生效。
+  - 原始节点节选：`logs/feedback13-ui-semantics.txt`。
+- **最终干净 APK 回归（L3）**：卸载/覆盖安装还原后构建（无 stub）：连接页副标题含「Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」、搜索相机/上次连接节点 `clickable=true enabled=true`、Wi‑Fi 三步引导存在（截图 90）；启动仓库 `tools/mock_camera/mock_camera.py --port 15740 --verbose --reset-pairing` 后点「搜索相机」成功连接并进入 6 文件相册（`logs/feedback13-mock.log`）。
+- **局限（L2/L3，不越级）**：模拟器不能接入 USB PTP 相机，置灰视觉与守卫的验证依赖临时本地注入条目（代码未入库）；**真实 USB 相机插入/拔出时的检测时序、置灰/恢复、失败卡 Wi‑Fi 按钮禁用、以及仅充电数据线是否会被 `UsbCameraManager` 误识别为 PTP 设备均未在真机实测（L4）**；失败卡 Wi‑Fi 按钮禁用为代码/编译走查项，未构造截图。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -376,8 +389,11 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 | | **共享元素动画连带周边照片、返回动效不对** | 用户 2026-12-24 反馈；`LocalViewer` 每页都挂 sharedHost，`beyondViewportPageCount=1` 的邻页与网格邻格同 key 匹配 → 打开/返回同时 2–3 个元素动画（慢放宽屏截帧：邻格变空、邻图飞入/飞出）；返回时 `scaleToBounds(Crop)` 以网格方形裁切缩略图 + 12dp 圆角 clip 为进入侧内容再按动画矩形 Crop 缩放 → 中心放大裁切跳变 + 圆角放大；内层 Image `Fit` 非等比矩形留白 | 仅当前页 `page == currentIndex` 传 sharedHost；`sharedBounds` 改 `ResizeMode.RemeasureToBounds`，两侧统一 `Image(ContentScale.Crop)` 完整照片逐帧重测量；网格圆角 clip 保持 12 dp | L2/L3：83/83 测试、lint 0 errors、最终构建 63,986,601 字节（SHA-256 `0fbd87b5…`）、模拟器慢放截帧对比修复前后（截图 80–82、`logs/feedback11-shared-element-trace.txt`，§4.19）；**真实手机观感待 L4** |
 | | **查看器概要信息需点右上角图标查看明细，交互入口分离** | 用户 2026-12-24 反馈「底部显示概要信息，要查看详细信息需要点击右上角的详情图标……可以把概要信息向上滑动拉出详细信息」；原实现底部概要面板 + 顶栏 `Icons.Rounded.Info` 按钮打开独立 `ModalBottomSheet` | 「底部概要 + 右上角入口 + 模态弹层」路径长，弹层无法从底部概要连续形变、概要/操作区无法固定 | ADR-023：新增可展开 `ViewerInfoSheet`（把手/概要/操作区竖直 `draggable`，明细区按进度裁切拉出并可滚，50%/125 dp/s 吸附，展开 300 ms emphasized-decelerate / 收起 250 ms standard，36% 遮罩，展开时返回先收起/锁翻页/暂停视频），移除信息按钮与 `PhotoInfoSheet`；新增 `ViewerInfoPanelMotion` 与 7 项单测 | L2/L3：90/90 测试、lint 0 errors / 14 warnings / 1 hint、最终构建 64,002,985 字节（SHA-256 `1cf901cc…`）、模拟器 E2E（截图 83–88、`logs/feedback12-info-panel-e2e.txt`，§4.20）；**真机手感/观感待 L4** |
 
+| | **检测到 USB 相机时仍可操作 Wi‑Fi 连接入口** | 用户 2026-12-25 反馈「当检测到usb连接时，就不能操控wifi连接相关的信息，搜索相机和上次连接就可以置灰」；空闲连接页在 `usbCameras` 非空时「搜索相机」「上次连接」仍可点，空态「去连接相机」仍会触发 `startScan` | `ConnectScreen` 增加 `usbDetected`/`usbOnly`：副标题 USB-only、搜索相机/上次连接/发现设备禁用置灰（显式主色文字条件化）、引导卡仅 USB 段、失败卡 Wi‑Fi 操作禁用；`MainViewModel` USB 列表空→非空时取消扫描并清空发现状态、`startScan` 守卫；临时 stub 构建 + uiautomator 核对 enabled/clickable 与点击无效，干净 APK 回归 Wi‑Fi 搜索连接 | L2/L3：90/90 测试、lint 0 errors、最终构建 `64,002,985` 字节（SHA-256 `890c70a2…`）、模拟器截图 89–90、`logs/feedback13-*`（§4.21）；真实 USB 相机接入/拔出与失败卡禁用待 L4 |
+
 ## 6. 未验证 / 限制（不得越级声称）
 
+- **反馈增量（R30/ADR-024，2026-12-25）仅有 L2/L3 证据**：`assembleDebug` 64,002,985 字节（SHA-256 `890c70a23acb50ada34c1cfd359b02efe78560fb365d459096f37614275184fc`）、90/90 JVM 测试、lint 0 errors；模拟器无 USB PTP 设备，置灰/守卫通过临时注入假 `UsbCameraDevice` 的本地构建核对（注入改动未入库，截图 89 为临时构建、截图 90 与 `logs/feedback13-mock.log` 为还原后的干净 APK）；**真实 USB 相机插拔检测、置灰/恢复时序、失败卡 Wi‑Fi 操作禁用未实测（L4）**。
 - **交互优化（R29/ADR-023，2026-12-24）仅有 L2/L3 证据**：`assembleDebug` 64,002,985 字节（SHA-256 `1cf901cc3b44186ec0324de6e883495fe09136f8fc27bec8e0a7e5c4a7366250`）、90/90 JVM 测试（新增 `ViewerInfoPanelMotionTest` 7 项）、lint 0 errors / 14 warnings / 1 hint、Pixel_10 模拟器 E2E 与截图 83–88（`logs/feedback12-info-panel-e2e.txt`，§4.20）通过；**真实手机上的上滑/甩动手感、50% 吸附阈值与展开留白观感（含本地短内容底部留白）、小屏/横屏下 360 dp 预留与 600 dp 高度上限未经 L4 确认**；明细区向下拖动收起未实现（需拖把手或概要区）；EXIF 丰富场景使用临时注入完整 EXIF 的测试图而非真实 Z6II 文件。
 
 - **缺陷修复（R28/ADR-022，2026-12-24）仅有 L2/L3 证据**：`assembleDebug` 63,986,601 字节（SHA-256 `0fbd87b52d88ce791272c40fd5bdda40cb08ab951765b362251e72ee73342c3e`）、83/83 JVM 测试、lint 0 errors / 14 warnings / 1 hint、Pixel_10 模拟器慢放截帧对比（截图 80–82、`logs/feedback11-shared-element-trace.txt`，§4.19）通过；**真实手机上的共享元素动效观感/手感与快速连续操作未经 L4 确认**；返回过渡首帧为 512 px 网格缩略图放大，真实高像素照片首帧清晰度与「滑到很远照片返回」无匹配回落待真机观察。
