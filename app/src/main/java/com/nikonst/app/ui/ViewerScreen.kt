@@ -1,13 +1,16 @@
 package com.nikonst.app.ui
 
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +65,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -685,6 +689,7 @@ private fun LocalVideoPage(
     var seeking by remember(uri) { mutableStateOf(false) }
     var ended by remember(uri) { mutableStateOf(false) }
     var playbackError by remember(uri) { mutableStateOf<String?>(null) }
+    val clock = remember(uri) { VideoPlaybackClock() }
 
     DisposableEffect(uri) {
         onDispose {
@@ -697,12 +702,23 @@ private fun LocalVideoPage(
             playing = false
         }
     }
+    // Drive the progress bar every frame from an anchored monotonic clock and re-sync with the
+    // player's real position every 250 ms, so the thumb glides instead of stepping on poll ticks.
     LaunchedEffect(playing, prepared) {
-        while (playing && prepared) {
+        if (!playing || !prepared) return@LaunchedEffect
+        while (playing) {
+            val now = SystemClock.elapsedRealtime()
             if (!seeking) {
-                videoView?.let { positionMs = it.currentPosition.coerceAtLeast(0) }
+                val vv = videoView
+                if (vv != null && clock.shouldPoll(now)) {
+                    clock.sync(vv.currentPosition, now)
+                    clock.markPolled(now)
+                }
+                val cap = if (durationMs > 0) durationMs else Int.MAX_VALUE
+                val next = clock.predictedMs(now).coerceIn(0, cap)
+                if (next != positionMs) positionMs = next
             }
-            delay(200)
+            delay(VIDEO_PROGRESS_TICK_MS)
         }
     }
 
@@ -716,6 +732,7 @@ private fun LocalVideoPage(
                 if (ended || (durationMs > 0 && positionMs >= durationMs - 300)) {
                     vv.seekTo(0)
                     positionMs = 0
+                    clock.reset(0, SystemClock.elapsedRealtime())
                     ended = false
                 }
                 vv.start()
@@ -743,6 +760,8 @@ private fun LocalVideoPage(
                             vv.setOnPreparedListener { mp ->
                                 prepared = true
                                 durationMs = mp.duration.coerceAtLeast(0)
+                                clock.reset(0, SystemClock.elapsedRealtime())
+                                positionMs = 0
                                 if (activeState.value) {
                                     vv.start()
                                     playing = true
@@ -752,6 +771,7 @@ private fun LocalVideoPage(
                                 playing = false
                                 ended = true
                                 positionMs = durationMs
+                                clock.reset(durationMs, SystemClock.elapsedRealtime())
                             }
                             vv.setOnErrorListener { _, _, _ ->
                                 playbackError = "无法播放该视频"
@@ -799,57 +819,147 @@ private fun LocalVideoPage(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             if (prepared && playbackError == null) {
-                Row(
-                    Modifier.width(fitWidth),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = togglePlayback, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playing) "暂停" else "播放",
-                            tint = Color.White,
-                        )
-                    }
-                    Text(
-                        formatVideoTime(positionMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.9f),
-                    )
-                    Slider(
-                        value = positionMs.coerceIn(0, durationMs.coerceAtLeast(1)).toFloat(),
-                        onValueChange = {
-                            seeking = true
-                            positionMs = it.roundToInt()
-                        },
-                        onValueChangeFinished = {
-                            seeking = false
-                            val target = positionMs
-                            videoView?.seekTo(target)
-                            if (ended && target < durationMs) ended = false
-                        },
-                        valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                            activeTickColor = Color.Transparent,
-                            inactiveTickColor = Color.Transparent,
-                        ),
-                    )
-                    Text(
-                        formatVideoTime(durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.9f),
-                    )
-                }
+                VideoPlaybackControls(
+                    playing = playing,
+                    ended = ended,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onTogglePlayback = togglePlayback,
+                    onSeek = {
+                        seeking = true
+                        positionMs = it
+                    },
+                    onSeekFinished = {
+                        // Read positionMs from state here (never from a captured parameter) so a tap on the
+                        // track seeks to the freshly updated value even before recomposition runs.
+                        val target = positionMs
+                        seeking = false
+                        clock.reset(target, SystemClock.elapsedRealtime())
+                        videoView?.seekTo(target)
+                        if (ended && target < durationMs) ended = false
+                    },
+                    modifier = Modifier.width(fitWidth),
+                )
             }
         }
     }
+}
+
+private const val VIDEO_PROGRESS_TICK_MS = 16L
+
+@Composable
+private fun VideoPlaybackControls(
+    playing: Boolean,
+    ended: Boolean,
+    positionMs: Int,
+    durationMs: Int,
+    onTogglePlayback: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onSeekFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onTogglePlayback, modifier = Modifier.size(36.dp)) {
+            Icon(
+                when {
+                    ended -> Icons.Rounded.Replay
+                    playing -> Icons.Rounded.Pause
+                    else -> Icons.Rounded.PlayArrow
+                },
+                contentDescription = when {
+                    ended -> "重新播放"
+                    playing -> "暂停"
+                    else -> "播放"
+                },
+                tint = AppOverlays.onOverlay,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(2.dp))
+        VideoTimeLabel(formatVideoTime(positionMs), alignEnd = true)
+        VideoProgressSlider(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            onSeek = onSeek,
+            onSeekFinished = onSeekFinished,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 2.dp),
+        )
+        VideoTimeLabel(formatVideoTime(durationMs), alignEnd = false)
+    }
+}
+
+@Composable
+private fun VideoTimeLabel(text: String, alignEnd: Boolean) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        color = AppOverlays.onOverlay.copy(alpha = 0.92f),
+        maxLines = 1,
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.widthIn(min = 34.dp),
+    )
+}
+
+/** Slim video scrubber: 3 dp track and a 12 dp dot thumb (scales up slightly while dragging). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoProgressSlider(
+    positionMs: Int,
+    durationMs: Int,
+    onSeek: (Int) -> Unit,
+    onSeekFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = AppOverlays.onOverlay.copy(alpha = 0.24f)
+    val safeDuration = durationMs.coerceAtLeast(1)
+    Slider(
+        value = positionMs.coerceIn(0, safeDuration).toFloat(),
+        onValueChange = { onSeek(it.roundToInt()) },
+        onValueChangeFinished = { onSeekFinished() },
+        valueRange = 0f..safeDuration.toFloat(),
+        enabled = durationMs > 0,
+        modifier = modifier,
+        thumb = { sliderState ->
+            val scale by animateFloatAsState(
+                targetValue = if (sliderState.isDragging) 1.35f else 1f,
+                animationSpec = tween(durationMillis = AppMotion.Short3, easing = AppMotion.StandardEasing),
+                label = "videoThumbScale",
+            )
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(activeColor, CircleShape),
+            )
+        },
+        track = { sliderState ->
+            val fraction = sliderState.coercedValueAsFraction.coerceIn(0f, 1f)
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+            ) {
+                val centerY = size.height / 2f
+                val stroke = size.height
+                drawLine(inactiveColor, Offset(0f, centerY), Offset(size.width, centerY), strokeWidth = stroke, cap = StrokeCap.Round)
+                if (fraction > 0f) {
+                    val endX = (size.width * fraction).coerceAtLeast(stroke / 2f)
+                    drawLine(activeColor, Offset(0f, centerY), Offset(endX, centerY), strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+            }
+        },
+    )
 }
 
 @Composable
