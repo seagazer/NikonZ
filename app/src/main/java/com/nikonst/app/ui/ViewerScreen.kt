@@ -3,6 +3,7 @@ package com.nikonst.app.ui
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,8 +14,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
@@ -44,7 +49,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -62,16 +66,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -95,6 +99,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -112,6 +117,7 @@ import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -141,10 +147,11 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val images by vm.viewerImages.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
     var zoomed by remember { mutableStateOf(false) }
-    var showInfo by remember { mutableStateOf(false) }
+    val sheetState = rememberViewerInfoSheetState()
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
             zoomed = false
+            sheetState.reset()
             vm.setViewerIndex(page)
         }
     }
@@ -156,18 +163,19 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val task = snapshot.tasks.firstOrNull { it.id == taskId }
     val downloaded = vm.isDownloaded(state.cameraKey, current)
 
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
+        val detailHeight = (maxHeight - 360.dp).coerceIn(180.dp, 600.dp)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 64.dp, bottom = 196.dp),
             beyondViewportPageCount = 1,
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = !zoomed && !sheetState.expanded,
             key = { page -> items[page].let { "${it.handle}:${it.size}" } },
         ) { page ->
             val media = items[page]
@@ -200,6 +208,8 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             )
         }
 
+        InfoSheetScrim(sheetState, Modifier.fillMaxSize())
+
         Row(
             Modifier
                 .align(Alignment.TopCenter)
@@ -225,60 +235,26 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
                     color = AppOverlays.onOverlayMuted,
                 )
             }
-            IconButton(onClick = { showInfo = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = AppOverlays.onOverlay)
-            }
         }
 
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            shape = AppShapes.viewerSheet,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 18.dp, bottom = 16.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        current.fileName,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(formatBytes(current.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.height(8.dp))
-                InfoPills(
-                    listOfNotNull(
-                        when (current.kind) {
-                            MediaKind.RAW -> "RAW 原片"
-                            MediaKind.VIDEO -> "视频"
-                            MediaKind.OTHER -> "文件"
-                            MediaKind.PHOTO -> "JPEG 照片"
-                        },
-                        formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
-                        formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-                    )
-                )
-                Spacer(Modifier.height(14.dp))
-                CameraViewerActions(vm, current, task, downloaded)
-            }
-        }
-    }
-
-    if (showInfo) {
-        PhotoInfoSheet(
-            onDismiss = { showInfo = false },
+        ViewerInfoSheet(
+            state = sheetState,
+            detailHeight = detailHeight,
+            title = current.fileName,
+            sizeLabel = formatBytes(current.size),
+            pills = listOfNotNull(
+                when (current.kind) {
+                    MediaKind.RAW -> "RAW 原片"
+                    MediaKind.VIDEO -> "视频"
+                    MediaKind.OTHER -> "文件"
+                    MediaKind.PHOTO -> "JPEG 照片"
+                },
+                formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
+                formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
+            ),
             rows = cameraInfoRows(current, currentImage, downloaded),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            actions = { CameraViewerActions(vm, current, task, downloaded) },
         )
     }
 }
@@ -468,11 +444,12 @@ private fun LocalViewer(
     val images by vm.viewerImages.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
     var zoomed by remember { mutableStateOf(false) }
-    var showInfo by remember { mutableStateOf(false) }
+    val sheetState = rememberViewerInfoSheetState()
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
             zoomed = false
+            sheetState.reset()
             vm.setViewerIndex(page)
         }
     }
@@ -481,18 +458,19 @@ private fun LocalViewer(
     val currentKey = vm.localViewerKey(current)
     val currentImage = images[currentKey]
 
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
+        val detailHeight = (maxHeight - 360.dp).coerceIn(180.dp, 600.dp)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 64.dp, bottom = 196.dp),
             beyondViewportPageCount = 1,
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = !zoomed && !sheetState.expanded,
             key = { page -> items[page].let { "${it.id}:${it.size}" } },
         ) { page ->
             val local = items[page]
@@ -501,7 +479,7 @@ private fun LocalViewer(
                     uri = local.uri,
                     videoWidth = local.width,
                     videoHeight = local.height,
-                    active = page == pagerState.currentPage && !showInfo && !confirmDelete,
+                    active = page == pagerState.currentPage && !sheetState.expanded && !confirmDelete,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -540,6 +518,8 @@ private fun LocalViewer(
             )
         }
 
+        InfoSheetScrim(sheetState, Modifier.fillMaxSize())
+
         Row(
             Modifier
                 .align(Alignment.TopCenter)
@@ -565,50 +545,25 @@ private fun LocalViewer(
                     color = AppOverlays.onOverlayMuted,
                 )
             }
-            IconButton(onClick = { showInfo = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "照片信息", tint = AppOverlays.onOverlay)
-            }
         }
 
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            shape = AppShapes.viewerSheet,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 18.dp, bottom = 16.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        current.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(formatBytes(current.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.height(8.dp))
-                InfoPills(
-                    listOfNotNull(
-                        when {
-                            current.isVideo -> "视频"
-                            current.isRaw -> "RAW 原片"
-                            else -> "照片"
-                        },
-                        formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
-                        formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-                    )
-                )
-                Spacer(Modifier.height(14.dp))
+        ViewerInfoSheet(
+            state = sheetState,
+            detailHeight = detailHeight,
+            title = current.displayName,
+            sizeLabel = formatBytes(current.size),
+            pills = listOfNotNull(
+                when {
+                    current.isVideo -> "视频"
+                    current.isRaw -> "RAW 原片"
+                    else -> "照片"
+                },
+                formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
+                formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
+            ),
+            rows = localInfoRows(current, currentImage),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { runCatching { context.startActivity(vm.viewIntentFor(current)) } },
@@ -644,14 +599,7 @@ private fun LocalViewer(
                         Text("删除")
                     }
                 }
-            }
-        }
-    }
-
-    if (showInfo) {
-        PhotoInfoSheet(
-            onDismiss = { showInfo = false },
-            rows = localInfoRows(current, currentImage),
+            },
         )
     }
 
@@ -1222,44 +1170,215 @@ private fun RetryBadge(message: String, onRetry: () -> Unit, modifier: Modifier 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+private class ViewerInfoSheetState(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+    var expanded by mutableStateOf(false)
+        private set
+    private var settleJob: Job? = null
+
+    fun onDragStart() {
+        settleJob?.cancel()
+    }
+
+    fun onDragBy(dragDeltaY: Float, rangePx: Float) {
+        apply(ViewerInfoPanelMotion.progressAfterDrag(progress, dragDeltaY, rangePx))
+    }
+
+    fun onDragStop(velocityY: Float, flingThresholdPx: Float) {
+        settle(ViewerInfoPanelMotion.settleTarget(progress, velocityY, flingThresholdPx))
+    }
+
+    fun collapse() {
+        if (progress > 0f || expanded) settle(0f)
+    }
+
+    fun reset() {
+        settleJob?.cancel()
+        apply(0f)
+    }
+
+    private fun settle(target: Float) {
+        settleJob?.cancel()
+        val from = progress
+        if (from == target) {
+            apply(target)
+            return
+        }
+        settleJob = scope.launch {
+            animate(
+                initialValue = from,
+                targetValue = target,
+                animationSpec = if (target > from) {
+                    tween(durationMillis = AppMotion.Medium2, easing = AppMotion.EmphasizedDecelerateEasing)
+                } else {
+                    tween(durationMillis = AppMotion.Medium1, easing = AppMotion.StandardEasing)
+                },
+            ) { value, _ -> apply(value) }
+        }
+    }
+
+    private fun apply(value: Float) {
+        progress = value
+        expanded = value > 0.001f
+    }
+}
+
 @Composable
-private fun PhotoInfoSheet(onDismiss: () -> Unit, rows: List<Pair<String, String>>) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+private fun rememberViewerInfoSheetState(): ViewerInfoSheetState {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { ViewerInfoSheetState(scope) }
+}
+
+/**
+ * Bottom panel of the viewer: collapsed it shows the summary + actions, dragging it up reveals the
+ * scrollable photo info rows in a clipped strip while the summary stays pinned to the bottom.
+ */
+@Composable
+private fun ViewerInfoSheet(
+    state: ViewerInfoSheetState,
+    detailHeight: Dp,
+    title: String,
+    sizeLabel: String,
+    pills: List<String>,
+    rows: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val rangePx = with(density) { detailHeight.toPx() }
+    val flingThresholdPx = with(density) { ViewerInfoPanelMotion.FLING_THRESHOLD_DP.dp.toPx() }
+    val dragState = rememberDraggableState { delta -> state.onDragBy(delta, rangePx) }
+    val dragModifier = Modifier.draggable(
+        state = dragState,
+        orientation = Orientation.Vertical,
+        onDragStarted = { state.onDragStart() },
+        onDragStopped = { velocity -> state.onDragStop(velocity, flingThresholdPx) },
+    )
+    val scrollState = rememberScrollState()
+    val expanded = state.expanded
+    BackHandler(enabled = expanded) { state.collapse() }
+    LaunchedEffect(expanded) {
+        if (!expanded) scrollState.scrollTo(0)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = AppShapes.viewerSheet,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+                .navigationBarsPadding(),
         ) {
-            Text("照片信息", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(10.dp))
-            rows.forEachIndexed { index, (label, value) ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Row(
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .then(dragModifier)
+                    .padding(top = 8.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
+                        .size(width = 32.dp, height = 4.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), AppShapes.pill),
+                )
+            }
+            InfoDetailsReveal(state, detailHeight, rows, scrollState)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(dragModifier)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 6.dp, bottom = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(88.dp),
-                    )
-                    Text(
-                        value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text(sizeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
+                Spacer(Modifier.height(8.dp))
+                InfoPills(pills)
+                Spacer(Modifier.height(14.dp))
+                actions()
             }
         }
     }
+}
+
+@Composable
+private fun InfoDetailsReveal(
+    state: ViewerInfoSheetState,
+    fullHeight: Dp,
+    rows: List<Pair<String, String>>,
+    scrollState: ScrollState,
+) {
+    val progress = state.progress
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(fullHeight * progress)
+            .clipToBounds(),
+    ) {
+        if (progress > 0f) {
+            PhotoInfoRows(rows, scrollState, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun PhotoInfoRows(
+    rows: List<Pair<String, String>>,
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .verticalScroll(scrollState)
+            .padding(horizontal = 24.dp),
+    ) {
+        Spacer(Modifier.height(4.dp))
+        Text("照片信息", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(10.dp))
+        rows.forEachIndexed { index, (label, value) ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(88.dp),
+                )
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun InfoSheetScrim(state: ViewerInfoSheetState, modifier: Modifier = Modifier) {
+    val alpha = state.progress * 0.36f
+    Box(modifier.background(Color.Black.copy(alpha = alpha)))
 }
 
 private fun cameraInfoRows(media: CameraMedia, image: ViewerImage?, downloaded: Boolean): List<Pair<String, String>> {
