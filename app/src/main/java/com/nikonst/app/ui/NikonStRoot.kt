@@ -15,7 +15,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,8 +50,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,13 +65,16 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
-import com.nikonst.app.MediaFilter
+import com.nikonst.app.ViewerState
 import com.nikonst.app.connection.CameraState
+import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.protocol.CameraMedia
-import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private const val LOCAL_SHARED_CELL_LINGER_MS = 450L
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -81,18 +86,14 @@ fun NikonStRoot(vm: MainViewModel) {
         ThemeMode.DARK -> true
     }
     NikonStTheme(darkTheme = darkTheme) {
+        // Only navigation-level state is collected at the root. Transfer progress, discovery status, USB
+        // events and live-view frames are collected in the small composables that actually show them so a
+        // high-frequency tick never recomposes the scaffold, the active tab or the other tabs' screens.
         val sessionState by vm.sessionState.collectAsStateWithLifecycle()
         val tab by vm.tab.collectAsStateWithLifecycle()
         val viewer by vm.viewer.collectAsStateWithLifecycle()
-        val discovery by vm.discovery.collectAsStateWithLifecycle()
-        val lastEndpoint by vm.lastEndpoint.collectAsStateWithLifecycle()
-        val transferSnap by vm.transferSnapshot.collectAsStateWithLifecycle()
         val selection by vm.selection.collectAsStateWithLifecycle()
-        val filter by vm.mediaFilter.collectAsStateWithLifecycle()
         val showSettings by vm.showSettings.collectAsStateWithLifecycle()
-        val usbCameras by vm.usbCameras.collectAsStateWithLifecycle()
-        val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
-        val remoteState by vm.remoteState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
         // Hoisted above the viewer/tab switches so both grids keep their scroll position when a
         // full-screen viewer opens and closes (or when switching tabs).
@@ -108,16 +109,7 @@ fun NikonStRoot(vm: MainViewModel) {
             controller.isAppearanceLightNavigationBars = lightBars
         }
 
-        val activity = view.context as? Activity
-        val keepScreenOn = transferSnap.isTransferring || remoteState.liveViewActive || remoteState.recording
-        DisposableEffect(keepScreenOn, activity) {
-            if (keepScreenOn) {
-                activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-            onDispose {
-                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        KeepScreenOnEffect(vm)
 
         LaunchedEffect(Unit) {
             vm.uiMessages.collect { snackbarHostState.showSnackbar(it) }
@@ -127,6 +119,26 @@ fun NikonStRoot(vm: MainViewModel) {
         }
 
         val activeViewer = viewer
+        // Only the grid cell that participates in the local photo container transform carries the shared-bounds
+        // modifier. Attaching it to every cell made each thumbnail record into its own GraphicsLayer every
+        // frame while scrolling; here it is armed on tap and kept briefly for the closing morph.
+        var localSharedCellId by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(activeViewer) {
+            when (val v = activeViewer) {
+                is ViewerState.Local -> localSharedCellId = v.state.current.id
+                is ViewerState.Camera -> localSharedCellId = null
+                null -> {
+                    delay(LOCAL_SHARED_CELL_LINGER_MS)
+                    localSharedCellId = null
+                }
+            }
+        }
+        val openLocalViewer = remember(vm) {
+            { items: List<LocalMedia>, index: Int ->
+                localSharedCellId = items.getOrNull(index)?.id
+                vm.openLocalViewer(items, index)
+            }
+        }
         BackHandler(enabled = activeViewer != null) { vm.closeViewer() }
         BackHandler(enabled = activeViewer == null && tab == MainTab.CAMERA && selection.isNotEmpty()) { vm.clearSelection() }
         BackHandler(enabled = activeViewer == null && tab != MainTab.CONNECT && !(tab == MainTab.CAMERA && selection.isNotEmpty())) {
@@ -160,7 +172,9 @@ fun NikonStRoot(vm: MainViewModel) {
                 label = "viewerSwitch",
             ) { targetViewer ->
                 val visibilityScope = this
-                val photoHost = SharedPhotoHost(this@SharedTransitionLayout, visibilityScope)
+                val photoHost = remember(visibilityScope) {
+                    SharedPhotoHost(this@SharedTransitionLayout, visibilityScope)
+                }
                 if (targetViewer != null) {
                     ViewerScreen(
                         vm = vm,
@@ -177,31 +191,7 @@ fun NikonStRoot(vm: MainViewModel) {
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
-                            val connected = sessionState as? CameraState.Connected
-                            val selectionActive = tab == MainTab.CAMERA && connected != null && selection.isNotEmpty()
-                            AnimatedContent(
-                                targetState = selectionActive,
-                                transitionSpec = {
-                                    (
-                                        fadeIn(tween(AppMotion.Short4)) +
-                                            slideInVertically(
-                                                tween(durationMillis = 260, easing = AppMotion.EmphasizedDecelerateEasing),
-                                            ) { height -> height / 3 }
-                                        ) togetherWith (
-                                        fadeOut(tween(AppMotion.Short2)) +
-                                            slideOutVertically(
-                                                tween(durationMillis = 180, easing = AppMotion.EmphasizedAccelerateEasing),
-                                            ) { height -> height / 3 }
-                                        )
-                                },
-                                label = "bottomBar",
-                            ) { showSelection ->
-                                if (showSelection && connected != null) {
-                                    SelectionBottomBar(vm, connected, filter)
-                                } else {
-                                    AppNavigationBar(tab, transferSnap) { target -> vm.switchTab(target) }
-                                }
-                            }
+                            AppBottomBar(vm, tab, sessionState as? CameraState.Connected)
                         },
                     ) { padding ->
                         // MD3 shared-axis X between bottom-navigation tabs: content slides a short distance in
@@ -228,11 +218,17 @@ fun NikonStRoot(vm: MainViewModel) {
                             label = "tabSwitch",
                         ) { currentTab ->
                             when (currentTab) {
-                                MainTab.CONNECT -> ConnectScreen(vm, sessionState, discovery, lastEndpoint, usbCameras, usbPendingDeviceId)
+                                MainTab.CONNECT -> ConnectScreen(vm, sessionState)
                                 MainTab.CAMERA -> CameraGalleryScreen(vm, sessionState, cameraGridState)
                                 MainTab.REMOTE -> RemoteControlScreen(vm, sessionState)
                                 MainTab.TRANSFER -> TransferScreen(vm)
-                                MainTab.LOCAL -> LocalScreen(vm, localGridState, photoHost = photoHost)
+                                MainTab.LOCAL -> LocalScreen(
+                                    vm = vm,
+                                    gridState = localGridState,
+                                    photoHost = photoHost,
+                                    sharedCellId = localSharedCellId,
+                                    onOpenLocal = openLocalViewer,
+                                )
                             }
                         }
                     }
@@ -248,6 +244,59 @@ fun NikonStRoot(vm: MainViewModel) {
     }
 }
 
+/** Keeps the screen awake while transferring or streaming live view without recomposing anything per tick. */
+@Composable
+private fun KeepScreenOnEffect(vm: MainViewModel) {
+    val transferState = vm.transferSnapshot.collectAsStateWithLifecycle()
+    val remoteState = vm.remoteState.collectAsStateWithLifecycle()
+    val keepScreenOn by remember {
+        derivedStateOf {
+            val snap = transferState.value
+            val remote = remoteState.value
+            snap.isTransferring || remote.liveViewActive || remote.recording
+        }
+    }
+    val view = LocalView.current
+    val activity = view.context as? Activity
+    DisposableEffect(keepScreenOn, activity) {
+        if (keepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+}
+
+@Composable
+private fun AppBottomBar(vm: MainViewModel, tab: MainTab, connected: CameraState.Connected?) {
+    val selection by vm.selection.collectAsStateWithLifecycle()
+    val selectionActive = tab == MainTab.CAMERA && connected != null && selection.isNotEmpty()
+    AnimatedContent(
+        targetState = selectionActive,
+        transitionSpec = {
+            (
+                fadeIn(tween(AppMotion.Short4)) +
+                    slideInVertically(
+                        tween(durationMillis = 260, easing = AppMotion.EmphasizedDecelerateEasing),
+                    ) { height -> height / 3 }
+                ) togetherWith (
+                fadeOut(tween(AppMotion.Short2)) +
+                    slideOutVertically(
+                        tween(durationMillis = 180, easing = AppMotion.EmphasizedAccelerateEasing),
+                    ) { height -> height / 3 }
+                )
+        },
+        label = "bottomBar",
+    ) { showSelection ->
+        if (showSelection && connected != null) {
+            SelectionBottomBar(vm, connected)
+        } else {
+            AppNavigationBar(vm, tab) { target -> vm.switchTab(target) }
+        }
+    }
+}
+
 private data class TabSpec(val tab: MainTab, val label: String, val icon: ImageVector)
 
 private val TABS = listOf(
@@ -259,8 +308,13 @@ private val TABS = listOf(
 )
 
 @Composable
-private fun AppNavigationBar(tab: MainTab, snapshot: TransferSnapshot, onSelect: (MainTab) -> Unit) {
-    val pendingTransfers = snapshot.tasks.count { it.isActive || it.status == TransferStatus.QUEUED }
+private fun AppNavigationBar(vm: MainViewModel, tab: MainTab, onSelect: (MainTab) -> Unit) {
+    val snapshotState = vm.transferSnapshot.collectAsStateWithLifecycle()
+    val pendingTransfers by remember {
+        derivedStateOf {
+            snapshotState.value.tasks.count { it.isActive || it.status == TransferStatus.QUEUED }
+        }
+    }
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         TABS.forEach { spec ->
             NavigationBarItem(
@@ -282,14 +336,23 @@ private fun AppNavigationBar(tab: MainTab, snapshot: TransferSnapshot, onSelect:
 }
 
 @Composable
-private fun SelectionBottomBar(vm: MainViewModel, connected: CameraState.Connected, filter: MediaFilter) {
+private fun SelectionBottomBar(vm: MainViewModel, connected: CameraState.Connected) {
+    val filter by vm.mediaFilter.collectAsStateWithLifecycle()
     val visible: List<CameraMedia> = remember(connected.listing.items, filter) {
         vm.filteredMedia(connected.listing.items, filter)
     }
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
-    val transferSnapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
-    val selectable = remember(visible, localMedia, transferSnapshot) {
-        visible.filterNot { media -> vm.isDownloaded(connected.cameraKey, media) }
+    val snapshotState = vm.transferSnapshot.collectAsStateWithLifecycle()
+    val completedTaskIds by remember {
+        derivedStateOf {
+            snapshotState.value.tasks.asSequence()
+                .filter { it.status == TransferStatus.COMPLETED }
+                .map { it.id }
+                .toSet()
+        }
+    }
+    val selectable = remember(visible, localMedia, completedTaskIds) {
+        visible.filterNot { media -> vm.isDownloaded(connected.cameraKey, media, completedTaskIds) }
     }
     val selection by vm.selection.collectAsStateWithLifecycle()
     val selected = remember(visible, selection) { visible.filter { it.handle in selection } }

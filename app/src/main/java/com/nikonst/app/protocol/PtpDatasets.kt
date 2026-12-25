@@ -472,6 +472,8 @@ fun extractJpeg(bytes: ByteArray): ByteArray? {
     var end = bytes.size - 2
     while (end >= start + 2) {
         if ((bytes[end].toInt() and 0xFF) == 0xFF && (bytes[end + 1].toInt() and 0xFF) == 0xD9) {
+            // Already a standalone JPEG stream: avoid copying the whole preview/thumbnail buffer again.
+            if (start == 0 && end == bytes.size - 2) return bytes
             return bytes.copyOfRange(start, end + 2)
         }
         end--

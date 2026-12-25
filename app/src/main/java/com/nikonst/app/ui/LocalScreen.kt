@@ -1,11 +1,9 @@
 package com.nikonst.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,13 +35,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +55,7 @@ import com.nikonst.app.connection.CameraState
 import com.nikonst.app.data.LocalMedia
 
 private sealed interface LocalEntry {
-    data class Header(val label: String) : LocalEntry
+    data class Header(val label: String, val key: String) : LocalEntry
     data class Cell(val local: LocalMedia, val index: Int) : LocalEntry
 }
 
@@ -66,37 +65,44 @@ fun LocalScreen(
     gridState: LazyGridState,
     modifier: Modifier = Modifier,
     photoHost: SharedPhotoHost? = null,
+    sharedCellId: Long? = null,
+    onOpenLocal: ((List<LocalMedia>, Int) -> Unit)? = null,
 ) {
-    val localMedia by vm.localMedia.collectAsStateWithLifecycle()
+    // Hold the State object without reading its value here: each cell derives its own entry, so one
+    // thumbnail arriving only recomposes that cell instead of the whole screen and grid.
+    val thumbsState = vm.localThumbs.collectAsStateWithLifecycle()
     val loading by vm.localLoading.collectAsStateWithLifecycle()
-    val thumbs by vm.localThumbs.collectAsStateWithLifecycle()
     val sessionState by vm.sessionState.collectAsStateWithLifecycle()
     val thumbEpoch by vm.thumbEpoch.collectAsStateWithLifecycle()
 
+    val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val entries = remember(localMedia) {
         buildList<LocalEntry> {
+            val labeler = DateLabeler()
             var last: String? = null
+            var headerOrdinal = 0
             localMedia.forEachIndexed { index, local ->
-                val label = formatDateLabel(local.dateMillis)
+                val label = labeler.label(local.dateMillis)
                 if (label != last) {
-                    add(LocalEntry.Header(label))
+                    add(LocalEntry.Header(label, "lh:${headerOrdinal++}:$label"))
                     last = label
                 }
                 add(LocalEntry.Cell(local, index))
             }
         }
     }
+    val totalBytes = remember(localMedia) { localMedia.sumOf { it.size } }
 
     Column(modifier.fillMaxSize()) {
         AppTopBar(
             title = "本地照片",
             subtitle = if (localMedia.isNotEmpty()) {
-                "共 ${localMedia.size} 个文件 · ${formatBytes(localMedia.sumOf { it.size })} · 图库/Pictures/NikonST"
+                "共 ${localMedia.size} 个文件 · ${formatBytes(totalBytes)} · 图库/Pictures/NikonST"
             } else {
                 null
             },
             actions = {
-                IconButton(onClick = vm::refreshLocal) {
+                IconButton(onClick = { vm.refreshLocalWithLoading() }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "刷新本地相册")
                 }
             },
@@ -126,14 +132,6 @@ fun LocalScreen(
             return@Column
         }
 
-        AnimatedVisibility(
-            visible = loading,
-            enter = fadeIn(tween(AppMotion.Short3)),
-            exit = fadeOut(tween(AppMotion.Short3)),
-        ) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
         Box(Modifier.fillMaxSize()) {
             LazyVerticalGrid(
                 state = gridState,
@@ -153,10 +151,11 @@ fun LocalScreen(
                     span = { entry -> if (entry is LocalEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                     key = { entry ->
                         when (entry) {
-                            is LocalEntry.Header -> "lh:${entry.label}"
+                            is LocalEntry.Header -> entry.key
                             is LocalEntry.Cell -> "lc:${entry.local.id}"
                         }
                     },
+                    contentType = { entry -> if (entry is LocalEntry.Header) "lh" else "lc" },
                 ) { entry ->
                     when (entry) {
                         is LocalEntry.Header -> {
@@ -173,14 +172,28 @@ fun LocalScreen(
                                 local = entry.local,
                                 index = entry.index,
                                 items = localMedia,
-                                thumb = thumbs[entry.local.id],
+                                thumbsState = thumbsState,
                                 epoch = thumbEpoch,
                                 photoHost = photoHost,
-                                modifier = Modifier.animateItem(),
+                                sharedCellId = sharedCellId,
+                                onOpenLocal = onOpenLocal,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    placementSpec = AppMotion.ItemPlacementSpec,
+                                    fadeOutSpec = null,
+                                ),
                             )
                         }
                     }
                 }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = loading,
+                enter = fadeIn(tween(AppMotion.Short3)),
+                exit = fadeOut(tween(AppMotion.Short3)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             AutoHideScrollbar(
                 state = gridState,
@@ -200,41 +213,40 @@ private fun LocalCell(
     local: LocalMedia,
     index: Int,
     items: List<LocalMedia>,
-    thumb: ImageBitmap?,
+    thumbsState: State<Map<Long, ImageBitmap>>,
     epoch: Int,
     photoHost: SharedPhotoHost?,
+    sharedCellId: Long?,
+    onOpenLocal: ((List<LocalMedia>, Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val thumb by remember(local.id) { derivedStateOf { thumbsState.value[local.id] } }
+    val sharedKey = remember(local.id) { localPhotoSharedKey(local.id) }
+    // sharedBounds records the content into a GraphicsLayer on every draw; only arm it for the cell that is
+    // actually morphing into/out of the viewer, never for all visible grid cells during normal scrolling.
+    val sharedActive = photoHost != null && !local.isVideo && local.id == sharedCellId
     LaunchedEffect(local.id, epoch) { vm.requestLocalThumb(local) }
     Box(
         modifier
             .aspectRatio(1f)
             .clip(AppShapes.cell)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Image, onClickLabel = "查看 ${local.displayName}") { vm.openLocalViewer(items, index) }
+            .clickable(role = Role.Image, onClickLabel = "查看 ${local.displayName}") {
+                if (onOpenLocal != null) onOpenLocal(items, index) else vm.openLocalViewer(items, index)
+            }
             .semantics { contentDescription = "本地照片 ${local.displayName}" },
     ) {
-        Crossfade(
-            targetState = thumb,
-            animationSpec = tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardEasing),
-            label = "localThumb",
-        ) { bitmap ->
-            if (bitmap != null) {
-                // Decoded thumbnails keep the photo's true aspect ratio; Crop fills the square cell edge to edge
-                // (no letterboxing / black bars). The shared-bounds modifier morphs this photo into the viewer.
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = local.displayName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .sharedPhotoBounds(
-                            host = if (local.isVideo) null else photoHost,
-                            key = localPhotoSharedKey(local.id),
-                        )
-                        .clip(AppShapes.cell),
-                )
-            } else {
+        // Decoded thumbnails keep the photo's true aspect ratio; Crop fills the square cell edge to edge
+        // (no letterboxing / black bars). The shared-bounds modifier morphs this photo into the viewer.
+        FadeInThumbnail(
+            bitmap = thumb,
+            modifier = Modifier
+                .fillMaxSize()
+                .sharedPhotoBounds(
+                    host = if (sharedActive) photoHost else null,
+                    key = sharedKey,
+                ),
+            placeholder = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Rounded.Image,
@@ -243,8 +255,8 @@ private fun LocalCell(
                         modifier = Modifier.size(34.dp),
                     )
                 }
-            }
-        }
+            },
+        )
         if (local.isVideo) {
             Surface(
                 shape = AppShapes.badge,

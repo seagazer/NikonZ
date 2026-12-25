@@ -32,33 +32,53 @@ fun formatEta(seconds: Double): String {
     return if (s < 60) "$s 秒" else "${s / 60} 分 ${s % 60} 秒"
 }
 
-fun formatDateLabel(millis: Long?): String {
-    if (millis == null || millis <= 0) return "未知日期"
-    val cal = Calendar.getInstance()
-    cal.timeInMillis = millis
-    val now = Calendar.getInstance()
-    val sameYear = cal.get(Calendar.YEAR) == now.get(Calendar.YEAR)
-    val sameDay = sameYear && cal.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
-    val yesterday = now.clone() as Calendar
-    yesterday.add(Calendar.DAY_OF_YEAR, -1)
-    val isYesterday = cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
-        cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)
-    return when {
-        sameDay -> "今天"
-        isYesterday -> "昨天"
-        sameYear -> SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(millis))
-        else -> SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(millis))
+private val monthDayDateFormat = ThreadLocal.withInitial { SimpleDateFormat("M月d日 EEEE", Locale.CHINA) }
+private val fullDateFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy年M月d日", Locale.CHINA) }
+private val dateTimeFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
+private val memoryShortFormat = ThreadLocal.withInitial { SimpleDateFormat("M月d日 HH:mm", Locale.CHINA) }
+
+/**
+ * Reusable date-group labeler for photo grids. Keeps "today"/"yesterday" keys and reuses one Calendar plus
+ * a one-day label cache, so grouping a thousand-file gallery costs a single Calendar allocation instead of
+ * three Calendars and a SimpleDateFormat per item.
+ */
+class DateLabeler(private val nowMillis: Long = System.currentTimeMillis()) {
+    private val cal = Calendar.getInstance()
+    private val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    private val yesterdayCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    private var cachedYear = Int.MIN_VALUE
+    private var cachedDay = Int.MIN_VALUE
+    private var cachedLabel: String? = null
+
+    fun label(millis: Long?): String {
+        if (millis == null || millis <= 0) return "未知日期"
+        cal.timeInMillis = millis
+        val year = cal.get(Calendar.YEAR)
+        val day = cal.get(Calendar.DAY_OF_YEAR)
+        if (year == cachedYear && day == cachedDay) cachedLabel?.let { return it }
+        val label = when {
+            year == nowCal.get(Calendar.YEAR) && day == nowCal.get(Calendar.DAY_OF_YEAR) -> "今天"
+            year == yesterdayCal.get(Calendar.YEAR) && day == yesterdayCal.get(Calendar.DAY_OF_YEAR) -> "昨天"
+            year == nowCal.get(Calendar.YEAR) -> monthDayDateFormat.get()!!.format(Date(millis))
+            else -> fullDateFormat.get()!!.format(Date(millis))
+        }
+        cachedYear = year
+        cachedDay = day
+        cachedLabel = label
+        return label
     }
 }
 
+fun formatDateLabel(millis: Long?): String = DateLabeler().label(millis)
+
 fun formatDateTime(millis: Long?): String {
     if (millis == null || millis <= 0) return "时间未知"
-    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(millis))
+    return dateTimeFormat.get()!!.format(Date(millis))
 }
 
 fun formatMemoryShort(millis: Long?): String {
     if (millis == null || millis <= 0) return "未知时间"
-    return SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(millis))
+    return memoryShortFormat.get()!!.format(Date(millis))
 }
 
 fun formatDimensions(width: Int, height: Int): String = if (width > 0 && height > 0) "$width × $height" else ""

@@ -51,11 +51,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikonst.app.DiscoveryUiState
 import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
@@ -70,12 +72,14 @@ import com.nikonst.app.usb.UsbCameraDevice
 fun ConnectScreen(
     vm: MainViewModel,
     state: CameraState,
-    discovery: DiscoveryUiState,
-    lastEndpoint: CameraEndpoint?,
-    usbCameras: List<UsbCameraDevice>,
-    usbPendingDeviceId: Int?,
     modifier: Modifier = Modifier,
 ) {
+    // Discovery / USB hot-plug state is collected here rather than at the navigation root so scan status
+    // ticks and USB broadcasts only recompose the connect page while it is visible.
+    val discovery by vm.discovery.collectAsStateWithLifecycle()
+    val lastEndpoint by vm.lastEndpoint.collectAsStateWithLifecycle()
+    val usbCameras by vm.usbCameras.collectAsStateWithLifecycle()
+    val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
     val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
     val usbDetected = usbCameras.isNotEmpty()
     val usbOnly = usbConnected || usbDetected
@@ -205,12 +209,13 @@ fun ConnectScreen(
                     }
                 }
 
-                if (lastEndpoint != null && discovery.found.none { it.host == lastEndpoint.host && it.port == lastEndpoint.port }) {
+                val last = lastEndpoint
+                if (last != null && discovery.found.none { it.host == last.host && it.port == last.port }) {
                     Spacer(Modifier.height(AppDimens.ItemGap))
                     val lastEnabled = !busy && !usbDetected
                     val lastAccent = if (lastEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     OutlinedCard(
-                        onClick = { vm.connectFound(lastEndpoint) },
+                        onClick = { vm.connectFound(last) },
                         enabled = lastEnabled,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -231,7 +236,7 @@ fun ConnectScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "上次连接：${lastEndpoint.displayName ?: "相机"}",
+                                "上次连接：${last.displayName ?: "相机"}",
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

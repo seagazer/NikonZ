@@ -13,23 +13,53 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** Two-level (memory LRU + disk) camera thumbnail cache; local thumbnails use the memory LRU only. */
+/**
+ * Two-level (memory LRU + disk) camera thumbnail cache; local thumbnails use the memory LRU only.
+ *
+ * The memory caches are the single source of truth for the UI thumbnail maps: [onCameraEvicted] /
+ * [onLocalEvicted] fire when an entry leaves the LRU so callers can drop the matching map key instead of
+ * pinning evicted bitmaps in a second, larger map.
+ */
 class ThumbnailStore(private val context: Context) {
     private val thumbDir = File(context.cacheDir, "camera_thumbs_v1").apply { mkdirs() }
 
-    private val thumbMemory = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    @Volatile var onCameraEvicted: ((String) -> Unit)? = null
+    @Volatile var onLocalEvicted: ((Long) -> Unit)? = null
+
+    private val thumbMemory = object : LruCache<String, ImageBitmap>(CAMERA_MEMORY_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = bytesOf(value)
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: ImageBitmap, newValue: ImageBitmap?) {
+            if (evicted && newValue == null) onCameraEvicted?.invoke(key)
+        }
     }
-    private val localMemory = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    private val localMemory = object : LruCache<Long, ImageBitmap>(LOCAL_MEMORY_BYTES) {
+        override fun sizeOf(key: Long, value: ImageBitmap): Int = bytesOf(value)
+        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: ImageBitmap, newValue: ImageBitmap?) {
+            if (evicted && newValue == null) onLocalEvicted?.invoke(key)
+        }
     }
 
     fun getThumb(key: String): ImageBitmap? = thumbMemory.get(key)
-    fun getLocal(key: String): ImageBitmap? = localMemory.get(key)
+    fun getLocal(id: Long): ImageBitmap? = localMemory.get(id)
+
+    fun putLocalThumb(id: Long, bitmap: ImageBitmap) {
+        localMemory.put(id, bitmap)
+    }
+
+    fun removeCamera(key: String) {
+        thumbMemory.remove(key)
+    }
+
+    fun removeLocal(id: Long) {
+        localMemory.remove(id)
+    }
 
     /**
-     * Loads a 360px thumbnail. [orientationFetcher] supplies the EXIF orientation of the camera original (the
-     * camera's large thumbnail has no EXIF); it is cached in a sidecar file next to the disk thumbnail.
+     * Loads a 360px camera thumbnail. [orientationFetcher] supplies the EXIF orientation of the camera original
+     * (the camera's large thumbnail has no EXIF); it is cached in a sidecar file next to the disk thumbnail.
+     * The orientation is resolved before the (larger) thumbnail fetch so a cancelled scroll-away request loses
+     * at most the 32 KB header read. Callers that need the fetched bytes cached even when the requesting cell
+     * scrolls off should run this inside a NonCancellable section.
      */
     suspend fun loadCameraThumb(
         key: String,
@@ -38,29 +68,25 @@ class ThumbnailStore(private val context: Context) {
     ): ImageBitmap? {
         thumbMemory.get(key)?.let { return it }
         val f = diskFile(key)
-        if (f.exists() && f.length() > 0) {
-            val bytes = withContext(Dispatchers.IO) { runCatching { f.readBytes() }.getOrNull() }
-            if (bytes != null && bytes.isNotEmpty()) {
-                val orientation = resolveOrientation(key, orientationFetcher)
-                val bmp = withContext(Dispatchers.IO) { decodeSampled(bytes, 360, orientation) }
-                if (bmp != null) {
-                    thumbMemory.put(key, bmp)
-                    return bmp
-                }
+        val diskBytes = withContext(Dispatchers.IO) {
+            if (f.exists() && f.length() > 0) runCatching { f.readBytes() }.getOrNull() else null
+        }
+        if (diskBytes != null && diskBytes.isNotEmpty()) {
+            val orientation = resolveOrientation(key, orientationFetcher)
+            val bmp = withContext(Dispatchers.Default) { decodeSampled(diskBytes, THUMB_MAX_DIM, orientation) }
+            if (bmp != null) {
+                thumbMemory.put(key, bmp)
+                return bmp
             }
         }
-        val bytes = fetcher() ?: return null
         val orientation = resolveOrientation(key, orientationFetcher)
-        val bmp = withContext(Dispatchers.IO) { decodeSampled(bytes, 360, orientation) } ?: return null
+        val bytes = fetcher() ?: return null
+        val bmp = withContext(Dispatchers.Default) { decodeSampled(bytes, THUMB_MAX_DIM, orientation) } ?: return null
         withContext(Dispatchers.IO) {
             runCatching { f.writeBytes(bytes) }
         }
         thumbMemory.put(key, bmp)
         return bmp
-    }
-
-    fun putLocalThumb(key: String, bitmap: ImageBitmap) {
-        localMemory.put(key, bitmap)
     }
 
     fun clearMemory() {
@@ -77,14 +103,17 @@ class ThumbnailStore(private val context: Context) {
     private suspend fun resolveOrientation(key: String, orientationFetcher: (suspend () -> Int?)?): Int {
         storedOrientation(key)?.let { return it }
         val fetched = orientationFetcher?.invoke()
-        if (fetched != null) saveOrientation(key, fetched)
-        return fetched ?: 1
+        if (fetched != null && fetched in 1..8) {
+            withContext(Dispatchers.IO) { saveOrientation(key, fetched) }
+            return fetched
+        }
+        return 1
     }
 
-    private fun storedOrientation(key: String): Int? {
+    private suspend fun storedOrientation(key: String): Int? = withContext(Dispatchers.IO) {
         val f = File(thumbDir, digest(key) + ".ori")
-        if (!f.exists()) return null
-        return runCatching { f.readText().trim().toIntOrNull()?.takeIf { it in 1..8 } }.getOrNull()
+        if (!f.exists()) return@withContext null
+        runCatching { f.readText().trim().toIntOrNull()?.takeIf { it in 1..8 } }.getOrNull()
     }
 
     private fun saveOrientation(key: String, orientation: Int) {
@@ -92,12 +121,33 @@ class ThumbnailStore(private val context: Context) {
         runCatching { File(thumbDir, digest(key) + ".ori").writeText(orientation.toString()) }
     }
 
-    private fun digest(key: String): String =
-        MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-
     private fun diskFile(key: String): File = File(thumbDir, digest(key) + ".jpg")
 
+    private fun digest(key: String): String {
+        val md = digestLocal.get() ?: MessageDigest.getInstance("SHA-1").also { digestLocal.set(it) }
+        md.reset()
+        val bytes = md.digest(key.toByteArray(Charsets.UTF_8))
+        val hex = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            hex[i * 2] = HEX_DIGITS[v ushr 4]
+            hex[i * 2 + 1] = HEX_DIGITS[v and 0x0F]
+        }
+        return String(hex)
+    }
+
+    private fun bytesOf(value: ImageBitmap): Int = value.width * value.height * 4
+
     companion object {
+        /** Camera thumbnails are decoded from the body's 640 px large thumb down to 360 px. */
+        const val THUMB_MAX_DIM = 360
+
+        private const val CAMERA_MEMORY_BYTES = 16 * 1024 * 1024
+        private const val LOCAL_MEMORY_BYTES = 24 * 1024 * 1024
+
+        private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+        private val digestLocal = ThreadLocal<MessageDigest>()
+
         /** Decodes JPEG bytes down to [maxDim] and applies the EXIF [orientation] (1..8). */
         fun decodeSampled(bytes: ByteArray, maxDim: Int, orientation: Int = 1): ImageBitmap? {
             if (bytes.isEmpty()) return null
@@ -126,6 +176,45 @@ class ThumbnailStore(private val context: Context) {
                 }
                 val bmp: Bitmap = open()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
                 finishDecode(bmp, maxDim, orientation)
+            }.getOrNull()
+        }
+
+        /**
+         * Stream variant when the caller already parsed the bounds (e.g. from the head prefix it read for
+         * EXIF): decodes with a single stream open instead of an extra bounds pass through the provider.
+         */
+        fun decodeSampled(open: () -> InputStream?, maxDim: Int, orientation: Int, sampleSize: Int): ImageBitmap? {
+            return runCatching {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize.coerceAtLeast(1)
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp: Bitmap = open()?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+                finishDecode(bmp, maxDim, orientation)
+            }.getOrNull()
+        }
+
+        /**
+         * Live-view frame decode: power-of-two sampling only, without a second createScaledBitmap copy. At
+         * ~10 fps the extra full-size decode + scale copy would double per-frame allocations and add main
+         * contention; the result is bounded by [maxLongSide] and drawn scaled by the GPU.
+         */
+        fun decodeLiveFrame(bytes: ByteArray, maxLongSide: Int = 2048): ImageBitmap? {
+            if (bytes.isEmpty()) return null
+            return runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                val w = bounds.outWidth
+                val h = bounds.outHeight
+                if (w <= 0 || h <= 0) return null
+                var sample = 1
+                while (maxOf(w, h) / sample > maxLongSide && sample < 16) sample *= 2
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp: Bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+                bmp.asImageBitmap()
             }.getOrNull()
         }
 
@@ -170,13 +259,16 @@ class ThumbnailStore(private val context: Context) {
             var sample = 1
             val rotates = orientation in 2..8
             val available = availableHeap()
+            val maxHeap = Runtime.getRuntime().maxMemory()
+            // Output bitmap plus the rotated copy created during orientation (if any) and headroom scaled to
+            // the device heap so tight devices fall back to a smaller HD decode instead of thrashing GC.
+            val headroom = maxOf(16L * 1024 * 1024, maxHeap / 8)
             while (sample <= 8) {
                 val sw = (w / sample).coerceAtLeast(1)
                 val sh = (h / sample).coerceAtLeast(1)
                 if (maxOf(sw, sh) <= minLongSide * 1.1f) return null
                 val pixels = sw.toLong() * sh
-                // Output bitmap plus the rotated copy created during orientation (if any) and some headroom.
-                val needed = pixels * 4L * (if (rotates) 2 else 1) + 16L * 1024 * 1024
+                val needed = pixels * 4L * (if (rotates) 2 else 1) + headroom
                 if (needed <= available) return sample
                 sample *= 2
             }
@@ -195,7 +287,8 @@ class ThumbnailStore(private val context: Context) {
             return (max - used).coerceAtLeast(0)
         }
 
-        private fun sampleSize(width: Int, height: Int, maxDim: Int): Int {
+        /** Largest power-of-two sample size that keeps the long side at or above [maxDim]. */
+        fun sampleSize(width: Int, height: Int, maxDim: Int): Int {
             var sample = 1
             val longSide = maxOf(width, height)
             while (longSide / (sample * 2) >= maxDim) sample *= 2

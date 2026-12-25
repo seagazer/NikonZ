@@ -475,7 +475,7 @@ class NikonCameraClient(
     }
 
     fun readRange(media: CameraMedia, offset: Long, length: Int, timeoutMs: Int = 15_000): ByteArray? {
-        val out = ByteArrayOutputStream(minOf(length, 256 * 1024))
+        val out = ByteArrayOutputStream(bufferHint(length))
         var res = readRangeInto(media, offset, length, timeoutMs) { b, o, l -> out.write(b, o, l) }
         if (!res.isOk || out.size() == 0) {
             if (mode != AccessMode.DIRECT) {
@@ -496,7 +496,7 @@ class NikonCameraClient(
         onProgress: (Float) -> Unit,
     ): ByteArray? {
         if (offset < 0 || length <= 0) return null
-        val out = ByteArrayOutputStream(minOf(length, 256 * 1024))
+        val out = ByteArrayOutputStream(bufferHint(length))
         var lastStep = -1
         val sink: (ByteArray, Int, Int) -> Unit = { b, o, l ->
             out.write(b, o, l)
@@ -633,7 +633,7 @@ class NikonCameraClient(
     private fun directPartialImage(handle: Long): ByteArray? {
         if (partialImageState == false) return null
         for (type in listOf(0L, 1L)) {
-            val out = ByteArrayOutputStream()
+            val out = ByteArrayOutputStream(64 * 1024)
             var total = -1L
             var failed = false
             while (total < 0 || out.size() < total) {
@@ -765,8 +765,17 @@ class NikonCameraClient(
         maxBytes: Long,
         timeoutMs: Int = 0,
     ): Pair<PtpDataResult, ByteArray> {
-        val out = ByteArrayOutputStream()
+        // Pre-size from the expected payload size: live-view frames (~0.5–1 MB) are fetched ~10 times per second
+        // and would otherwise grow a 32-byte buffer through a dozen array copies on every frame.
+        val hint = when {
+            maxBytes >= 4L * 1024 * 1024 -> 512 * 1024
+            maxBytes > 0 -> maxBytes.toInt().coerceIn(256, 1024 * 1024)
+            else -> 256
+        }
+        val out = ByteArrayOutputStream(hint)
         val res = transport.dataIn(opcode, params, maxBytes, timeoutMs) { b, o, l -> out.write(b, o, l) }
         return res to out.toByteArray()
     }
+
+    private fun bufferHint(length: Int): Int = length.coerceIn(256, 8 * 1024 * 1024)
 }

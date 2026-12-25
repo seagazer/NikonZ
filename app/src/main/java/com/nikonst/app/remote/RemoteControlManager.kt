@@ -30,15 +30,15 @@ import kotlinx.coroutines.withContext
 enum class RemotePhase { IDLE, STARTING, LIVE, ERROR }
 
 /**
- * UI state of the remote-control module. [frame] is the latest decoded live view image; properties mirror
- * the camera's DevicePropDesc values; [focusPoint] is the normalized tap position shown as the AF box until
- * the frame header reports the camera's own focus point, which [cameraAfArea] carries (normalized to the
- * displayed image content).
+ * UI state of the remote-control module. [properties] mirror the camera's DevicePropDesc values;
+ * [focusPoint] is the normalized tap position shown as the AF box until the frame header reports the
+ * camera's own focus point, which [cameraAfArea] carries (normalized to the displayed image content).
+ * Live-view frames are published separately through [liveViewFrameFlow] so a 10 fps frame stream does not
+ * recompose the whole remote screen (dials, shutter row, properties) on every frame.
  */
 data class RemoteUiState(
     val phase: RemotePhase = RemotePhase.IDLE,
     val message: String? = null,
-    val frame: ImageBitmap? = null,
     val properties: List<RemotePropertyState> = emptyList(),
     val propertiesLoading: Boolean = false,
     val propertiesLoaded: Boolean = false,
@@ -70,7 +70,6 @@ class RemoteControlManager(
     private val onToast: (String) -> Unit,
 ) {
     companion object {
-        private const val FRAME_MAX_DIM = 1280
         private const val FRAME_INTERVAL_MS = 90L
         private const val FRAME_EMPTY_DELAY_MS = 120L
         private const val FRAME_BUSY_DELAY_MS = 180L
@@ -82,6 +81,10 @@ class RemoteControlManager(
 
     private val _state = MutableStateFlow(RemoteUiState())
     val state: StateFlow<RemoteUiState> = _state.asStateFlow()
+
+    private val _frame = MutableStateFlow<ImageBitmap?>(null)
+    /** Latest decoded live-view frame; kept out of [state] so frame updates only recompose the viewfinder image. */
+    val frame: StateFlow<ImageBitmap?> = _frame.asStateFlow()
 
     @Volatile private var entered = false
     @Volatile private var generation = 0L
@@ -104,10 +107,10 @@ class RemoteControlManager(
         val cur = _state.value
         if (entered && (cur.phase == RemotePhase.STARTING || cur.phase == RemotePhase.LIVE)) return
         if (isTransferBusy()) {
+            _frame.value = null
             _state.update {
                 it.copy(
                     phase = RemotePhase.IDLE,
-                    frame = null,
                     message = "传输进行中：请先在「传输」页暂停或等待完成后再使用遥控拍摄",
                     capturing = false,
                     focusing = false,
@@ -122,11 +125,11 @@ class RemoteControlManager(
         val gen = ++generation
         lastFrameDomain = null
         liveJob?.cancel()
+        _frame.value = null
         _state.update {
             it.copy(
                 phase = RemotePhase.STARTING,
                 message = "正在开启实时取景…",
-                frame = null,
                 properties = emptyList(),
                 propertiesLoading = false,
                 propertiesLoaded = false,
@@ -149,7 +152,7 @@ class RemoteControlManager(
     /** Leaves the remote tab: stops live view, cancels timers and refreshes the gallery if a photo was taken. */
     fun leave() {
         val prev = _state.value
-        val wasActive = entered || prev.phase != RemotePhase.IDLE || prev.frame != null
+        val wasActive = entered || prev.phase != RemotePhase.IDLE || _frame.value != null
         val wasRecording = prev.recording
         val wasCapturing = prev.capturing
         entered = false
@@ -160,6 +163,7 @@ class RemoteControlManager(
         shutterJob?.cancel(); shutterJob = null
         frameJob?.cancel()
         val previousShutdown = shutdownJob
+        _frame.value = null
         _state.value = RemoteUiState(
             shutterAutoFocus = prev.shutterAutoFocus,
             selfTimerSeconds = prev.selfTimerSeconds,
@@ -187,11 +191,11 @@ class RemoteControlManager(
         frameJob?.cancel()
         shutdownJob = null
         capturedSinceOpen = false
+        _frame.value = null
         _state.update {
             it.copy(
                 phase = RemotePhase.IDLE,
                 message = null,
-                frame = null,
                 properties = emptyList(),
                 propertiesLoading = false,
                 propertiesLoaded = false,
@@ -241,14 +245,15 @@ class RemoteControlManager(
                     lastFrameDomain = res.frame
                     val cameraAf = res.frame.cameraAfArea
                     val bmp = withContext(Dispatchers.Default) {
-                        ThumbnailStore.decodeSampled(res.frame.jpeg, FRAME_MAX_DIM, 1)
+                        // Power-of-two sampling only: no second createScaledBitmap copy per frame.
+                        ThumbnailStore.decodeLiveFrame(res.frame.jpeg)
                     }
                     if (bmp != null && gen == generation && entered) {
-                        _state.update { it.copy(frame = bmp) }
+                        _frame.value = bmp
                     }
                     // Mirror the camera's own AF point from the frame header so the drawn box follows the
                     // camera (nearest AF grid point / subject detection) instead of the raw tap position.
-                    if (cameraAf != null && gen == generation && entered) {
+                    if (cameraAf != null && gen == generation && entered && _state.value.cameraAfArea != cameraAf) {
                         _state.update { it.copy(cameraAfArea = cameraAf) }
                     }
                     delay(FRAME_INTERVAL_MS)

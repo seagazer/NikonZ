@@ -19,8 +19,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal val GridScrollbarWidth = 4.dp
@@ -37,20 +35,19 @@ fun AutoHideScrollbar(state: LazyGridState, modifier: Modifier = Modifier) {
     var active by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         var hideJob: Job? = null
-        snapshotFlow {
-            Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
-        }
-            // The restored scroll position on first composition must not flash the bar.
-            .drop(1)
-            .collect {
+        snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) {
+                hideJob?.cancel()
+                hideJob = null
                 active = true
+            } else if (active) {
                 hideJob?.cancel()
                 hideJob = launch {
-                    snapshotFlow { state.isScrollInProgress }.first { !it }
                     delay(SCROLLBAR_HIDE_DELAY_MS)
                     active = false
                 }
             }
+        }
     }
     val alpha by animateFloatAsState(
         targetValue = if (active) 1f else 0f,

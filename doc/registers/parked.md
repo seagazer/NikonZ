@@ -59,3 +59,10 @@
 - **补充（2026-12-22 反馈第 8 轮）**: 参数 UI 已由行内滚轮重做为 Lumia 风格「参数旋钮横排 + 水平弧形拨盘」（R25/ADR-019，模拟器 + Python mock 验证拖动吸附/点刻度/单次写入/回弹，L3）；真实 Z6II 的 PTP 写入耗时下禁用/回弹/点刻度手感与拒绝回滚按 `real-camera-checklist.md` §9 F8-R4 复测。
 - **补充（2026-12-25 反馈第 11 轮 R31/ADR-025）**: 新增按拍摄模式锁定不可调参数（`ExposureModeRules`：A 锁快门、S 锁光圈、P/AUTO 锁快门+光圈；写入前拦截返回 0x200F 提示）、`opLock` 写入/对焦/拍摄/录像排队、调参期间对焦/快门按钮不禁用不闪灰；仅在 MockNikonCamera/MockUsbPtpCamera/Python mock 与模拟器验证（L3）。真实 Z6II 各模式的实际可写槽位、是否对 EV/ISO/白平衡也报 0x200F、长写入下排队操作体验按 `real-camera-checklist.md` §15 F14-R3/R4/R5 复测并回填 A22/V26。
 - **下一步**: 用真实 Z6II + Xiaomi 14 Pro 按 `doc/validation/real-camera-checklist.md` §8（RC-R1..R9）分别执行 Wi‑Fi AP 与 USB 遥控验收：记录 `adb logcat -s NikonSt:I` 中 `NikonStartLiveView`/`NikonGetDevicePropDesc`/`SetDevicePropValue`/`NikonInitiateCaptureRecInMedia`/`NikonStartMovieRecInCard` 等响应码与耗时、首帧时间与 10 s 帧数、触摸对焦后机身 AF 框位置（重点核对 ADR-018 后 App 对焦框是否与相机帧头回显 AF 区域及机身 AF 框重合；若不重合记录实时取景帧头前 64 字节与下发坐标）、曝光参数滚轮写入/回读一致性、录像是否成功；回填 §4.15、V19 与 P8/B7，并按真机结果调整等待时间/标签映射/录像前置步骤。
+
+## P9 真实手机图库滑动帧率/内存（R32 性能优化）L4 未验证
+
+- **现象**: 用户反馈页面上下滑动明显卡顿（尤其图库列表）；已在模拟器（Pixel_10，host GPU Metal，271 文件本地图库）复现并完成根因修复与 A/B 验证（legacy janky 86.3–89.2%→12.5–26.3%、总帧中位 24.2–24.4→17.0–17.3 ms、UI 5.4→2.8–3.5 ms、RT 11.4–12.0→0.9–1.0 ms、PSS 231.7→160.0–183.8 MB、Native 98.1→52.0–61.3 MB，V27），但尚未在用户真实手机与真实 Z6II 大图（20–40 MB JPEG / 30 MB NEF）上实测帧率、内存峰值与首次快滑解码耗时。
+- **已排除**: 逐格 `sharedBounds` GraphicsLayer、逐格 `Crossfade` 图层、`animateItem` 滚动淡入淡出、整屏重组合、不可取消缩略图队列、主线程 O(N×M)/同步 IO/格式化、关闭查看器位图常驻等根因已定位并修复（ADR-026）；模拟器软件渲染（SwiftShader）会掩盖帧率差异，已用 `-gpu host`（Metal）验证。
+- **影响**: 若真实手机（中低端）或真实大图场景下首次快滑仍卡，可能需本地缩略图磁盘缓存、`ImageDecoder` 原生缩放解码、缩略图 RGB_565（需用户确认画质）或列表预取窗口调优；真机绝对帧率/内存不可由模拟器外推。
+- **下一步**: 用用户手机与真实 Z6II 按 `doc/validation/real-camera-checklist.md` §16（F15-R1..R6）执行：本地图库 ≥500 张（含大 JPEG/NEF）快滑并抓 `adb shell dumpsys gfxinfo com.nikonst.app framestats`、`dumpsys meminfo`；相机相册 50+ 项快滑；本地查看器连续开合 10 次观察 PSS/Native/Graphics 回落；视频/遥控/清缓存回归并回填模板。

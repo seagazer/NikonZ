@@ -94,6 +94,9 @@ class LocalGalleryRepository(private val context: Context) {
                 )
             }
         }
+        // Sort by the effective date (DATE_TAKEN falls back to DATE_MODIFIED when MediaStore has no taken time)
+        // so date-group headers stay contiguous regardless of how the provider ordered zero-taken rows.
+        out.sortWith(compareByDescending<LocalMedia> { it.dateMillis }.thenByDescending { it.id })
         out
     }
 
@@ -189,24 +192,33 @@ class LocalGalleryRepository(private val context: Context) {
      * then center-crops it with `ContentScale.Crop` to fill the cell. MediaStore's own thumbnail is only
      * used for videos or when the source decode fails.
      */
-    suspend fun loadThumbnail(uri: Uri, sizePx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        decodeImageThumb(uri, maxOf(sizePx, 512))?.let { return@withContext it }
+    suspend fun loadThumbnail(uri: Uri, sizePx: Int, mimeType: String = "", isRaw: Boolean = false): ImageBitmap? = withContext(Dispatchers.IO) {
+        decodeImageThumb(uri, maxOf(sizePx, 512), mimeType, isRaw)?.let { return@withContext it }
         runCatching {
             val bmp: Bitmap = resolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
             bmp.asImageBitmap()
         }.getOrNull()
     }
 
-    private fun decodeImageThumb(uri: Uri, maxDim: Int): ImageBitmap? {
-        val mime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
+    private fun decodeImageThumb(uri: Uri, maxDim: Int, mimeType: String, isRaw: Boolean): ImageBitmap? {
+        val mime = mimeType.ifBlank { runCatching { resolver.getType(uri) }.getOrNull().orEmpty() }
         if (mime.startsWith("video/")) return null
+        if (isRaw) {
+            // NEF/TIFF: skip the JPEG bounds attempt and read the larger preview head once.
+            val rawHead = readStream(uri, 0, DirectPreviewParser.PREVIEW_HEAD_BYTES) ?: return null
+            return decodeEmbeddedThumb(uri, rawHead, maxDim)
+        }
         val head = readStream(uri, 0, 128 * 1024) ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching { BitmapFactory.decodeByteArray(head, 0, head.size, bounds) }
         if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-            val exif = ExifReader.read(head).takeIf { it != PhotoExif() }
-            val orientation = exif?.orientation ?: 1
-            return ThumbnailStore.decodeSampled({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, maxDim, orientation)
+            val orientation = ExifReader.orientation(head)
+            // Bounds were already parsed from the head prefix: decode with that sample size in a single stream
+            // open instead of letting BitmapFactory re-read the header through the provider for a bounds pass.
+            val sample = ThumbnailStore.sampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            val open = { runCatching { resolver.openInputStream(uri) }.getOrNull() }
+            return ThumbnailStore.decodeSampled(open, maxDim, orientation, sample)
+                ?: ThumbnailStore.decodeSampled(open, maxDim, orientation)
         }
         // RAW (NEF/TIFF) is not decodable by BitmapFactory: use the largest embedded JPEG preview.
         val rawHead = if (head.size >= DirectPreviewParser.PREVIEW_HEAD_BYTES) {
@@ -214,6 +226,10 @@ class LocalGalleryRepository(private val context: Context) {
         } else {
             readStream(uri, 0, DirectPreviewParser.PREVIEW_HEAD_BYTES) ?: head
         }
+        return decodeEmbeddedThumb(uri, rawHead, maxDim)
+    }
+
+    private fun decodeEmbeddedThumb(uri: Uri, rawHead: ByteArray, maxDim: Int): ImageBitmap? {
         val ranges = DirectPreviewParser.findEmbeddedJpegs(rawHead)
         val pick = ranges.filter { it.first >= 0 && it.last >= it.first }
             .maxByOrNull { it.last - it.first } ?: return null

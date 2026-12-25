@@ -75,6 +75,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,6 +117,7 @@ import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.PhotoExif
 import com.nikonst.app.transfer.TransferEngine
+import com.nikonst.app.transfer.TransferSnapshot
 import com.nikonst.app.transfer.TransferStatus
 import com.nikonst.app.transfer.TransferTask
 import kotlinx.coroutines.CoroutineScope
@@ -142,9 +145,9 @@ fun ViewerScreen(
 private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: Modifier = Modifier) {
     val items = state.items
     if (items.isEmpty()) return
-    val snapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
-    val localMedia by vm.localMedia.collectAsStateWithLifecycle()
-    val images by vm.viewerImages.collectAsStateWithLifecycle()
+    val snapshotState = vm.transferSnapshot.collectAsStateWithLifecycle()
+    val localMediaState = vm.localMedia.collectAsStateWithLifecycle()
+    val imagesState = vm.viewerImages.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
     var zoomed by remember { mutableStateOf(false) }
     val sheetState = rememberViewerInfoSheetState()
@@ -158,10 +161,37 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
     val current = items[currentIndex]
     val currentKey = vm.cameraViewerKey(state.cameraKey, current)
-    val currentImage = images[currentKey]
-    val taskId = TransferEngine.taskId(state.cameraKey, current)
-    val task = snapshot.tasks.firstOrNull { it.id == taskId }
-    val downloaded = vm.isDownloaded(state.cameraKey, current)
+    // Per-key derivation: progress ticks for a prefetched neighbour (or an upgrade of a hidden page) do not
+    // invalidate the viewer root; only this page's ViewerImage change does.
+    val currentImage by remember(currentKey) { derivedStateOf { imagesState.value[currentKey] } }
+    val taskId = remember(state.cameraKey, current) { TransferEngine.taskId(state.cameraKey, current) }
+    val completedTaskIds by remember {
+        derivedStateOf {
+            snapshotState.value.tasks.asSequence()
+                .filter { it.status == TransferStatus.COMPLETED }
+                .map { it.id }
+                .toSet()
+        }
+    }
+    val localMedia = localMediaState.value
+    val downloaded = remember(current, localMedia, completedTaskIds) {
+        vm.localCopyOf(current) != null || taskId in completedTaskIds
+    }
+    val infoRows = remember(current, currentImage?.exif, downloaded) {
+        cameraInfoRows(current, currentImage, downloaded)
+    }
+    val infoPills = remember(current) {
+        listOfNotNull(
+            when (current.kind) {
+                MediaKind.RAW -> "RAW 原片"
+                MediaKind.VIDEO -> "视频"
+                MediaKind.OTHER -> "文件"
+                MediaKind.PHOTO -> "JPEG 照片"
+            },
+            formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
+            formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
+        )
+    }
 
     BoxWithConstraints(
         modifier
@@ -180,7 +210,8 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
         ) { page ->
             val media = items[page]
             val key = vm.cameraViewerKey(state.cameraKey, media)
-            val image = images[key]
+            val pageImage by remember(key) { derivedStateOf { imagesState.value[key] } }
+            val image = pageImage
             ZoomableImage(
                 itemKey = key,
                 bitmap = image?.bitmap,
@@ -242,19 +273,10 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             detailHeight = detailHeight,
             title = current.fileName,
             sizeLabel = formatBytes(current.size),
-            pills = listOfNotNull(
-                when (current.kind) {
-                    MediaKind.RAW -> "RAW 原片"
-                    MediaKind.VIDEO -> "视频"
-                    MediaKind.OTHER -> "文件"
-                    MediaKind.PHOTO -> "JPEG 照片"
-                },
-                formatDateTime(current.captureTimeMillis).takeIf { it != "时间未知" },
-                formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-            ),
-            rows = cameraInfoRows(current, currentImage, downloaded),
+            pills = infoPills,
+            rows = infoRows,
             modifier = Modifier.align(Alignment.BottomCenter),
-            actions = { CameraViewerActions(vm, current, task, downloaded) },
+            actions = { CameraViewerActions(vm, current, taskId, snapshotState, downloaded) },
         )
     }
 }
@@ -263,9 +285,16 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
 private fun CameraViewerActions(
     vm: MainViewModel,
     current: CameraMedia,
-    task: TransferTask?,
+    taskId: String,
+    snapshotState: State<TransferSnapshot>,
     downloaded: Boolean,
 ) {
+    // Task progress lives in its own derivation so 80 ms transfer ticks only recompose the action area,
+    // not the pager, info sheet or histogram.
+    val taskState by remember(taskId) {
+        derivedStateOf { snapshotState.value.tasks.firstOrNull { it.id == taskId } }
+    }
+    val task = taskState
     val actionState = when {
         task != null && (task.isActive || task.status == TransferStatus.QUEUED) -> "active"
         task != null && task.status == TransferStatus.PAUSED && !downloaded -> "paused"
@@ -283,6 +312,9 @@ private fun CameraViewerActions(
         label = "viewerActions",
     ) { state ->
         val t = task
+        // AnimatedContent lays out sibling children on top of each other; the action branches emit
+        // multiple rows/progress/buttons, so they must live in a Column to stack vertically.
+        Column(Modifier.fillMaxWidth()) {
         when (state) {
             "active" -> if (t != null) {
                 val label = when (t.status) {
@@ -427,6 +459,7 @@ private fun CameraViewerActions(
                 }
             }
         }
+        }
     }
 }
 
@@ -441,7 +474,7 @@ private fun LocalViewer(
     val context = LocalContext.current
     val items = state.items
     if (items.isEmpty()) return
-    val images by vm.viewerImages.collectAsStateWithLifecycle()
+    val imagesState = vm.viewerImages.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = state.index.coerceIn(0, items.lastIndex), pageCount = { items.size })
     var zoomed by remember { mutableStateOf(false) }
     val sheetState = rememberViewerInfoSheetState()
@@ -456,7 +489,19 @@ private fun LocalViewer(
     val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
     val current = items[currentIndex]
     val currentKey = vm.localViewerKey(current)
-    val currentImage = images[currentKey]
+    val currentImage by remember(currentKey) { derivedStateOf { imagesState.value[currentKey] } }
+    val infoRows = remember(current, currentImage?.exif) { localInfoRows(current, currentImage) }
+    val infoPills = remember(current) {
+        listOfNotNull(
+            when {
+                current.isVideo -> "视频"
+                current.isRaw -> "RAW 原片"
+                else -> "照片"
+            },
+            formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
+            formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
+        )
+    }
 
     BoxWithConstraints(
         modifier
@@ -484,7 +529,8 @@ private fun LocalViewer(
                 )
             } else {
                 val key = vm.localViewerKey(local)
-                val image = images[key]
+                val localImage by remember(key) { derivedStateOf { imagesState.value[key] } }
+                val image = localImage
                 ZoomableImage(
                     itemKey = key,
                     bitmap = image?.bitmap,
@@ -552,16 +598,8 @@ private fun LocalViewer(
             detailHeight = detailHeight,
             title = current.displayName,
             sizeLabel = formatBytes(current.size),
-            pills = listOfNotNull(
-                when {
-                    current.isVideo -> "视频"
-                    current.isRaw -> "RAW 原片"
-                    else -> "照片"
-                },
-                formatDateTime(current.dateMillis).takeIf { it != "时间未知" },
-                formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
-            ),
-            rows = localInfoRows(current, currentImage),
+            pills = infoPills,
+            rows = infoRows,
             modifier = Modifier.align(Alignment.BottomCenter),
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -636,7 +674,9 @@ private fun LocalVideoPage(
     var prepared by remember(uri) { mutableStateOf(false) }
     var playing by remember(uri) { mutableStateOf(false) }
     var durationMs by remember(uri) { mutableIntStateOf(0) }
-    var positionMs by remember(uri) { mutableIntStateOf(0) }
+    // Held as a State object and read only inside the time label and scrubber: a 16 ms progress tick
+    // recomposes those two leaves instead of the whole video page (BoxWithConstraints, AndroidView, overlays).
+    val positionState = remember(uri) { mutableIntStateOf(0) }
     var seeking by remember(uri) { mutableStateOf(false) }
     var ended by remember(uri) { mutableStateOf(false) }
     var playbackError by remember(uri) { mutableStateOf<String?>(null) }
@@ -667,7 +707,7 @@ private fun LocalVideoPage(
                 }
                 val cap = if (durationMs > 0) durationMs else Int.MAX_VALUE
                 val next = clock.predictedMs(now).coerceIn(0, cap)
-                if (next != positionMs) positionMs = next
+                if (next != positionState.intValue) positionState.intValue = next
             }
             delay(VIDEO_PROGRESS_TICK_MS)
         }
@@ -680,9 +720,9 @@ private fun LocalVideoPage(
                 vv.pause()
                 playing = false
             } else {
-                if (ended || (durationMs > 0 && positionMs >= durationMs - 300)) {
+                if (ended || (durationMs > 0 && positionState.intValue >= durationMs - 300)) {
                     vv.seekTo(0)
-                    positionMs = 0
+                    positionState.intValue = 0
                     clock.reset(0, SystemClock.elapsedRealtime())
                     ended = false
                 }
@@ -712,7 +752,7 @@ private fun LocalVideoPage(
                                 prepared = true
                                 durationMs = mp.duration.coerceAtLeast(0)
                                 clock.reset(0, SystemClock.elapsedRealtime())
-                                positionMs = 0
+                                positionState.intValue = 0
                                 if (activeState.value) {
                                     vv.start()
                                     playing = true
@@ -721,7 +761,7 @@ private fun LocalVideoPage(
                             vv.setOnCompletionListener {
                                 playing = false
                                 ended = true
-                                positionMs = durationMs
+                                positionState.intValue = durationMs
                                 clock.reset(durationMs, SystemClock.elapsedRealtime())
                             }
                             vv.setOnErrorListener { _, _, _ ->
@@ -775,17 +815,17 @@ private fun LocalVideoPage(
                 VideoPlaybackControls(
                     playing = playing,
                     ended = ended,
-                    positionMs = positionMs,
+                    positionState = positionState,
                     durationMs = durationMs,
                     onTogglePlayback = togglePlayback,
                     onSeek = {
                         seeking = true
-                        positionMs = it
+                        positionState.intValue = it
                     },
                     onSeekFinished = {
-                        // Read positionMs from state here (never from a captured parameter) so a tap on the
+                        // Read the state here (never from a captured parameter) so a tap on the
                         // track seeks to the freshly updated value even before recomposition runs.
-                        val target = positionMs
+                        val target = positionState.intValue
                         seeking = false
                         clock.reset(target, SystemClock.elapsedRealtime())
                         videoView?.seekTo(target)
@@ -804,7 +844,7 @@ private const val VIDEO_PROGRESS_TICK_MS = 16L
 private fun VideoPlaybackControls(
     playing: Boolean,
     ended: Boolean,
-    positionMs: Int,
+    positionState: State<Int>,
     durationMs: Int,
     onTogglePlayback: () -> Unit,
     onSeek: (Int) -> Unit,
@@ -832,9 +872,9 @@ private fun VideoPlaybackControls(
             )
         }
         Spacer(Modifier.width(2.dp))
-        VideoTimeLabel(formatVideoTime(positionMs), alignEnd = true)
+        PositionTimeLabel(positionState, alignEnd = true)
         VideoProgressSlider(
-            positionMs = positionMs,
+            positionState = positionState,
             durationMs = durationMs,
             onSeek = onSeek,
             onSeekFinished = onSeekFinished,
@@ -844,6 +884,12 @@ private fun VideoPlaybackControls(
         )
         VideoTimeLabel(formatVideoTime(durationMs), alignEnd = false)
     }
+}
+
+/** Reads the per-tick playback clock only here so the surrounding controls row stays stable. */
+@Composable
+private fun PositionTimeLabel(positionState: State<Int>, alignEnd: Boolean) {
+    VideoTimeLabel(formatVideoTime(positionState.value), alignEnd = alignEnd)
 }
 
 @Composable
@@ -862,7 +908,7 @@ private fun VideoTimeLabel(text: String, alignEnd: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoProgressSlider(
-    positionMs: Int,
+    positionState: State<Int>,
     durationMs: Int,
     onSeek: (Int) -> Unit,
     onSeekFinished: () -> Unit,
@@ -871,6 +917,7 @@ private fun VideoProgressSlider(
     val activeColor = MaterialTheme.colorScheme.primary
     val inactiveColor = AppOverlays.onOverlay.copy(alpha = 0.24f)
     val safeDuration = durationMs.coerceAtLeast(1)
+    val positionMs = positionState.value
     Slider(
         value = positionMs.coerceIn(0, safeDuration).toFloat(),
         onValueChange = { onSeek(it.roundToInt()) },

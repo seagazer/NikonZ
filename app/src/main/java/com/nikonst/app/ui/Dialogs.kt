@@ -46,9 +46,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +72,7 @@ import com.nikonst.app.connection.CameraState
 import com.nikonst.app.data.LocalGalleryRepository
 import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.protocol.PairingPrompt
+import kotlinx.coroutines.launch
 
 @Composable
 fun PairingDialog(vm: MainViewModel, state: CameraState) {
@@ -248,7 +251,10 @@ fun SettingsSheet(vm: MainViewModel) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
-    var cacheBytes by remember { mutableStateOf(vm.thumbCacheBytes()) }
+    val scope = rememberCoroutineScope()
+    // Cache size and cache clearing touch the filesystem: keep them off the main thread.
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(Unit) { cacheBytes = vm.thumbCacheBytes() }
 
     ModalBottomSheet(
         onDismissRequest = vm::closeSettings,
@@ -298,13 +304,15 @@ fun SettingsSheet(vm: MainViewModel) {
             )
             ListItem(
                 headlineContent = { Text("缓存管理") },
-                supportingContent = { Text("缩略图缓存已占用 ${formatBytes(cacheBytes)}") },
+                supportingContent = { Text("缩略图缓存已占用 ${cacheBytes?.let(::formatBytes) ?: "…"}") },
                 leadingContent = { Icon(Icons.Rounded.CleaningServices, contentDescription = null) },
                 trailingContent = {
                     FilledTonalButton(
                         onClick = {
-                            vm.clearThumbCache()
-                            cacheBytes = vm.thumbCacheBytes()
+                            scope.launch {
+                                vm.clearThumbCache()
+                                cacheBytes = vm.thumbCacheBytes()
+                            }
                         },
                     ) { Text("清理") }
                 },

@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -83,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -125,6 +127,8 @@ import kotlin.math.sin
 @Composable
 fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifier = Modifier) {
     val remote by vm.remoteState.collectAsStateWithLifecycle()
+    // Live-view frames are held in their own State so 10 fps frame updates do not recompose this screen.
+    val frameState = vm.remoteFrame.collectAsStateWithLifecycle()
 
     if (state !is CameraState.Connected) {
         Column(modifier.fillMaxSize()) {
@@ -165,7 +169,7 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
         ) {
-            ViewfinderCard(vm, remote)
+            ViewfinderCard(vm, remote, frameState)
             Spacer(Modifier.height(14.dp))
             RemoteShutterRow(vm, remote)
             Spacer(Modifier.height(10.dp))
@@ -177,7 +181,7 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
 }
 
 @Composable
-private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
+private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState, frameState: State<ImageBitmap?>) {
     val live = remote.phase == RemotePhase.LIVE
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -188,38 +192,25 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
             .aspectRatio(1.5f),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val frame = remote.frame
             val boxW = constraints.maxWidth.toFloat()
             val boxH = constraints.maxHeight.toFloat()
+            // Only frame dimensions (changing rarely) are read here; the bitmap itself is read inside
+            // LiveFrameImage so the overlays and the rest of the screen skip per-frame recomposition.
+            val frameSize by remember { derivedStateOf { frameState.value?.let { it.width to it.height } } }
             // Displayed image rect under ContentScale.Fit: taps are normalized inside this rect only, so
             // letterbox bars of non-3:2 frames never skew the AF coordinate sent to the camera.
-            val fit = remember(frame?.width, frame?.height, constraints.maxWidth, constraints.maxHeight) {
-                fitRect(boxW, boxH, frame?.width ?: 0, frame?.height ?: 0)
+            val fit = remember(frameSize, constraints.maxWidth, constraints.maxHeight) {
+                fitRect(boxW, boxH, frameSize?.first ?: 0, frameSize?.second ?: 0)
             }
-            if (frame != null) {
-                Image(
-                    bitmap = frame,
-                    contentDescription = "实时取景画面",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(live, remote.capturing, frame.width, frame.height) {
-                            detectTapGestures { offset ->
-                                if (!live || remote.capturing) return@detectTapGestures
-                                val tap = normalizeTap(size.width.toFloat(), size.height.toFloat(), frame.width, frame.height, offset)
-                                if (tap != null) vm.tapRemoteFocus(tap.x, tap.y)
-                            }
-                        },
-                )
-            }
+            LiveFrameImage(vm, frameState, live, remote.capturing)
             // The camera-reported AF area (frame header readback) takes precedence so the drawn box follows
             // where the camera actually focused; the raw tap point is only a fallback for bodies/frames
             // without an AF block.
             val density = LocalDensity.current
             val cameraAf = remote.cameraAfArea
-            if (frame != null && cameraAf != null) {
+            if (frameSize != null && cameraAf != null) {
                 AfBoxOverlay(cameraAf, fit)
-            } else if (frame != null) {
+            } else if (frameSize != null) {
                 remote.focusPoint?.let { pt ->
                     val boxPx = with(density) { 44.dp.toPx() }
                     val centerX = fit.left + pt.x * fit.width
@@ -346,6 +337,32 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState) {
         if (live) "点击实时取景画面可移动对焦点并自动对焦" else "实时取景开启后可遥控快门、对焦与曝光参数",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Draws the latest live-view frame; only this leaf recomposes when a new frame arrives. */
+@Composable
+private fun LiveFrameImage(
+    vm: MainViewModel,
+    frameState: State<ImageBitmap?>,
+    live: Boolean,
+    capturing: Boolean,
+) {
+    val frame = frameState.value
+    if (frame == null) return
+    Image(
+        bitmap = frame,
+        contentDescription = "实时取景画面",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(live, capturing, frame.width, frame.height) {
+                detectTapGestures { offset ->
+                    if (!live || capturing) return@detectTapGestures
+                    val tap = normalizeTap(size.width.toFloat(), size.height.toFloat(), frame.width, frame.height, offset)
+                    if (tap != null) vm.tapRemoteFocus(tap.x, tap.y)
+                }
+            },
     )
 }
 

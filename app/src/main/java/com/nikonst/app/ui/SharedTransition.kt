@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 
 /** Stable shared-element key for a local photo, matching the grid cell with the viewer image. */
@@ -15,6 +16,7 @@ fun localPhotoSharedKey(id: Long): String = "local-photo-$id"
  * the grid cell and the viewer image can participate in the same shared-bounds transition.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
+@Stable
 class SharedPhotoHost(
     val sharedScope: SharedTransitionScope,
     val visibilityScope: AnimatedVisibilityScope,

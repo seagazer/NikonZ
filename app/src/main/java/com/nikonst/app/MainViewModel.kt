@@ -2,18 +2,19 @@ package com.nikonst.app
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nikonst.app.connection.CameraEndpoint
 import com.nikonst.app.connection.CameraSessionManager
 import com.nikonst.app.connection.CameraState
+import com.nikonst.app.data.LocalCopyMatcher
 import com.nikonst.app.data.LocalMedia
 import com.nikonst.app.data.ThemeMode
 import com.nikonst.app.data.ThumbnailStore
 import com.nikonst.app.discovery.LocalSubnet
 import com.nikonst.app.discovery.WifiNetworks
-import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
 import com.nikonst.app.protocol.PairingPrompt
@@ -29,6 +30,7 @@ import com.nikonst.app.usb.UsbCameraDevice
 import com.nikonst.app.usb.UsbCameraEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,6 +104,7 @@ sealed interface ViewerState {
     data class Local(val state: LocalViewerState) : ViewerState
 }
 
+@Stable
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as NikonStApp).container
     val session: CameraSessionManager = container.session
@@ -127,6 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val localLoading: StateFlow<Boolean> = _localLoading.asStateFlow()
     private val _localThumbs = MutableStateFlow<Map<Long, ImageBitmap>>(emptyMap())
     val localThumbs: StateFlow<Map<Long, ImageBitmap>> = _localThumbs.asStateFlow()
+    private val localThumbsFailed: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     private val _cameraThumbs = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val cameraThumbs: StateFlow<Map<String, ImageBitmap>> = _cameraThumbs.asStateFlow()
@@ -177,18 +181,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onToast = { message -> toast(message) },
     )
     val remoteState: StateFlow<RemoteUiState> = remoteControl.state
+    val remoteFrame: StateFlow<ImageBitmap?> = remoteControl.frame
 
     private val thumbSemaphore = Semaphore(2)
     private val localSemaphore = Semaphore(3)
-    private val thumbLoading: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    private val localThumbLoading: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private var scanJob: Job? = null
     private var mdnsClose: Closeable? = null
     private val viewerImageLock = Any()
     private var viewerWanted: List<ViewerTarget> = emptyList()
     private var viewerWorker: Job? = null
+    private var viewerReleaseJob: Job? = null
     private var autoConnectKey: String? = null
     private var pendingNavigateOnConnect = false
+    private var localRefreshJob: Job? = null
+    private var localRefreshSeq = 0
+    private var localCopyIndex: LocalCopyMatcher<LocalMedia>? = null
+    private var localCopyIndexSource: List<LocalMedia>? = null
 
     private data class ViewerTarget(
         val key: String,
@@ -201,9 +209,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val VIEWER_MAX_DIM = 2560
         private const val MAX_VIEWER_IMAGES = 3
         private const val UPGRADE_DWELL_MS = 400L
+        private const val VIEWER_RELEASE_DELAY_MS = 450L
+        private const val LOCAL_THUMB_REQUEST_PX = 360
     }
 
     init {
+        // Keep the observed thumbnail maps in lock-step with the LRU: an evicted bitmap must not stay pinned
+        // in a second map, and Compose readers only observe the keys that actually changed.
+        thumbnails.onLocalEvicted = { id ->
+            _localThumbs.update { old -> if (old.containsKey(id)) old - id else old }
+        }
+        thumbnails.onCameraEvicted = { key ->
+            _cameraThumbs.update { old -> if (old.containsKey(key)) old - key else old }
+        }
         viewModelScope.launch {
             usbCamera.cameras.collect { list ->
                 val hadNone = _usbCameras.value.isEmpty()
@@ -228,26 +246,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            var lastConnectedCameraKey: String? = null
             session.state.collect { state ->
                 if (state is CameraState.Connected) {
-                    cameraThumbsFailed.value = emptySet()
-                    refreshLocal()
+                    val newConnection = lastConnectedCameraKey != state.cameraKey
+                    lastConnectedCameraKey = state.cameraKey
+                    if (newConnection) {
+                        cameraThumbsFailed.value = emptySet()
+                        refreshLocal()
+                    }
                     if (!state.endpoint.isUsb) _lastEndpoint.value = state.endpoint
                     if (pendingNavigateOnConnect) {
                         pendingNavigateOnConnect = false
                         _tab.value = MainTab.CAMERA
                     }
                     val handles = state.listing.items.map { it.handle }.toSet()
-                    _selection.update { sel -> sel.filter { it in handles }.toSet() }
-                    val filtered = state.listing.items.size
-                    if (filtered == 0 && state.listing.mode == AccessMode.UNKNOWN) {
-                        // Nothing to do; UI shows an empty state.
+                    _selection.update { sel ->
+                        val filtered = sel.filter { it in handles }.toSet()
+                        if (filtered.size == sel.size) sel else filtered
                     }
                     // Reconnected while the remote tab is visible: restart live view.
                     if (_tab.value == MainTab.REMOTE && remoteControl.state.value.phase == RemotePhase.IDLE) {
                         remoteControl.enter()
                     }
                 } else {
+                    lastConnectedCameraKey = null
                     _pairingError.value = null
                     if (state !is CameraState.Reconnecting && state !is CameraState.PairingConfirming) {
                         _selection.value = emptySet()
@@ -259,16 +282,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var previousDone = emptySet<String>()
             transfer.snapshot.collect { snap ->
-                val done = snap.tasks.filter { it.status == TransferStatus.COMPLETED }.map { it.id }.toSet()
-                if (done.any { it !in previousDone }) refreshLocal()
+                var newlyDone = false
+                val done = HashSet<String>()
+                for (task in snap.tasks) {
+                    if (task.status == TransferStatus.COMPLETED) {
+                        done.add(task.id)
+                        if (task.id !in previousDone) newlyDone = true
+                    }
+                }
+                if (newlyDone) refreshLocal()
                 previousDone = done
             }
         }
         viewModelScope.launch {
             _localMedia.collect { list ->
                 val connected = session.state.value as? CameraState.Connected ?: return@collect
+                val matcher = localIndex()
                 val downloadedHandles = connected.listing.items
-                    .filter { media -> list.any { matchesMedia(it, media) } }
+                    .asSequence()
+                    .filter { media -> matcher.find(media.size, media.fileName) != null }
                     .map { it.handle }
                     .toSet()
                 if (downloadedHandles.isNotEmpty()) _selection.update { it - downloadedHandles }
@@ -553,14 +585,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshCamera() {
         cameraThumbsFailed.value = emptySet()
+        _thumbEpoch.update { it + 1 }
         viewModelScope.launch { session.refreshMedia() }
     }
-
     // ---------------------------------------------------------------- thumbnails
 
     fun thumbKey(cameraKey: String, media: CameraMedia): String = "$cameraKey|${media.handle}|${media.size}"
 
-    fun requestThumb(media: CameraMedia) {
+    /**
+     * Suspending, composition-scoped camera thumbnail load. Called from the cell's LaunchedEffect so a cell
+     * scrolling off cancels its queued request instead of piling hundreds of PTP fetches onto the serial
+     * camera channel; a fetch that already owns the semaphore finishes (NonCancellable) and caches its bytes.
+     */
+    suspend fun requestThumb(media: CameraMedia) {
         val connected = session.state.value as? CameraState.Connected ?: return
         val key = thumbKey(connected.cameraKey, media)
         if (_cameraThumbs.value.containsKey(key) || cameraThumbsFailed.value.contains(key)) return
@@ -568,67 +605,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putCameraThumb(key, bmp)
             return
         }
-        if (!thumbLoading.add(key)) return
-        viewModelScope.launch {
-            try {
-                val bmp = thumbSemaphore.withPermit {
-                    while (isActive && transfer.snapshot.value.isTransferring) delay(300)
-                    // The camera's 640px large thumbnail has no EXIF; orientation comes from the original's header.
+        thumbSemaphore.withPermit {
+            if (!currentCoroutineContext().isActive) return@withPermit
+            if (_cameraThumbs.value.containsKey(key) || cameraThumbsFailed.value.contains(key)) return@withPermit
+            thumbnails.getThumb(key)?.let { putCameraThumb(key, it); return@withPermit }
+            while (transfer.snapshot.value.isTransferring) delay(300)
+            withContext(NonCancellable) {
+                // The camera's 640px large thumbnail has no EXIF; orientation comes from the original's header.
+                val bmp = runCatching {
                     thumbnails.loadCameraThumb(
                         key = key,
                         orientationFetcher = { session.fetchOrientation(media) },
                         fetcher = { session.fetchThumbnail(media) },
                     )
-                }
+                }.getOrNull()
                 if (bmp != null) {
                     putCameraThumb(key, bmp)
                 } else {
                     cameraThumbsFailed.update { it + key }
                 }
-            } finally {
-                thumbLoading.remove(key)
             }
         }
     }
 
-    fun requestLocalThumb(local: LocalMedia) {
-        if (_localThumbs.value.containsKey(local.id)) return
-        thumbnails.getLocal("localthumb|${local.id}")?.let { bmp ->
-            putLocalThumb(local.id, bmp)
+    /**
+     * Suspending, composition-scoped local thumbnail load with the same cancel-on-scroll-away semantics as
+     * [requestThumb]. Decodes that already started finish and land in the cache so scrolling back is instant.
+     */
+    suspend fun requestLocalThumb(local: LocalMedia) {
+        if (_localThumbs.value.containsKey(local.id) || localThumbsFailed.contains(local.id)) return
+        thumbnails.getLocal(local.id)?.let { bmp ->
+            putLocalThumbMap(local.id, bmp)
             return
         }
-        if (!localThumbLoading.add(local.id)) return
-        viewModelScope.launch {
-            try {
-                val bmp = localSemaphore.withPermit { gallery.loadThumbnail(local.uri, 360) }
+        localSemaphore.withPermit {
+            if (!currentCoroutineContext().isActive) return@withPermit
+            if (_localThumbs.value.containsKey(local.id) || localThumbsFailed.contains(local.id)) return@withPermit
+            thumbnails.getLocal(local.id)?.let { putLocalThumbMap(local.id, it); return@withPermit }
+            withContext(NonCancellable) {
+                val bmp = runCatching {
+                    gallery.loadThumbnail(local.uri, LOCAL_THUMB_REQUEST_PX, local.mimeType, local.isRaw)
+                }.getOrNull()
                 if (bmp != null) {
-                    thumbnails.putLocalThumb("localthumb|${local.id}", bmp)
-                    putLocalThumb(local.id, bmp)
+                    thumbnails.putLocalThumb(local.id, bmp)
+                    putLocalThumbMap(local.id, bmp)
+                } else {
+                    localThumbsFailed.add(local.id)
                 }
-            } finally {
-                localThumbLoading.remove(local.id)
             }
         }
     }
 
     private fun putCameraThumb(key: String, bitmap: ImageBitmap) {
-        _cameraThumbs.update { old -> boundedMap(old, key, bitmap, 60) }
+        // ThumbnailStore.loadCameraThumb already placed the bitmap in its LRU; mirror it into the observed map.
+        _cameraThumbs.update { old -> if (old[key] === bitmap) old else old + (key to bitmap) }
     }
 
-    private fun putLocalThumb(id: Long, bitmap: ImageBitmap) {
-        _localThumbs.update { old -> boundedMap(old, id, bitmap, 60) }
-    }
-
-    private fun <K, V> boundedMap(old: Map<K, V>, key: K, value: V, limit: Int): Map<K, V> {
-        val map = LinkedHashMap<K, V>(old)
-        map.remove(key)
-        map[key] = value
-        val iterator = map.entries.iterator()
-        while (map.size > limit && iterator.hasNext()) {
-            iterator.next()
-            iterator.remove()
-        }
-        return map
+    private fun putLocalThumbMap(id: Long, bitmap: ImageBitmap) {
+        _localThumbs.update { old -> if (old[id] === bitmap) old else old + (id to bitmap) }
     }
 
     // ---------------------------------------------------------------- selection & downloads
@@ -718,7 +752,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun isDownloaded(cameraKey: String, media: CameraMedia): Boolean =
         localCopyOf(media) != null || transfer.isCompleted(TransferEngine.taskId(cameraKey, media))
 
-    fun localCopyOf(media: CameraMedia): LocalMedia? = _localMedia.value.firstOrNull { matchesMedia(it, media) }
+    /** Same check against a caller-held completed-task set (avoids locking TransferEngine per cell). */
+    fun isDownloaded(cameraKey: String, media: CameraMedia, completedTaskIds: Set<String>): Boolean =
+        localCopyOf(media) != null || TransferEngine.taskId(cameraKey, media) in completedTaskIds
+
+    fun localCopyOf(media: CameraMedia): LocalMedia? = localIndex().find(media.size, media.fileName)
+
+    private fun localIndex(): LocalCopyMatcher<LocalMedia> {
+        val list = _localMedia.value
+        if (localCopyIndexSource === list) localCopyIndex?.let { return it }
+        val built = LocalCopyMatcher(list) { it.size to it.displayName }
+        localCopyIndex = built
+        localCopyIndexSource = list
+        return built
+    }
 
     fun matchesMedia(local: LocalMedia, media: CameraMedia): Boolean {
         if (local.size != media.size) return false
@@ -731,14 +778,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- local gallery
 
-    fun refreshLocal() {
-        viewModelScope.launch {
-            _localLoading.value = true
+    /** Silent refresh by default: the full-width progress indicator only appears when the list is empty. */
+    fun refreshLocal() = startLocalRefresh(showLoading = false)
+
+    /** Refresh with the progress indicator (explicit refresh button press). */
+    fun refreshLocalWithLoading() {
+        localThumbsFailed.clear()
+        _thumbEpoch.update { it + 1 }
+        startLocalRefresh(showLoading = true)
+    }
+
+    private fun startLocalRefresh(showLoading: Boolean) {
+        val seq = ++localRefreshSeq
+        localRefreshJob?.cancel()
+        val show = showLoading || _localMedia.value.isEmpty()
+        _localLoading.value = show
+        localRefreshJob = viewModelScope.launch {
             try {
                 val completedBefore = transfer.snapshot.value.tasks.filter { it.status == TransferStatus.COMPLETED }
                 val list = gallery.query()
-                val ids = list.map { it.id }.toSet()
-                val uris = list.map { it.uri.toString() }.toSet()
+                if (seq != localRefreshSeq) return@launch
+                val ids = HashSet<Long>(list.size)
+                val uris = HashSet<String>(list.size)
+                for (item in list) {
+                    ids.add(item.id)
+                    uris.add(item.uri.toString())
+                }
                 // The gallery no longer has a file that a completed task published: drop the stale record.
                 completedBefore.forEach { task ->
                     val missing = when {
@@ -748,18 +813,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (missing) transfer.remove(task.id)
                 }
-                _localMedia.value = list
-                _localThumbs.update { thumbs -> thumbs.filterKeys { id -> list.any { it.id == id } } }
+                val old = _localMedia.value
+                if (old != list) {
+                    _localMedia.value = list
+                    localCopyIndex = null
+                    localCopyIndexSource = null
+                    localThumbsFailed.clear()
+                    pruneLocalThumbs(ids)
+                }
             } finally {
-                _localLoading.value = false
+                if (seq == localRefreshSeq) _localLoading.value = false
             }
         }
+    }
+
+    private fun pruneLocalThumbs(keepIds: Set<Long>) {
+        val stale = _localThumbs.value.keys.filter { it !in keepIds }
+        stale.forEach { thumbnails.removeLocal(it) }
+        if (localThumbsFailed.isNotEmpty()) localThumbsFailed.retainAll(keepIds)
     }
 
     fun deleteLocal(local: LocalMedia) {
         viewModelScope.launch {
             val ok = gallery.delete(local)
             if (ok) {
+                thumbnails.removeLocal(local.id)
+                localThumbsFailed.remove(local.id)
                 transfer.snapshot.value.tasks
                     .filter {
                         it.status == TransferStatus.COMPLETED &&
@@ -769,7 +848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toast("已删除本地文件：${local.displayName}")
                 refreshLocal()
                 val cur = _viewer.value
-                if (cur is ViewerState.Local && cur.state.current.id == local.id) _viewer.value = null
+                if (cur is ViewerState.Local && cur.state.current.id == local.id) closeViewer()
             } else {
                 toast("删除失败，请重试")
             }
@@ -845,6 +924,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun focusViewer(wanted: List<ViewerTarget>) {
+        viewerReleaseJob?.cancel()
+        viewerReleaseJob = null
         synchronized(viewerImageLock) {
             viewerWanted = wanted
             val primaryKey = wanted.firstOrNull()?.key
@@ -853,7 +934,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val existing = _viewerImages.value[t.key]
                 if (existing == null) {
                     val thumb = when {
-                        t.local != null -> _localThumbs.value[t.local.id] ?: thumbnails.getLocal("localthumb|${t.local.id}")
+                        t.local != null -> _localThumbs.value[t.local.id] ?: thumbnails.getLocal(t.local.id)
                         t.cameraKey != null && t.camera != null -> {
                             val tk = thumbKey(t.cameraKey, t.camera)
                             _cameraThumbs.value[tk] ?: thumbnails.getThumb(tk)
@@ -1194,10 +1275,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeViewer() {
         _viewer.value = null
+        viewerWorker?.cancel()
+        viewerWorker = null
         synchronized(viewerImageLock) { viewerWanted = emptyList() }
         _viewerImages.update { map ->
             if (map.values.none { it.hdBitmap != null }) map
             else map.mapValues { (_, v) -> if (v.hdBitmap != null) v.copy(hdBitmap = null) else v }
+        }
+        // Keep the base bitmaps for the closing fade/shared-bounds morph, then release them: a closed viewer
+        // used to pin up to three 2560 px decodes (tens of MB) for the rest of the process lifetime.
+        viewerReleaseJob?.cancel()
+        viewerReleaseJob = viewModelScope.launch {
+            delay(VIEWER_RELEASE_DELAY_MS)
+            if (_viewer.value == null) _viewerImages.value = emptyMap()
+            viewerReleaseJob = null
         }
     }
 
@@ -1216,17 +1307,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _themeMode.value = mode
     }
 
-    fun clearThumbCache() {
-        thumbnails.clearMemory()
-        thumbnails.clearDisk()
-        _cameraThumbs.value = emptyMap()
-        cameraThumbsFailed.value = emptySet()
-        _localThumbs.value = emptyMap()
-        _thumbEpoch.update { it + 1 }
-        toast("缩略图缓存已清理")
+    suspend fun clearThumbCache() {
+        // Finish cleanup even if the settings sheet is dismissed while the disk wipe is running.
+        withContext(NonCancellable) {
+            thumbnails.clearMemory()
+            withContext(Dispatchers.IO) { thumbnails.clearDisk() }
+            _cameraThumbs.value = emptyMap()
+            cameraThumbsFailed.value = emptySet()
+            _localThumbs.value = emptyMap()
+            localThumbsFailed.clear()
+            _thumbEpoch.update { it + 1 }
+            toast("缩略图缓存已清理")
+        }
     }
 
-    fun thumbCacheBytes(): Long = thumbnails.diskSizeBytes()
+    suspend fun thumbCacheBytes(): Long = withContext(Dispatchers.IO) { thumbnails.diskSizeBytes() }
 
     fun toast(message: String) {
         _uiMessages.tryEmit(message)

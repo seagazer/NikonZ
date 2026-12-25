@@ -2,7 +2,6 @@ package com.nikonst.app.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,7 +11,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,9 +81,10 @@ import com.nikonst.app.connection.CameraState
 import com.nikonst.app.protocol.AccessMode
 import com.nikonst.app.protocol.CameraMedia
 import com.nikonst.app.protocol.MediaKind
+import com.nikonst.app.transfer.TransferStatus
 
 private sealed interface GalleryEntry {
-    data class Header(val label: String) : GalleryEntry
+    data class Header(val label: String, val key: String) : GalleryEntry
     data class Cell(val media: CameraMedia, val index: Int) : GalleryEntry
 }
 
@@ -114,8 +114,8 @@ fun CameraGalleryScreen(
         return
     }
 
-    val transferSnapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
-    val thumbs by vm.cameraThumbs.collectAsStateWithLifecycle()
+    val transferSnapshotState = vm.transferSnapshot.collectAsStateWithLifecycle()
+    val thumbsState = vm.cameraThumbs.collectAsStateWithLifecycle()
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
     val filter by vm.mediaFilter.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
@@ -124,16 +124,29 @@ fun CameraGalleryScreen(
 
     val all = state.listing.items
     val visible = remember(all, filter) { vm.filteredMedia(all, filter) }
-    val selectableCount = remember(visible, localMedia, transferSnapshot) {
-        visible.count { media -> !vm.isDownloaded(state.cameraKey, media) }
+    // Derived set: progress ticks during a transfer keep the same completed IDs, so this only invalidates when
+    // a task actually finishes instead of recomposing the screen ~12 times a second.
+    val completedTaskIds by remember {
+        derivedStateOf {
+            transferSnapshotState.value.tasks.asSequence()
+                .filter { it.status == TransferStatus.COMPLETED }
+                .map { it.id }
+                .toSet()
+        }
     }
+    val selectableCount = remember(visible, localMedia, completedTaskIds) {
+        visible.count { media -> !vm.isDownloaded(state.cameraKey, media, completedTaskIds) }
+    }
+    val kindCounts = remember(all) { all.groupingBy { it.kind }.eachCount() }
     val entries = remember(visible) {
         buildList<GalleryEntry> {
+            val labeler = DateLabeler()
             var lastLabel: String? = null
+            var headerOrdinal = 0
             visible.forEachIndexed { index, media ->
-                val label = formatDateLabel(media.captureTimeMillis)
+                val label = labeler.label(media.captureTimeMillis)
                 if (label != lastLabel) {
-                    add(GalleryEntry.Header(label))
+                    add(GalleryEntry.Header(label, "h:${headerOrdinal++}:$label"))
                     lastLabel = label
                 }
                 add(GalleryEntry.Cell(media, index))
@@ -201,14 +214,6 @@ fun CameraGalleryScreen(
             },
         )
 
-        AnimatedVisibility(
-            visible = state.refreshing,
-            enter = fadeIn(tween(AppMotion.Short3)),
-            exit = fadeOut(tween(AppMotion.Short3)),
-        ) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
         if (all.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
@@ -235,9 +240,9 @@ fun CameraGalleryScreen(
             MediaFilter.entries.forEach { option ->
                 val count = when (option) {
                     MediaFilter.ALL -> all.size
-                    MediaFilter.PHOTO -> all.count { it.kind == MediaKind.PHOTO }
-                    MediaFilter.RAW -> all.count { it.kind == MediaKind.RAW }
-                    MediaFilter.VIDEO -> all.count { it.kind == MediaKind.VIDEO }
+                    MediaFilter.PHOTO -> kindCounts[MediaKind.PHOTO] ?: 0
+                    MediaFilter.RAW -> kindCounts[MediaKind.RAW] ?: 0
+                    MediaFilter.VIDEO -> kindCounts[MediaKind.VIDEO] ?: 0
                 }
                 FilterChip(
                     selected = filter == option,
@@ -283,10 +288,11 @@ fun CameraGalleryScreen(
                         span = { entry -> if (entry is GalleryEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                         key = { entry ->
                             when (entry) {
-                                is GalleryEntry.Header -> "h:${entry.label}"
+                                is GalleryEntry.Header -> entry.key
                                 is GalleryEntry.Cell -> "c:${entry.media.handle}:${entry.media.size}"
                             }
                         },
+                        contentType = { entry -> if (entry is GalleryEntry.Header) "gh" else "gc" },
                     ) { entry ->
                         when (entry) {
                             is GalleryEntry.Header -> {
@@ -299,22 +305,35 @@ fun CameraGalleryScreen(
                             }
                             is GalleryEntry.Cell -> {
                                 val key = vm.thumbKey(state.cameraKey, entry.media)
-                                val downloaded = vm.isDownloaded(state.cameraKey, entry.media)
+                                val downloaded = vm.isDownloaded(state.cameraKey, entry.media, completedTaskIds)
                                 CameraCell(
                                     vm = vm,
                                     cameraKey = state.cameraKey,
+                                    key = key,
                                     media = entry.media,
                                     index = entry.index,
                                     visible = visible,
-                                    thumb = thumbs[key],
+                                    thumbsState = thumbsState,
                                     selected = entry.media.handle in selection && !downloaded,
                                     downloaded = downloaded,
                                     epoch = thumbEpoch,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = null,
+                                        placementSpec = AppMotion.ItemPlacementSpec,
+                                        fadeOutSpec = null,
+                                    ),
                                 )
                             }
                         }
                     }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.refreshing,
+                    enter = fadeIn(tween(AppMotion.Short3)),
+                    exit = fadeOut(tween(AppMotion.Short3)),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 AutoHideScrollbar(
                     state = gridState,
@@ -334,16 +353,17 @@ fun CameraGalleryScreen(
 private fun CameraCell(
     vm: MainViewModel,
     cameraKey: String,
+    key: String,
     media: CameraMedia,
     index: Int,
     visible: List<CameraMedia>,
-    thumb: ImageBitmap?,
+    thumbsState: State<Map<String, ImageBitmap>>,
     selected: Boolean,
     downloaded: Boolean,
     epoch: Int,
     modifier: Modifier = Modifier,
 ) {
-    val key = vm.thumbKey(cameraKey, media)
+    val thumb by remember(key) { derivedStateOf { thumbsState.value[key] } }
     LaunchedEffect(key, epoch) { vm.requestThumb(media) }
     val scrimAlpha by animateFloatAsState(
         targetValue = if (downloaded) 1f else 0f,
@@ -373,19 +393,11 @@ private fun CameraCell(
                 onLongClick = if (downloaded) ({}) else ({ vm.toggleSelect(media) }),
             ),
     ) {
-        Crossfade(
-            targetState = thumb,
-            animationSpec = tween(durationMillis = AppMotion.Short4, easing = AppMotion.StandardEasing),
-            label = "cameraThumb",
-        ) { bitmap ->
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = media.fileName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
+        FadeInThumbnail(
+            bitmap = thumb,
+            modifier = Modifier.fillMaxSize(),
+            contentDescription = media.fileName,
+            placeholder = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Rounded.Image,
@@ -394,8 +406,8 @@ private fun CameraCell(
                         modifier = Modifier.size(34.dp),
                     )
                 }
-            }
-        }
+            },
+        )
 
         // Grey-black scrim marks already-downloaded photos; their download checkbox is hidden while local copies exist.
         if (scrimAlpha > 0.001f) {

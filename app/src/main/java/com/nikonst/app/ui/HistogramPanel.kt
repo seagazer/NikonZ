@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.get
 import com.nikonst.app.data.HistogramData
 import com.nikonst.app.data.computeHistogram
 import kotlinx.coroutines.Dispatchers
@@ -49,11 +48,14 @@ fun rememberHistogram(bitmap: ImageBitmap?): HistogramData? {
                 if (w <= 0 || h <= 0) return@runCatching null
                 val pixels = IntArray(HISTOGRAM_SAMPLES * HISTOGRAM_SAMPLES)
                 var i = 0
+                // One bulk getPixels call per sampled row instead of 9216 individual getPixel JNI calls.
+                val rowBuf = IntArray(w)
                 for (row in 0 until HISTOGRAM_SAMPLES) {
                     val y = ((row + 0.5f) * h / HISTOGRAM_SAMPLES).toInt().coerceIn(0, h - 1)
+                    bmp.getPixels(rowBuf, 0, w, 0, y, w, 1)
                     for (col in 0 until HISTOGRAM_SAMPLES) {
                         val x = ((col + 0.5f) * w / HISTOGRAM_SAMPLES).toInt().coerceIn(0, w - 1)
-                        pixels[i++] = bmp[x, y]
+                        pixels[i++] = rowBuf[x]
                     }
                 }
                 computeHistogram(pixels)

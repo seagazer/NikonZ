@@ -44,6 +44,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +75,12 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val snapshot by vm.transferSnapshot.collectAsStateWithLifecycle()
     val sessionState by vm.sessionState.collectAsStateWithLifecycle()
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
-    val localThumbs by vm.localThumbs.collectAsStateWithLifecycle()
-    val cameraThumbs by vm.cameraThumbs.collectAsStateWithLifecycle()
+    // Per-key thumbnail reads happen inside TaskCard via derivedStateOf so a thumbnail arriving for one task
+    // does not recompose the whole queue.
+    val localThumbsState = vm.localThumbs.collectAsStateWithLifecycle()
+    val cameraThumbsState = vm.cameraThumbs.collectAsStateWithLifecycle()
+    val localById = remember(localMedia) { localMedia.associateBy { it.id } }
+    val localByUri = remember(localMedia) { localMedia.associateBy { it.uri.toString() } }
     var filter by remember { mutableStateOf(QueueFilter.ALL) }
 
     val tasks = snapshot.tasks
@@ -188,15 +194,20 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(visible, key = { it.id }) { task ->
-                    val local = localMedia.firstOrNull { it.id == task.localMediaId || it.uri.toString() == task.localUri }
-                        ?: localMedia.firstOrNull { vm.matchesMedia(it, task.media) }
+                    val local = task.localMediaId?.let(localById::get)
+                        ?: task.localUri?.let(localByUri::get)
+                        ?: vm.localCopyOf(task.media)
                     TaskCard(
                         vm = vm,
                         task = task,
                         local = local,
-                        localThumb = local?.let { localThumbs[it.id] },
-                        cameraThumb = cameraThumbs[vm.thumbKey(task.cameraKey, task.media)],
-                        modifier = Modifier.animateItem(),
+                        localThumbsState = localThumbsState,
+                        cameraThumbsState = cameraThumbsState,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = AppMotion.ItemPlacementSpec,
+                            fadeOutSpec = null,
+                        ),
                     )
                 }
             }
@@ -331,8 +342,8 @@ private fun TaskCard(
     vm: MainViewModel,
     task: TransferTask,
     local: LocalMedia?,
-    localThumb: ImageBitmap?,
-    cameraThumb: ImageBitmap?,
+    localThumbsState: State<Map<Long, ImageBitmap>>,
+    cameraThumbsState: State<Map<String, ImageBitmap>>,
     modifier: Modifier = Modifier,
 ) {
     val completed = task.status == TransferStatus.COMPLETED && local != null
@@ -340,6 +351,11 @@ private fun TaskCard(
     LaunchedEffect(localForThumb?.id) {
         if (localForThumb != null) vm.requestLocalThumb(localForThumb)
     }
+    val thumbKey = remember(task.cameraKey, task.media) { vm.thumbKey(task.cameraKey, task.media) }
+    val localThumb by remember(localForThumb?.id) {
+        derivedStateOf { localForThumb?.let { localThumbsState.value[it.id] } }
+    }
+    val cameraThumb by remember(thumbKey) { derivedStateOf { cameraThumbsState.value[thumbKey] } }
     val shape = MaterialTheme.shapes.large
     val base = modifier
         .fillMaxWidth()

@@ -1,6 +1,10 @@
 package com.nikonst.app.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -99,6 +104,17 @@ object AppMotion {
     val StandardAccelerateEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
     val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    /**
+     * Placement-only lazy-item animation. Compose's default `animateItem()` also fades every item that enters
+     * the viewport during a scroll (previous index -1 ⇒ appearance animation), so grid scrolling showed each
+     * row fading in/out and ran an alpha animation per cell. Keep the placement spring for data changes and
+     * leave appearance instant while scrolling.
+     */
+    val ItemPlacementSpec: FiniteAnimationSpec<IntOffset> = spring(
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
 }
 
 private val DarkColors = darkColorScheme(
