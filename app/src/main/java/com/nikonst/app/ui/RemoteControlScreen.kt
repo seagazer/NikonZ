@@ -85,6 +85,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -184,7 +185,7 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
 private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState, frameState: State<ImageBitmap?>) {
     val live = remote.phase == RemotePhase.LIVE
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RectangleShape,
         color = Color.Black,
         contentColor = Color.White,
         modifier = Modifier

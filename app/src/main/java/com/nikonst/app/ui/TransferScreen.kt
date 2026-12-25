@@ -369,7 +369,6 @@ private fun TaskCard(
         Box(
             Modifier
                 .size(56.dp)
-                .clip(AppShapes.cell)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {

@@ -51,7 +51,7 @@ object AppDimens {
     val GridGap = 8.dp
     /** Bottom padding of photo grids. */
     val GridBottom = 24.dp
-    /** Corner radius of grid cells and thumbnails. */
+    /** Corner radius of the viewer histogram overlay panel (photo tiles/thumbnails/viewfinder are square, R34). */
     val CellCorner = 14.dp
     /** Size of the translucent histogram panel in the photo viewer. */
     val HistogramWidth = 112.dp
@@ -60,6 +60,7 @@ object AppDimens {
 
 /** Extra shapes that are not part of the five MD3 [Shapes] roles. */
 object AppShapes {
+    /** Rounded overlay panel shape (histogram); image tiles use square corners. */
     val cell = RoundedCornerShape(AppDimens.CellCorner)
     val badge = RoundedCornerShape(8.dp)
     val pill = RoundedCornerShape(50)

@@ -383,7 +383,6 @@ private fun CameraCell(
     Box(
         modifier
             .aspectRatio(1f)
-            .clip(AppShapes.cell)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 role = Role.Image,
