@@ -99,6 +99,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -124,6 +125,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -152,7 +154,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     var zoomed by remember { mutableStateOf(false) }
     val sheetState = rememberViewerInfoSheetState()
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
+        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().drop(1).collect { page ->
             zoomed = false
             sheetState.reset()
             vm.setViewerIndex(page)
@@ -161,9 +163,8 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
     val current = items[currentIndex]
     val currentKey = vm.cameraViewerKey(state.cameraKey, current)
-    // Per-key derivation: progress ticks for a prefetched neighbour (or an upgrade of a hidden page) do not
-    // invalidate the viewer root; only this page's ViewerImage change does.
-    val currentImage by remember(currentKey) { derivedStateOf { imagesState.value[currentKey] } }
+    // The image state is read per leaf below (pager page, histogram, info rows) instead of at the viewer
+    // root: bitmap/progress arrivals then recompose only that leaf, not the pager or the info sheet.
     val taskId = remember(state.cameraKey, current) { TransferEngine.taskId(state.cameraKey, current) }
     val completedTaskIds by remember {
         derivedStateOf {
@@ -177,9 +178,6 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
     val downloaded = remember(current, localMedia, completedTaskIds) {
         vm.localCopyOf(current) != null || taskId in completedTaskIds
     }
-    val infoRows = remember(current, currentImage?.exif, downloaded) {
-        cameraInfoRows(current, currentImage, downloaded)
-    }
     val infoPills = remember(current) {
         listOfNotNull(
             when (current.kind) {
@@ -192,19 +190,19 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
         )
     }
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val detailHeight = (windowHeight - 360.dp).coerceIn(180.dp, 600.dp)
 
-    BoxWithConstraints(
+    Box(
         modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        val detailHeight = (maxHeight - 360.dp).coerceIn(180.dp, 600.dp)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 64.dp, bottom = 196.dp),
-            beyondViewportPageCount = 1,
             userScrollEnabled = !zoomed && !sheetState.expanded,
             key = { page -> items[page].let { "${it.handle}:${it.size}" } },
         ) { page ->
@@ -230,8 +228,9 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
 
         // Histogram overlay in the top-right corner (photos only, never for videos).
         if (current.kind != MediaKind.VIDEO) {
-            PhotoHistogramPanel(
-                bitmap = currentImage?.bitmap ?: currentImage?.hdBitmap ?: currentImage?.thumb,
+            ViewerHistogram(
+                imagesState = imagesState,
+                imageKey = currentKey,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
@@ -274,7 +273,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
             title = current.fileName,
             sizeLabel = formatBytes(current.size),
             pills = infoPills,
-            rows = infoRows,
+            rows = { cameraInfoRows(current, imagesState.value[currentKey], downloaded) },
             modifier = Modifier.align(Alignment.BottomCenter),
             actions = { CameraViewerActions(vm, current, taskId, snapshotState, downloaded) },
         )
@@ -480,7 +479,7 @@ private fun LocalViewer(
     val sheetState = rememberViewerInfoSheetState()
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
+        snapshotFlow { pagerState.currentPage }.distinctUntilChanged().drop(1).collect { page ->
             zoomed = false
             sheetState.reset()
             vm.setViewerIndex(page)
@@ -489,8 +488,6 @@ private fun LocalViewer(
     val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
     val current = items[currentIndex]
     val currentKey = vm.localViewerKey(current)
-    val currentImage by remember(currentKey) { derivedStateOf { imagesState.value[currentKey] } }
-    val infoRows = remember(current, currentImage?.exif) { localInfoRows(current, currentImage) }
     val infoPills = remember(current) {
         listOfNotNull(
             when {
@@ -502,19 +499,19 @@ private fun LocalViewer(
             formatDimensions(current.width, current.height).takeIf { it.isNotBlank() },
         )
     }
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val detailHeight = (windowHeight - 360.dp).coerceIn(180.dp, 600.dp)
 
-    BoxWithConstraints(
+    Box(
         modifier
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        val detailHeight = (maxHeight - 360.dp).coerceIn(180.dp, 600.dp)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 64.dp, bottom = 196.dp),
-            beyondViewportPageCount = 1,
             userScrollEnabled = !zoomed && !sheetState.expanded,
             key = { page -> items[page].let { "${it.id}:${it.size}" } },
         ) { page ->
@@ -544,9 +541,9 @@ private fun LocalViewer(
                     description = "本地照片 ${local.displayName}",
                     onZoomed = { z -> if (page == pagerState.currentPage) zoomed = z },
                     onRetry = { vm.retryViewerImage(key) },
-                    // Only the current page participates in the shared-element match. Pager
-                    // neighbours (beyondViewportPageCount = 1) must not share keys with their grid
-                    // cells, otherwise adjacent photos animate along with the opened/closed one.
+                    // Only the current page participates in the shared-element match. Neighbour pages
+                    // are composed lazily on swipe (data is prefetched in the ViewModel), so adjacent
+                    // photos can never share keys with their grid cells during a transition.
                     sharedHost = if (page == currentIndex) photoHost else null,
                     sharedKey = localPhotoSharedKey(local.id),
                 )
@@ -555,8 +552,9 @@ private fun LocalViewer(
 
         // Histogram overlay in the top-right corner (photos only, never for video pages).
         if (!current.isVideo) {
-            PhotoHistogramPanel(
-                bitmap = currentImage?.bitmap ?: currentImage?.hdBitmap ?: currentImage?.thumb,
+            ViewerHistogram(
+                imagesState = imagesState,
+                imageKey = currentKey,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
@@ -599,7 +597,7 @@ private fun LocalViewer(
             title = current.displayName,
             sizeLabel = formatBytes(current.size),
             pills = infoPills,
-            rows = infoRows,
+            rows = { localInfoRows(current, imagesState.value[currentKey]) },
             modifier = Modifier.align(Alignment.BottomCenter),
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1289,7 +1287,7 @@ private fun ViewerInfoSheet(
     title: String,
     sizeLabel: String,
     pills: List<String>,
-    rows: List<Pair<String, String>>,
+    rows: () -> List<Pair<String, String>>,
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit,
 ) {
@@ -1366,7 +1364,7 @@ private fun ViewerInfoSheet(
 private fun InfoDetailsReveal(
     state: ViewerInfoSheetState,
     fullHeight: Dp,
-    rows: List<Pair<String, String>>,
+    rows: () -> List<Pair<String, String>>,
     scrollState: ScrollState,
 ) {
     val progress = state.progress
@@ -1377,9 +1375,25 @@ private fun InfoDetailsReveal(
             .clipToBounds(),
     ) {
         if (progress > 0f) {
-            PhotoInfoRows(rows, scrollState, Modifier.fillMaxSize())
+            PhotoInfoRows(rows(), scrollState, Modifier.fillMaxSize())
         }
     }
+}
+
+@Composable
+private fun ViewerHistogram(
+    imagesState: State<Map<String, ViewerImage>>,
+    imageKey: String,
+    modifier: Modifier = Modifier,
+) {
+    // Read the current image's display bitmap in this leaf only: bitmap upgrades recompose the histogram
+    // panel without touching the viewer pager or info sheet.
+    val bitmap by remember(imageKey) {
+        derivedStateOf {
+            imagesState.value[imageKey]?.let { it.bitmap ?: it.hdBitmap ?: it.thumb }
+        }
+    }
+    PhotoHistogramPanel(bitmap = bitmap, imageKey = imageKey, modifier = modifier)
 }
 
 @Composable

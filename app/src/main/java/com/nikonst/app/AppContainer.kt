@@ -15,6 +15,7 @@ import com.nikonst.app.usb.UsbCameraManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -37,4 +38,9 @@ class AppContainer(context: Context) {
         source = session,
         sinkFactory = AndroidDownloadSinkFactory(appContext, gallery),
     )
+
+    init {
+        // USB device enumeration is a binder call; keep it off the main thread during app launch.
+        appScope.launch(Dispatchers.IO) { usb.refresh() }
+    }
 }

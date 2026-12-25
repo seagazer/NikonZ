@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,6 +76,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val LOCAL_SHARED_CELL_LINGER_MS = 450L
+/** Outlives the 320 ms shared-bounds morph so the leaving page is only disposed after the animation. */
+private const val VIEWER_SWITCH_DISPOSE_HOLD_MS = 360
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -121,21 +124,22 @@ fun NikonStRoot(vm: MainViewModel) {
         val activeViewer = viewer
         // Only the grid cell that participates in the local photo container transform carries the shared-bounds
         // modifier. Attaching it to every cell made each thumbnail record into its own GraphicsLayer every
-        // frame while scrolling; here it is armed on tap and kept briefly for the closing morph.
-        var localSharedCellId by remember { mutableStateOf<Long?>(null) }
+        // frame while scrolling; here it is armed on tap and kept briefly for the closing morph. The id is
+        // handed to the grid as a State object so changing it does not recompose the screen or every cell.
+        val localSharedCellIdState = remember { mutableStateOf<Long?>(null) }
         LaunchedEffect(activeViewer) {
             when (val v = activeViewer) {
-                is ViewerState.Local -> localSharedCellId = v.state.current.id
-                is ViewerState.Camera -> localSharedCellId = null
+                is ViewerState.Local -> localSharedCellIdState.value = v.state.current.id
+                is ViewerState.Camera -> localSharedCellIdState.value = null
                 null -> {
                     delay(LOCAL_SHARED_CELL_LINGER_MS)
-                    localSharedCellId = null
+                    localSharedCellIdState.value = null
                 }
             }
         }
         val openLocalViewer = remember(vm) {
             { items: List<LocalMedia>, index: Int ->
-                localSharedCellId = items.getOrNull(index)?.id
+                localSharedCellIdState.value = items.getOrNull(index)?.id
                 vm.openLocalViewer(items, index)
             }
         }
@@ -156,16 +160,31 @@ fun NikonStRoot(vm: MainViewModel) {
                 transitionSpec = {
                     val opening = targetState != null
                     // The shared photo performs the container transform; the surrounding pages only fade so
-                    // the pager's neighbouring pages never peek in during the transition.
+                    // the pager's neighbouring pages never peek in during the transition. Both pages hold
+                    // their fully-transparent state until the 320 ms shared-bounds morph is over: AnimatedContent
+                    // disposes the leaving page when its exit animation ends, and disposing the whole grid
+                    // (18 cells, effects, lazy subcomposition) mid-morph dropped a frame ~120 ms in.
                     val enter = if (opening) {
                         fadeIn(tween(durationMillis = AppMotion.Short4, delayMillis = 60, easing = AppMotion.StandardEasing))
                     } else {
                         fadeIn(tween(durationMillis = 220, delayMillis = 60, easing = AppMotion.StandardEasing))
                     }
                     val exit = if (opening) {
-                        fadeOut(tween(durationMillis = 120, easing = AppMotion.StandardAccelerateEasing))
+                        fadeOut(
+                            keyframes {
+                                durationMillis = VIEWER_SWITCH_DISPOSE_HOLD_MS
+                                1f at 0
+                                0f at 120 using AppMotion.StandardAccelerateEasing
+                            },
+                        )
                     } else {
-                        fadeOut(tween(durationMillis = 150, easing = AppMotion.StandardEasing))
+                        fadeOut(
+                            keyframes {
+                                durationMillis = VIEWER_SWITCH_DISPOSE_HOLD_MS
+                                1f at 0
+                                0f at 150 using AppMotion.StandardEasing
+                            },
+                        )
                     }
                     enter togetherWith exit
                 },
@@ -226,7 +245,7 @@ fun NikonStRoot(vm: MainViewModel) {
                                     vm = vm,
                                     gridState = localGridState,
                                     photoHost = photoHost,
-                                    sharedCellId = localSharedCellId,
+                                    sharedCellIdState = localSharedCellIdState,
                                     onOpenLocal = openLocalViewer,
                                 )
                             }

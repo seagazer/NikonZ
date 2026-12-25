@@ -66,3 +66,10 @@
 - **已排除**: 逐格 `sharedBounds` GraphicsLayer、逐格 `Crossfade` 图层、`animateItem` 滚动淡入淡出、整屏重组合、不可取消缩略图队列、主线程 O(N×M)/同步 IO/格式化、关闭查看器位图常驻等根因已定位并修复（ADR-026）；模拟器软件渲染（SwiftShader）会掩盖帧率差异，已用 `-gpu host`（Metal）验证。
 - **影响**: 若真实手机（中低端）或真实大图场景下首次快滑仍卡，可能需本地缩略图磁盘缓存、`ImageDecoder` 原生缩放解码、缩略图 RGB_565（需用户确认画质）或列表预取窗口调优；真机绝对帧率/内存不可由模拟器外推。
 - **下一步**: 用用户手机与真实 Z6II 按 `doc/validation/real-camera-checklist.md` §16（F15-R1..R6）执行：本地图库 ≥500 张（含大 JPEG/NEF）快滑并抓 `adb shell dumpsys gfxinfo com.nikonst.app framestats`、`dumpsys meminfo`；相机相册 50+ 项快滑；本地查看器连续开合 10 次观察 PSS/Native/Graphics 回落；视频/遥控/清缓存回归并回填模板。
+
+## P10 真实手机启动首滑与本地查看器共享元素过渡（R33 性能优化）L4 未验证
+
+- **现象**: 用户 2026-12-25 反馈「刚打开app，立即在首页（连接）页面上下滑动会卡顿」「本地图片点击查看大图，元素共享动画过程也会卡顿一下」；已完成 R33/ADR-027 修复并在 Pixel_10（host GPU Metal，`animator_duration_scale=1.0`，1 张本地照片）做 A/B：本地查看器打开 UI p90 15.3→4.9 ms、max 54.6→25.0 ms、UI>6 ms 帧 23→12、janky(>1.5×vsync) 27.7%→20.0%；冷启动 `am start -W` 521–604→504–545 ms；启动 trace 中 EmojiCompat ~70.9 ms 后台初始化消失；105/105 测试、lint 0 errors / 14 warnings（V28）。
+- **已排除**: 模拟器稳态连接页滚动两端均已是缓存层平移（UI p50 0.4–0.5 ms、p90 1.0–1.1 ms），启动首滑差异不在页面自身滚动开销；查看器首帧二次组合/邻页预组合/中途回写/网格中段销毁等根因已在模拟器 trace 与 A/B 定位修复；关闭过渡在噪声内未声称改善。
+- **影响**: 模拟器 60 Hz 与 host CPU 无法代表用户真实手机（Xiaomi 14 Pro 120 Hz/HyperOS）的启动首滑手感与真实 24 MP JPEG/NEF 打开/返回观感；若真机仍有卡顿，需按重访项继续排查首帧整页 CJK 文本布局/系统刷新率切换、常驻主页面消除销毁帧或进一步降低基础预览尺寸。
+- **下一步**: 用用户手机按 `doc/validation/real-camera-checklist.md` §17（F16-R1..R5）执行：冷启动立即快滑连接页（记录主观+`dumpsys gfxinfo framestats` 前 2 s）、本地 10–15 MB JPEG/NEF 打开/返回慢放与常速观感、翻页与双击放大、动画缩放 0× 兼容；回填 §17 与 P10/V28。

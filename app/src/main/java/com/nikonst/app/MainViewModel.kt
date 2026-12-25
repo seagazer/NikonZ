@@ -1,6 +1,10 @@
 package com.nikonst.app
 
+import android.animation.ValueAnimator
 import android.app.Application
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -80,10 +84,10 @@ data class LocalViewerState(
 
 /**
  * In-app viewer image state for one item. [bitmap] is the base display decode (fast embedded preview or full
- * image, ≤2560 px), [hdBitmap] the full-resolution decode used while zoomed (visible page only), [thumb] the
- * cached grid placeholder. [loading] is true until the first sharp image is available (placeholder shown);
- * [upgrading] is true while the full original is fetched/decoded in the background; [settled] marks that no
- * further stage will run for this item.
+ * image, ≤1920 px — enough for a 1:1 fitted view on phone screens), [hdBitmap] the full-resolution decode used
+ * while zoomed (visible page only), [thumb] the cached grid placeholder. [loading] is true until the first
+ * sharp image is available (placeholder shown); [upgrading] is true while the full original is fetched/decoded
+ * in the background; [settled] marks that no further stage will run for this item.
  */
 data class ViewerImage(
     val bitmap: ImageBitmap? = null,
@@ -197,6 +201,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var localRefreshSeq = 0
     private var localCopyIndex: LocalCopyMatcher<LocalMedia>? = null
     private var localCopyIndexSource: List<LocalMedia>? = null
+    // Opening a local photo plays a 320 ms shared-bounds transition over the grid thumbnail. The sharp
+    // decode starts immediately on the IO thread, but its state update is held until the transition settles
+    // (bitmap upload/recomposition mid-morph caused a visible hitch) and neighbour prefetch/HD upgrade waits
+    // a little longer. Swiping cancels both gates.
+    @Volatile private var viewerGateUntilMs = 0L
+    @Volatile private var viewerPrefetchGateUntilMs = 0L
 
     private data class ViewerTarget(
         val key: String,
@@ -206,10 +216,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     companion object {
-        private const val VIEWER_MAX_DIM = 2560
+        private const val VIEWER_MAX_DIM = 1920
         private const val MAX_VIEWER_IMAGES = 3
         private const val UPGRADE_DWELL_MS = 400L
         private const val VIEWER_RELEASE_DELAY_MS = 450L
+        // 320 ms shared-bounds morph + up to one frame of start latency.
+        private const val VIEWER_TRANSITION_SETTLE_MS = 360L
+        private const val VIEWER_PREFETCH_DELAY_MS = 700L
         private const val LOCAL_THUMB_REQUEST_PX = 360
     }
 
@@ -319,7 +332,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
-        refreshLocal()
+        // The local gallery is queried lazily when the Local/Camera tabs are shown (switchTab), after a new
+        // connection, and when a transfer completes; launching does not run MediaStore work while the user
+        // is interacting with the connect page.
         // App launch never scans by itself: connecting is an explicit user action (搜索相机 / 上次连接 / USB).
     }
 
@@ -865,6 +880,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val connected = session.state.value as? CameraState.Connected ?: return
         if (items.isEmpty()) return
         val state = CameraViewerState(cameraKey = connected.cameraKey, items = items, index = index.coerceIn(0, items.lastIndex))
+        viewerGateUntilMs = 0L
+        viewerPrefetchGateUntilMs = 0L
         _viewer.value = ViewerState.Camera(state)
         focusCameraViewer(state.cameraKey, items, state.index)
     }
@@ -872,9 +889,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openLocalViewer(items: List<LocalMedia>, index: Int) {
         if (items.isEmpty()) return
         val state = LocalViewerState(items = items, index = index.coerceIn(0, items.lastIndex))
+        // Compose scales transitions by the system animator duration scale, so the settle gates follow it:
+        // with animations disabled the gate is zero and the decode result shows as soon as it is ready.
+        val motionScale = motionDurationScale()
+        val now = SystemClock.elapsedRealtime()
+        viewerGateUntilMs = now + (VIEWER_TRANSITION_SETTLE_MS * motionScale).toLong()
+        viewerPrefetchGateUntilMs = now + (VIEWER_PREFETCH_DELAY_MS * maxOf(motionScale, 1f)).toLong()
         _viewer.value = ViewerState.Local(state)
         focusLocalViewer(items, state.index)
     }
+
+    private fun motionDurationScale(): Float = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ValueAnimator.getDurationScale()
+        } else {
+            Settings.Global.getFloat(
+                getApplication<Application>().contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }
+    }.getOrDefault(1f).coerceAtLeast(0f)
 
     /** Called by the viewer pager when the visible page changes. */
     fun setViewerIndex(index: Int) {
@@ -886,7 +921,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             is ViewerState.Local -> {
                 if (index !in cur.state.items.indices) return
-                if (cur.state.index != index) _viewer.value = ViewerState.Local(cur.state.copy(index = index))
+                if (cur.state.index != index) {
+                    // A real swipe cancels the open gate so the newly visible page loads immediately.
+                    viewerGateUntilMs = 0L
+                    viewerPrefetchGateUntilMs = 0L
+                    _viewer.value = ViewerState.Local(cur.state.copy(index = index))
+                }
                 focusLocalViewer(cur.state.items, index)
             }
             null -> Unit
@@ -895,6 +935,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryViewerImage(key: String) {
         val cur = _viewer.value ?: return
+        viewerGateUntilMs = 0L
+        viewerPrefetchGateUntilMs = 0L
         _viewerImages.update { map ->
             val old = map[key] ?: return@update map
             map + (key to ViewerImage(thumb = old.thumb, loading = true))
@@ -989,11 +1031,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun drainViewerQueue() {
         try {
             while (currentCoroutineContext().isActive && _viewer.value != null) {
-                val work = synchronized(viewerImageLock) {
+                val next = synchronized(viewerImageLock) {
                     val chosen = nextViewerWork()
-                    if (chosen == null) viewerWorker = null
-                    chosen
+                    if (chosen == null) {
+                        viewerWorker = null
+                        null
+                    } else {
+                        chosen to viewerWorkGateMsLocked(chosen)
+                    }
                 } ?: break
+                val work = next.first
+                val waitMs = next.second
+                if (waitMs > 0L) {
+                    // Poll in short slices so closing the viewer or swiping to another page is never blocked by the gate.
+                    delay(minOf(waitMs, 100L))
+                    continue
+                }
                 try {
                     when (work) {
                         is ViewerWork.Preview -> loadViewerPreview(work.target)
@@ -1011,6 +1064,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val job = currentCoroutineContext()[Job]
             synchronized(viewerImageLock) { if (viewerWorker === job) viewerWorker = null }
         }
+    }
+
+    private fun gateRemainingMs(untilMs: Long): Long =
+        (untilMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+
+    /** Prefetch/upgrade work waits out the post-open settle window; the primary preview may start immediately. Caller holds [viewerImageLock]. */
+    private fun viewerWorkGateMsLocked(work: ViewerWork): Long {
+        val primaryPreview = work is ViewerWork.Preview && work.target.key == viewerWanted.firstOrNull()?.key
+        return if (primaryPreview) 0L else gateRemainingMs(viewerPrefetchGateUntilMs)
     }
 
     private fun putViewerImage(key: String, image: ViewerImage) {
@@ -1057,7 +1119,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * First sharp image for a page. Local copies decode synchronously (≤2560 px). Camera photos try a fast
+     * First sharp image for a page. Local copies decode synchronously (≤1920 px). Camera photos try a fast
      * embedded preview (MPF 1620 px JPEG / NEF mid-size preview) first; only when none exists does the full image
      * load directly with placeholder progress.
      */
@@ -1133,6 +1195,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (viewerStillWants(key)) markViewerError(key, "无法读取该文件")
             return
         }
+        // Hold the bitmap update until the shared-element morph settles so its texture upload and
+        // recomposition never land in the middle of the opening animation.
+        if (viewerIsPrimary(key)) {
+            val remaining = gateRemainingMs(viewerGateUntilMs)
+            if (remaining > 0L) delay(remaining)
+        }
         if (!viewerStillWants(key)) return
         updateViewerState(key) {
             it.copy(
@@ -1157,16 +1225,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun loadViewerUpgrade(target: ViewerTarget) {
         val key = target.key
+        if (!viewerIsPrimary(key)) return
+        // Let quick swipes through the album skip the expensive full-size decode/fetch.
+        delay(UPGRADE_DWELL_MS)
+        if (!viewerIsPrimary(key)) return
         val local = target.local ?: target.camera?.let { media -> if (target.cameraKey != null) localCopyOf(media) else null }
         if (local != null) {
             upgradeLocalViewer(key, local)
             return
         }
         val media = target.camera ?: run { markViewerSettled(key); return }
-        if (!viewerIsPrimary(key)) return
-        // Let quick swipes through the album skip the expensive full-original fetch.
-        delay(UPGRADE_DWELL_MS)
-        if (!viewerIsPrimary(key)) return
         val st = _viewerImages.value[key] ?: return
         if (st.bitmap == null || st.loading || st.settled) return
         updateViewerState(key) { it.copy(upgrading = true, upgradeProgress = 0f) }
@@ -1275,6 +1343,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeViewer() {
         _viewer.value = null
+        viewerGateUntilMs = 0L
+        viewerPrefetchGateUntilMs = 0L
         viewerWorker?.cancel()
         viewerWorker = null
         synchronized(viewerImageLock) { viewerWanted = emptyList() }
@@ -1283,10 +1353,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else map.mapValues { (_, v) -> if (v.hdBitmap != null) v.copy(hdBitmap = null) else v }
         }
         // Keep the base bitmaps for the closing fade/shared-bounds morph, then release them: a closed viewer
-        // used to pin up to three 2560 px decodes (tens of MB) for the rest of the process lifetime.
+        // used to pin up to three base decodes (tens of MB) for the rest of the process lifetime.
         viewerReleaseJob?.cancel()
+        val releaseDelay = (VIEWER_RELEASE_DELAY_MS * maxOf(motionDurationScale(), 1f)).toLong()
         viewerReleaseJob = viewModelScope.launch {
-            delay(VIEWER_RELEASE_DELAY_MS)
+            delay(releaseDelay)
             if (_viewer.value == null) _viewerImages.value = emptyMap()
             viewerReleaseJob = null
         }

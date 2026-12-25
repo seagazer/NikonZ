@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -26,6 +27,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import kotlin.math.roundToInt
 
 data class LocalMedia(
     val id: Long,
@@ -248,7 +250,7 @@ class LocalGalleryRepository(private val context: Context) {
     data class LocalImagePreview(val bitmap: ImageBitmap, val exif: PhotoExif?)
 
     /** High-resolution decode for the in-app viewer: original JPEG with EXIF orientation, or the embedded JPEG of a RAW. */
-    suspend fun loadFullImage(uri: Uri, isRaw: Boolean, isVideo: Boolean, maxDim: Int = 2560): LocalImagePreview? = withContext(Dispatchers.IO) {
+    suspend fun loadFullImage(uri: Uri, isRaw: Boolean, isVideo: Boolean, maxDim: Int = 1920): LocalImagePreview? = withContext(Dispatchers.IO) {
         if (isVideo) {
             val frame = runCatching { resolver.loadThumbnail(uri, Size(maxDim, maxDim), null).asImageBitmap() }.getOrNull()
             return@withContext frame?.let { LocalImagePreview(it, null) }
@@ -285,10 +287,33 @@ class LocalGalleryRepository(private val context: Context) {
         val head = readStream(uri, 0, 128 * 1024)
         val exif = head?.let { ExifReader.read(it) }?.takeIf { it != PhotoExif() }
         val orientation = exif?.orientation ?: 1
-        val decoded = ThumbnailStore.decodeSampled({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, maxDim, orientation)
+        // ImageDecoder applies EXIF orientation and decodes straight to the target size in native code: no
+        // power-of-two intermediate bitmap, no createScaledBitmap copy and no rotate copy (much less GC churn
+        // for 24 MP originals right after the shared-element transition).
+        val decoded = decodeScaled(uri, maxDim)
+            ?: ThumbnailStore.decodeSampled({ runCatching { resolver.openInputStream(uri) }.getOrNull() }, maxDim, orientation)
             ?: runCatching { resolver.loadThumbnail(uri, Size(maxDim, maxDim), null).asImageBitmap() }.getOrNull()
         decoded?.let { LocalImagePreview(it, exif) }
     }
+
+    private fun decodeScaled(uri: Uri, maxDim: Int): ImageBitmap? = runCatching {
+        val source = ImageDecoder.createSource(resolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val longSide = maxOf(w, h)
+            if (longSide > maxDim) {
+                val scale = maxDim.toFloat() / longSide
+                decoder.setTargetSize(
+                    (w * scale).roundToInt().coerceAtLeast(1),
+                    (h * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // Truncated/corrupt files fail here and fall through to the BitmapFactory path instead of showing half an image.
+            decoder.setOnPartialImageListener { false }
+        }.asImageBitmap()
+    }.getOrNull()
 
     /**
      * Full-fidelity decode for zoomed viewing: decodes the original at full resolution when the heap budget
@@ -379,10 +404,8 @@ class AndroidDownloadSinkFactory(
     context: Context,
     private val repository: LocalGalleryRepository,
 ) : DownloadSinkFactory {
-    private val dir = File(context.filesDir, "pending").apply {
-        mkdirs()
-        pruneOldPartFiles()
-    }
+    private val dir = File(context.filesDir, "pending")
+    private val pruned = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun partFile(cameraKey: String, media: CameraMedia): File {
         val cam = cameraKey.filter { it.isLetterOrDigit() }.take(32).ifBlank { "cam" }
@@ -392,7 +415,9 @@ class AndroidDownloadSinkFactory(
     }
 
     override fun open(cameraKey: String, media: CameraMedia): DownloadSink {
+        // Directory creation and stale-part pruning run on the transfer worker (never on the main thread at launch).
         dir.mkdirs()
+        if (pruned.compareAndSet(false, true)) pruneOldPartFiles()
         return AndroidDownloadSink(partFile(cameraKey, media), repository)
     }
 

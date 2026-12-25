@@ -65,7 +65,7 @@ fun LocalScreen(
     gridState: LazyGridState,
     modifier: Modifier = Modifier,
     photoHost: SharedPhotoHost? = null,
-    sharedCellId: Long? = null,
+    sharedCellIdState: State<Long?>? = null,
     onOpenLocal: ((List<LocalMedia>, Int) -> Unit)? = null,
 ) {
     // Hold the State object without reading its value here: each cell derives its own entry, so one
@@ -175,7 +175,7 @@ fun LocalScreen(
                                 thumbsState = thumbsState,
                                 epoch = thumbEpoch,
                                 photoHost = photoHost,
-                                sharedCellId = sharedCellId,
+                                sharedCellIdState = sharedCellIdState,
                                 onOpenLocal = onOpenLocal,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = null,
@@ -216,7 +216,7 @@ private fun LocalCell(
     thumbsState: State<Map<Long, ImageBitmap>>,
     epoch: Int,
     photoHost: SharedPhotoHost?,
-    sharedCellId: Long?,
+    sharedCellIdState: State<Long?>?,
     onOpenLocal: ((List<LocalMedia>, Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -224,7 +224,13 @@ private fun LocalCell(
     val sharedKey = remember(local.id) { localPhotoSharedKey(local.id) }
     // sharedBounds records the content into a GraphicsLayer on every draw; only arm it for the cell that is
     // actually morphing into/out of the viewer, never for all visible grid cells during normal scrolling.
-    val sharedActive = photoHost != null && !local.isVideo && local.id == sharedCellId
+    // The id is read through a per-cell derived state so a tap/swipe toggles only the two cells involved
+    // instead of recomposing the whole screen and every visible cell.
+    val sharedActive by remember(local.id, photoHost) {
+        derivedStateOf {
+            photoHost != null && !local.isVideo && sharedCellIdState?.value == local.id
+        }
+    }
     LaunchedEffect(local.id, epoch) { vm.requestLocalThumb(local) }
     Box(
         modifier

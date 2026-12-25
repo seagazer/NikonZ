@@ -21,7 +21,7 @@ import java.security.MessageDigest
  * pinning evicted bitmaps in a second, larger map.
  */
 class ThumbnailStore(private val context: Context) {
-    private val thumbDir = File(context.cacheDir, "camera_thumbs_v1").apply { mkdirs() }
+    private val thumbDir = File(context.cacheDir, "camera_thumbs_v1")
 
     @Volatile var onCameraEvicted: ((String) -> Unit)? = null
     @Volatile var onLocalEvicted: ((Long) -> Unit)? = null
@@ -83,7 +83,10 @@ class ThumbnailStore(private val context: Context) {
         val bytes = fetcher() ?: return null
         val bmp = withContext(Dispatchers.Default) { decodeSampled(bytes, THUMB_MAX_DIM, orientation) } ?: return null
         withContext(Dispatchers.IO) {
-            runCatching { f.writeBytes(bytes) }
+            runCatching {
+                thumbDir.mkdirs()
+                f.writeBytes(bytes)
+            }
         }
         thumbMemory.put(key, bmp)
         return bmp
@@ -118,7 +121,10 @@ class ThumbnailStore(private val context: Context) {
 
     private fun saveOrientation(key: String, orientation: Int) {
         if (orientation !in 1..8) return
-        runCatching { File(thumbDir, digest(key) + ".ori").writeText(orientation.toString()) }
+        runCatching {
+            thumbDir.mkdirs()
+            File(thumbDir, digest(key) + ".ori").writeText(orientation.toString())
+        }
     }
 
     private fun diskFile(key: String): File = File(thumbDir, digest(key) + ".jpg")

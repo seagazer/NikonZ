@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -31,16 +33,22 @@ import kotlinx.coroutines.withContext
 
 private const val HISTOGRAM_SAMPLES = 96
 
-/** Samples the displayed photo on a 96×96 grid and computes its RGB histogram off the main thread. */
+/**
+ * Samples the displayed photo on a 96×96 grid and computes its RGB histogram off the main thread.
+ * When the same photo upgrades from its thumbnail to the sharp decode, the previous curve stays on
+ * screen until the new one is ready so the panel does not exit and re-enter mid-transition; a new
+ * [imageKey] resets it instead of showing the previous photo's curve.
+ */
 @Composable
-fun rememberHistogram(bitmap: ImageBitmap?): HistogramData? {
-    val data by produceState<HistogramData?>(initialValue = null, bitmap) {
+fun rememberHistogram(bitmap: ImageBitmap?, imageKey: Any? = null): HistogramData? {
+    val data = remember(imageKey) { mutableStateOf<HistogramData?>(null) }
+    LaunchedEffect(imageKey, bitmap) {
         val image = bitmap
         if (image == null) {
-            value = null
-            return@produceState
+            data.value = null
+            return@LaunchedEffect
         }
-        value = withContext(Dispatchers.Default) {
+        data.value = withContext(Dispatchers.Default) {
             runCatching {
                 val bmp = image.asAndroidBitmap()
                 val w = bmp.width
@@ -62,7 +70,7 @@ fun rememberHistogram(bitmap: ImageBitmap?): HistogramData? {
             }.getOrNull()
         }
     }
-    return data
+    return data.value
 }
 
 /**
@@ -70,8 +78,8 @@ fun rememberHistogram(bitmap: ImageBitmap?): HistogramData? {
  * with screen blending on a dark translucent surface; fades/scales in as soon as the bitmap is ready.
  */
 @Composable
-fun PhotoHistogramPanel(bitmap: ImageBitmap?, modifier: Modifier = Modifier) {
-    val histogram = rememberHistogram(bitmap)
+fun PhotoHistogramPanel(bitmap: ImageBitmap?, modifier: Modifier = Modifier, imageKey: Any? = null) {
+    val histogram = rememberHistogram(bitmap, imageKey)
     AnimatedVisibility(
         visible = histogram != null,
         enter = fadeIn(tween(AppMotion.Short4, easing = AppMotion.StandardEasing)) +

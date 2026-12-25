@@ -135,7 +135,8 @@ class UsbCameraManager(context: Context) : UsbCameraAccess {
         } catch (e: Exception) {
             log("usb receiver register failed: ${e.message}")
         }
-        refresh()
+        // The initial device enumeration is a binder call with permission checks; AppContainer runs it on IO
+        // so launch does not block the main thread on USB probing.
     }
 
     /** Re-reads [UsbManager.getDeviceList] and publishes the PTP-capable cameras. */

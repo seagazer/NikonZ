@@ -1,0 +1,41 @@
+Pixel_10 emulator (Android 17, 1080x2424, host GPU Metal), animator_duration_scale=1.0
+Local viewer: 1 app-owned local photo (DSC_1002.JPG, 189 KB, 1400x2097 -> ImageDecoder target 1920x1282),
+6 opens + 6 closes per build, dumpsys gfxinfo framestats after each transition (reset per run).
+Janky here = frame total (FrameCompleted - IntendedVsync) > 1.5 x FrameInterval. Frames with negative/partial rows filtered.
+
+== Local viewer open transition (grid cell -> full-screen, 320 ms shared bounds) ==
+baseline cc00c6b (open-1..6): n=137 janky=38 (27.7%) | UI med=1.3 p90=15.3 max=54.6 ms | RT med=0.4 p90=1.0 max=17.8 ms | total med=21.2 p90=38.4 max=101.1 ms | UI>6ms=23
+final (open-1..6):           n=150 janky=30 (20.0%) | UI med=1.5 p90=4.9 max=25.0 ms | RT med=0.4 p90=1.5 max=7.1 ms | total med=20.6 p90=33.9 max=116.9 ms | UI>6ms=12
+(earlier final run, same code before clean rebuild: n=149 janky=24 (16.1%) | UI p90=4.1 max=21.2 ms | RT max=8.9 ms | total p90=32.5 max=67.2 ms)
+
+== Local viewer close transition (same 6 runs) ==
+baseline: n=137 janky=13 (9.5%) | UI med=1.2 p90=1.7 max=5.0 ms | RT p90=0.9 max=1.3 ms | total med=19.4 p90=23.8 max=55.3 ms
+final:    n=150 janky=17 (11.3%) | UI med=1.2 p90=1.5 max=16.4 ms | RT p90=0.8 max=1.4 ms | total med=21.1 p90=25.4 max=39.1 ms
+(close transition unchanged within emulator noise; UI outlier 16.4 ms on one run.)
+
+== Cold launch -> immediate Connect page scroll (4 runs each, 10 x 120 ms swipes, 271 local files) ==
+baseline: am start -W TotalTime 521-604 ms; n=342 janky=15 (4.4%) | UI med=0.5 p90=1.0 max=301.3 ms | RT med=0.7 p90=1.3 max=18.3 ms | total med=18.0 p90=21.8 max=333.9 ms
+final:    am start -W TotalTime 504-545 ms; n=337 janky=13 (3.9%) | UI med=0.4 p90=1.1 max=270.8 ms | RT med=0.7 p90=1.3 max=30.8 ms | total med=18.4 p90=20.9 max=301.7 ms
+(Steady-state scroll frames are already ~0.4-0.5 ms UI on the emulator for both; the scroll itself is a cached
+GraphicsLayer translation. The observed real-phone startup-window jank maps to startup work overlapping the first
+gesture; see trace below.)
+
+== Startup background work (atrace app-level, cold launch) ==
+baseline trace (logs/perf-r32 baseline session): background thread tid 9504 ran EmojiCompat init right after first frame:
+  EmojiCompat.FontRequestEmojiCompatConfig.buildTypeface 37.5 ms + EmojiCompat.MetadataRepo.create 33.4 ms + FontProvider
+  ContentProvider query 4 ms (~70.9 ms background CPU) at ~650 ms after launch, i.e. exactly in the first-scroll window;
+  MainViewModel.init also ran MediaStore local-gallery query at launch.
+final trace: no EmojiCompat metadata/font-provider slices (only 18 class-verification markers on main); local-gallery
+  refresh deferred to Local/Camera tab show, connect, or transfer completion; pending-dir prune + thumbnail-dir mkdirs
+  moved off Application.onCreate; initial USB deviceList enumeration moved to appScope IO.
+
+== Functional checks on emulator ==
+mock camera connect -> camera viewer (photo fit, histogram, info sheet, download 189 KB) -> Local tab shows file ->
+open local viewer (shared bounds morph, histogram, info sheet expand showing EXIF rows) -> slow-motion (scale=5)
+mid-transition screenshot verified. No FATAL/EXCEPTION in logcat.
+
+== Limits ==
+Emulator (60 Hz, host CPU) cannot reproduce real-phone 120 Hz/HyperOS first-scroll feel; L4 real-phone check pending
+(real-camera-checklist.md §17). Real 24 MP JPEG decode measured on the connected Xiaomi 14 Pro via app_process:
+BitmapFactory 183-208 ms vs ImageDecoder 197-213 ms to 1920x1277; ImageDecoder avoids the 3024x2012 intermediate
+(24 MB) + scale + rotate copies, so the decode now runs during the morph without swapping/uploading mid-animation.
