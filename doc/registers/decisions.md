@@ -393,3 +393,17 @@
 - 备选: (a) 把圆角从 14 dp 改小到 4/8 dp——否决：用户明确要求「不需要圆角」，且任意非零圆角仍需 `clip` 遮罩；(b) 用 `Modifier.drawWithCache`/自定义矩形绘制替代 `clip`——否决：无圆角时直接去掉 clip 最简单、无额外绘制成本；(c) 仅去掉网格格圆角、保留取景框与传输缩略图——否决：用户要求所有图片组件一致；(d) 同步去掉直方图浮层/徽标/按钮圆角——否决：它们不是图片组件，保留现有视觉层级。
 - 影响: 修改 `ui/LocalScreen.kt`、`ui/CameraGalleryScreen.kt`、`ui/TransferScreen.kt`、`ui/RemoteControlScreen.kt`、`ui/Theme.kt`；无逻辑/数据/权限/依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（105/105、lint 0 errors / 14 warnings、`app-debug.apk` 64,117,633 字节、SHA-256 `ad85e11f1099c3fef2de0ce33ed26b0d366869e5b4badbd97561246c93f524b8`）；Pixel_10 模拟器截图核对：本地网格 272 格直角、本地查看器图片四角直角（直方图浮层保持圆角）、mock 相机相册 6 格直角（选择圈/RAW 徽标保持圆形/圆角）、遥控实时取景画面直角（取景胶囊保持圆角），无崩溃/布局回归。
 - 重访: 用户真机确认直角视觉；若后续需要恢复圆角，仅需在图片容器重新加 `clip(shape)`，但会重新引入逐格/逐帧遮罩成本。
+
+## ADR-029 应用图标重设计：黑底尼康黄光晕 + 白色原创单线 Z
+
+- 日期: 2026-12-25 · 状态: 已采纳（L2/L3 已验证；真机桌面观感与主题图标待 L4 确认） · 来源: (user, 2026-12-25)「重新设计一个应用图标，要求凸出尼康标志性的 Z，先给我看效果，我确认后再替换」；后续确认「改做原创 Z（推荐）」「方案3，Z用白色，背景光晕用尼康黄色，不需要对焦框，简洁明了，背景黑加尼康黄光晕，一个Z为前景即可」「光晕淡一点，像刚才那个3设计…Z不需要描边也和刚刚那个3设计一样即可」
+- 背景: 旧图标（ADR-014）为深色径向底 + 淡金细环 + 金色相机 + 镜头闪电，相机为通用图形，Z 元素不突出。用户要求以 Z 为视觉中心重做。首轮按尼康 Z 系列标志（双斜线 Z）制作 3 套预览（尼康黄·黑 Z / 黑金·光 Z / 黄圆徽章·黑 Z），用户询问是否涉及侵权；评估确认：尼康双斜线 Z 标志、NIKON 字样、黄黑配色属于尼康品牌资产，即使自行重绘仍是指向尼康的混淆性近似，公开上架 / 商用风险更高（应用名 `NikonSpeed` 本身也含 NIKON 字样，属既有风险），遂改做原创 Z 方向。
+- 决策:
+  1. **原创结构**：不复刻尼康双斜线 Z 标志，不使用大面积尼康黄底色，画面不出现 NIKON 字样；改用通用单线 Z（圆头圆角），沿用应用现有炭黑 + 暖金配色（光晕取尼康黄系）。探索 3 套原创方向（闪电 Z / 光圈 Z / 对焦 Z，见 `screenshots/100-icon-redesign-original-options.png`）后，按用户最终要求定稿：**纯黑底 + 居中淡尼康黄径向光晕 + 唯一前景白色单线 Z**，去掉对焦框与白 Z 外沿描边，Z 沿用对焦 Z 的造型与尺寸。
+  2. **背景层** `ic_launcher_background.xml`：108×108 纯黑底（`#070805`）+ 全幅径向渐变光晕，圆心 (54,54)、半径 48，三段颜色 `startColor #D0A71C` → `centerColor #6E580E` → `endColor #070805`（对应 VectorDrawable 径向渐变 0 / 0.5 / 1 三个停靠点，无模糊滤镜）。
+  3. **前景层** `ic_launcher_foreground.xml`：仅一条白色描边路径 `M34.5,40.6 H73.5 L34.5,67.4 H73.5`，`strokeWidth 5.9`、`strokeLineCap/Join=round`、无填充；视觉宽约 45、高约 33，最外点距中心约 26.6（< 33 安全半径），圆形 / 超椭圆 / 圆角方形遮罩下均不裁切。
+  4. **单色层** `ic_launcher_monochrome.xml`：同一 Z 路径纯白（无光晕、无描边），供 Android 13+ 主题图标按壁纸取色；`mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml` 引用不变。
+  5. **配色**：光晕 `#D0A71C` → `#6E580E` → `#070805`，Z 纯白 `#FFFFFF`；全部为纯色 + 径向渐变，可 1:1 翻译为 VectorDrawable。
+- 备选: (a) 保留尼康双斜线 Z 的 3 套方案——否决：用户提出商标顾虑，双斜线 Z + 黄黑底色指向尼康，公开分发风险高；(b) 原创方案 1 闪电 Z / 方案 2 光圈 Z——保留在预览记录（`screenshots/100-icon-redesign-original-options.png`），用户最终选择在方案 3 对焦 Z 基础上简化；(c) 亮黄光晕 + 白 Z 加炭黑描边（上一版预览）——否决：用户要求光晕更淡、去掉描边；(d) 白 Z 用 evenOdd 填充轮廓而非描边——否决：单线描边路径更简单且与预览 / VectorDrawable 渲染一致。
+- 影响: 仅修改 `app/src/main/res/drawable/ic_launcher_background.xml`、`ic_launcher_foreground.xml`、`ic_launcher_monochrome.xml`；无代码 / 逻辑 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:assembleDebug` 通过（`app-debug.apk` 64,117,245 字节、SHA-256 `c17091bfab522d2cc8b87ef89c31eee34643b73f13d8c1684daa2aa50879b15e`）；`./gradlew :app:testDebugUnitTest :app:lintDebug` 通过（105/105 JVM 测试、lint 0 errors / 14 warnings）；Pixel_10 模拟器安装后应用抽屉显示新图标（圆形遮罩：黑底 + 暖黄光晕 + 白 Z，`screenshots/103-launcher-new-icon.png`）；遮罩 / 小尺寸 / 主题单色模拟见 `screenshots/102-icon-redesign-final-preview.png`。
+- 重访: 用户真机确认桌面观感与主题图标；如公开上架 / 商用，建议做商标检索；若需调整光晕浓淡，仅改背景层渐变的 3 个颜色 / 半径，若需调整 Z 粗细改前景 / 单色层 `strokeWidth`。
