@@ -15,7 +15,7 @@
 2. 记录相机屏幕显示的 **SSID 与密码**（以及相机提示的频段，如有）。
 3. 手机：设置 → WLAN/Wi‑Fi → 选择相机 SSID → 输入密码。若系统提示“无互联网连接 / 无法访问互联网”，选择**保持连接**。
 4. 记录：手机获得的 IP/网关（可在 WLAN 详情查看，常见手机 `192.168.1.x`、相机 `192.168.1.1`）、是否弹出无互联网提示、是否自动切回移动数据。
-5. 打开 NikonSpeed（**R26 起打开 App 不自动扫描**），点击「搜索相机」观察是否发现并连接（应无配对码弹窗）；若未发现请检查相机 Wi‑Fi 连接后重试。**ADR-012 起相机 AP 主路径不再先做 TCP 扫描**：App 直接以真实 PTP/IP 握手连接 Wi‑Fi 网关（常见 `192.168.1.1`），socket 经相机 Wi‑Fi `Network.getSocketFactory()` 绑定；`adb logcat -s NikonSt:I` 应出现 `[wifi local=… gw=… validated=false]` → `ap direct 192.168.1.1:15740 local=…` → `命令通道已连接 … (wifiNetworkBound=true)` → `发送 InitCommandRequest 主机名=…` → `InitCommandAck …` → `事件通道已建立 (initPong=…)` → `OpenSession -> 0x2001`。若网关 TCP 被拒（普通有互联网路由器），会自动回退 mDNS/子网扫描。
+5. 打开 ZSpeed（**R26 起打开 App 不自动扫描**），点击「搜索相机」观察是否发现并连接（应无配对码弹窗）；若未发现请检查相机 Wi‑Fi 连接后重试。**ADR-012 起相机 AP 主路径不再先做 TCP 扫描**：App 直接以真实 PTP/IP 握手连接 Wi‑Fi 网关（常见 `192.168.1.1`），socket 经相机 Wi‑Fi `Network.getSocketFactory()` 绑定；`adb logcat -s NikonSt:I` 应出现 `[wifi local=… gw=… validated=false]` → `ap direct 192.168.1.1:15740 local=…` → `命令通道已连接 … (wifiNetworkBound=true)` → `发送 InitCommandRequest 主机名=…` → `InitCommandAck …` → `事件通道已建立 (initPong=…)` → `OpenSession -> 0x2001`。若网关 TCP 被拒（普通有互联网路由器），会自动回退 mDNS/子网扫描。
 
 **兼容路径（可选复测）**：相机加入手机热点/路由器（「连接到计算机 / 连接到 PC」STA 或智能设备 STA），手机与相机同一网络，按弹窗输入 4 位配对码（如相机要求）。
 
@@ -74,7 +74,7 @@ RC-5 吞吐样本：文件/大小/耗时/平均 MB/s/UI 峰值/分块与回退�
 
 | 用例 | 步骤 | 通过判据 | 记录字段 |
 |---|---|---|---|
-| RC-U1 枚举与入口 | 相机开机，用 USB-C 数据线直连手机（必要时先关机连接再开机）；打开 NikonSpeed 连接页 | 几秒内出现「USB 相机」卡片（设备名/USB VID:PID/高速传输）；页面有「USB 连接相机」按钮与「USB 有线连接（更快）」引导；日志 `NikonSt` 出现 `usb attached … vid=0x04B0` | 手机型号/ROM、Android 版本、线材形态（C-C / C-A+OTG 转接）、是否出现卡片、耗时 |
+| RC-U1 枚举与入口 | 相机开机，用 USB-C 数据线直连手机（必要时先关机连接再开机）；打开 ZSpeed 连接页 | 几秒内出现「USB 相机」卡片（设备名/USB VID:PID/高速传输）；页面有「USB 连接相机」按钮与「USB 有线连接（更快）」引导；日志 `NikonSt` 出现 `usb attached … vid=0x04B0` | 手机型号/ROM、Android 版本、线材形态（C-C / C-A+OTG 转接）、是否出现卡片、耗时 |
 | RC-U2 系统授权 | 点击「USB 相机」卡片或「USB 连接相机」 | 首次弹系统「允许访问此 USB 设备？」→ 允许后进入连接；点拒绝时提示「未获得 USB 访问授权」且可再次点卡片重试；日志 `usb permission requested …` / `usb permission … granted=true/false` | 弹窗文案、是否需允许 1 次或每次、拒绝后的提示与恢复 |
 | RC-U3 建链与列表 | 授权后观察 | 状态依次「正在连接 USB 相机…」→「正在读取相机存储卡…」→ 进入相册；日志 `usb pipe opened … iface=… class=6 out=… in=…`、`usb: USB 会话已打开`、`usb: OpenSession`（无 `0x952B`）、`GetObjectInfo` 逐条（或 `GetObjectPropList` 若固件支持）；模式「标准 PTP 模式 · USB 连接」；文件数与卡内一致、文件名正确；记录列表耗时与 `usb attached` → 相册可操作总耗时 | 接口类/端点、模式、文件数、列表耗时、是否出现 `0x9805` 错误再回退、错误码 |
 | RC-U4 缩略图/预览与查看器 | 滚动网格；点开 JPEG 与 NEF，滑动/双击放大/照片信息 | 缩略图（`0x90C4`/`0x100A`）加载正常、竖拍方向正确；查看器快速预览（JPEG MPF 1620 / NEF 1620）与后台原图升级、全分辨率放大、完整 EXIF 与 Wi‑Fi 一致 | 首张预览耗时、NEF 表现、是否发生回退请求 |

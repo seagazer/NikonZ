@@ -407,3 +407,16 @@
 - 备选: (a) 保留尼康双斜线 Z 的 3 套方案——否决：用户提出商标顾虑，双斜线 Z + 黄黑底色指向尼康，公开分发风险高；(b) 原创方案 1 闪电 Z / 方案 2 光圈 Z——保留在预览记录（`screenshots/100-icon-redesign-original-options.png`），用户最终选择在方案 3 对焦 Z 基础上简化；(c) 亮黄光晕 + 白 Z 加炭黑描边（上一版预览）——否决：用户要求光晕更淡、去掉描边；(d) 白 Z 用 evenOdd 填充轮廓而非描边——否决：单线描边路径更简单且与预览 / VectorDrawable 渲染一致。
 - 影响: 仅修改 `app/src/main/res/drawable/ic_launcher_background.xml`、`ic_launcher_foreground.xml`、`ic_launcher_monochrome.xml`；无代码 / 逻辑 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:assembleDebug` 通过（`app-debug.apk` 64,117,245 字节、SHA-256 `c17091bfab522d2cc8b87ef89c31eee34643b73f13d8c1684daa2aa50879b15e`）；`./gradlew :app:testDebugUnitTest :app:lintDebug` 通过（105/105 JVM 测试、lint 0 errors / 14 warnings）；Pixel_10 模拟器安装后应用抽屉显示新图标（圆形遮罩：黑底 + 暖黄光晕 + 白 Z，`screenshots/103-launcher-new-icon.png`）；遮罩 / 小尺寸 / 主题单色模拟见 `screenshots/102-icon-redesign-final-preview.png`。
 - 重访: 用户真机确认桌面观感与主题图标；如公开上架 / 商用，建议做商标检索；若需调整光晕浓淡，仅改背景层渐变的 3 个颜色 / 半径，若需调整 Z 粗细改前景 / 单色层 `strokeWidth`。
+
+## ADR-030 应用更名：NikonSpeed → ZSpeed
+
+- 日期: 2026-12-25 · 状态: 已采纳（L2/L3 已验证；真机显示与主机名回显待 L4 确认） · 来源: (user, 2026-12-25)「重新设计一个应用名，不带nikon字眼，但是要有凸出z系列和app功能有关联」；AskUserQuestion 选定「ZSpeed」
+- 背景: 上一轮图标重设计已确认尼康双斜线 Z 标志 / NIKON 字样 / 黄黑配色存在商标与混淆风险；应用显示名 `NikonSpeed` 仍含 "Nikon" 字样，是同一类风险且比图标更显眼。用户要求去掉 "Nikon" 字眼，同时突出相机 Z 系列并与 App 功能（Wi‑Fi / USB 原图快传）关联。
+- 决策:
+  1. **新名称 ZSpeed**：Z（相机 Z 系列指向，承接新图标的白色单线 Z + 淡黄光晕）+ Speed（快传速度，由 NikonSpeed 去掉 Nikon、保留既有 Speed 认知）；短、桌面图标下不截断。
+  2. **候选与初步查重**：比较 ZBeam（Z + 光束 / 无线投送）、ZSpeed、ZFetch（取回原图）、ZSync（同步）与备选 ZRush / ZPort；用户选定 **ZSpeed**。初步网络查重未见同名同类 App；ZSPEED 在 SSD / 触控笔等硬件上已有同名品牌，正式上架 / 商用前仍建议做商标检索。
+  3. **改动点**：`res/values/strings.xml` `app_name` → `ZSpeed`；`ui/Dialogs.kt` 设置「关于」标题 → `"ZSpeed"`；`data/AppPreferences.kt` `defaultHostName()` → `"ZSpeed-<型号>"`；`ui/ConnectScreen.kt` Wi‑Fi / USB 引导第 3 步文案与 `connection/CameraSessionManager.kt` USB 授权失败提示中的 `NikonSpeed` → `ZSpeed`。关于页免责声明保持不变（「本应用为独立第三方工具，与尼康公司无关；SnapBridge 是尼康公司的商标」）。
+  4. **兼容边界**：`applicationId` 保持 `com.nikonst.app`、系统图库目录保持 `Pictures/NikonST/`、诊断日志 tag 保持 `NikonSt`、内部类名 / 包名不变；配对 GUID 仍存于同一 SharedPreferences，已下载照片、配对记录与设置不因更名丢失。图标沿用 R35（黑底 + 淡尼康黄光晕 + 白色单线 Z），无需改动。
+- 备选: (a) ZBeam / ZFetch / ZSync / ZRush / ZPort——保留为候选，用户选择 ZSpeed（延续 NikonSpeed 的 Speed 认知）；(b) 仅改显示名而保留主机名 `NikonSpeed-<型号>`——否决：主机名是相机端可见的设备名，仍含 Nikon 字眼；(c) 同步重命名包名 / 图库目录 / 日志 tag——否决：会导致升级后丢失已下载照片、配对信息与既有配置，且此前已确认保持兼容。
+- 影响: 修改 `app/src/main/res/values/strings.xml`、`ui/Dialogs.kt`、`data/AppPreferences.kt`、`ui/ConnectScreen.kt`、`connection/CameraSessionManager.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 通过（`app-debug.apk` 64,117,241 字节、SHA-256 `b0856cc57e976b305bcfa8ac526fd947e81b89865bb0ea9c8238e27469c06130`、105/105 JVM 测试、lint 0 errors / 14 warnings）；`aapt2 dump badging` 显示 `application-label:'ZSpeed'` 且 `package: name='com.nikonst.app'` 不变；Pixel_10 模拟器应用抽屉显示 **ZSpeed** 与新图标（`screenshots/104-launcher-zspeed.png`）、连接页引导显示「在 ZSpeed 中点击「搜索相机」」（`105-connect-guide-zspeed.png`）、设置关于页显示「ZSpeed / 版本 1.0.0」且下载路径仍为「内部存储/Pictures/NikonST」（`106-settings-about-zspeed.png`）；图标预览 `102-icon-redesign-final-preview.png` 已用 ZSpeed 标签重渲染。
+- 重访: 用户真机确认桌面名称与关于页；若后续决定公开上架 / 商用，再做正式商标检索，并评估是否需要连同包名（`com.nikonst.app`）与图库目录一并迁移的兼容方案。

@@ -326,7 +326,7 @@ fun SettingsSheet(vm: MainViewModel) {
             SettingsSectionTitle("关于")
             ListItem(
                 headlineContent = {
-                    Text("NikonSpeed", style = MaterialTheme.typography.titleMedium)
+                    Text("ZSpeed", style = MaterialTheme.typography.titleMedium)
                 },
                 supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") },
                 leadingContent = {

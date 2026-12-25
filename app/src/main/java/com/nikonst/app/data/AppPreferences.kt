@@ -36,7 +36,7 @@ class AppPreferences(context: Context) {
 
     private fun defaultHostName(): String {
         val model = Build.MODEL.replace(Regex("[^A-Za-z0-9-]"), "").take(12).ifBlank { "Android" }
-        return "NikonSpeed-$model"
+        return "ZSpeed-$model"
     }
 
     fun isCameraPaired(cameraKey: String): Boolean = pairedCameras().contains(cameraKey)
