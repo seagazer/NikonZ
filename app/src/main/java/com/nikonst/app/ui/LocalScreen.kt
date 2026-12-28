@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,32 +120,29 @@ fun LocalScreen(
             } else {
                 null
             },
-            actions = {
-                if (localMedia.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .toggleable(
-                                value = timeline,
-                                role = Role.Switch,
-                                onValueChange = { vm.setLocalTimeline(it) },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "时间线",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Switch(
-                            checked = timeline,
-                            onCheckedChange = null,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
-                }
-            },
         )
+        if (localMedia.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .toggleable(
+                        value = timeline,
+                        role = Role.Switch,
+                        onValueChange = { vm.setLocalTimeline(it) },
+                    )
+                    .padding(horizontal = AppDimens.PageHorizontal),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "时间线",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = timeline, onCheckedChange = null)
+            }
+        }
         if (showInitialLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()

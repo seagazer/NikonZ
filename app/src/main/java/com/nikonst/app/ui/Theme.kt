@@ -55,6 +55,10 @@ object AppDimens {
     val GridBottom = 24.dp
     /** Bottom padding of vertically scrollable pages (connect / remote / transfer). */
     val PageBottom = 24.dp
+    /** Shared top app bar height (64 dp MD3 default + room for the title/subtitle gap). */
+    val TopBarHeight = 68.dp
+    /** Vertical gap between the top app bar title and subtitle line. */
+    val TitleSubtitleGap = 4.dp
     /** Corner radius of the viewer histogram overlay panel (photo tiles/thumbnails/viewfinder are square, R34). */
     val CellCorner = 14.dp
     /** Size of the translucent histogram panel in the photo viewer. */

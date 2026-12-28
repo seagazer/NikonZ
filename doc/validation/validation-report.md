@@ -485,6 +485,14 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **交互回归（L3，Pixel_10）**：本地查看器收起/`input motionevent` 半程拖动（概要/按钮随顶边上移、明细从下方露出）/展开、快甩收起与展开、展开态返回键先收起、展开态删除确认弹窗、缩小窗口 1080×1300 强制溢出后连续滚动与下拉先回滚再收起均通过；验证后恢复 `wm size`/`font_scale`/`animator_duration_scale`；`FATAL EXCEPTION` 0。详见 `logs/feedback17-info-sheet-lazy-compose-perf.txt`。
 - **局限（L4）**：真机打开/关闭查看器是否恢复顺滑、首次拖动瞬间组合明细与高度收敛是否有可感知跳动、展开态滚动跟手感需用户真机确认；模拟器帧指标无法替代真机 GPU/层开销测量。
 
+### 4.34 本地图库标题副标题间距与时间线开关排版（R44 / ADR-038）L2/L3 验证（2026-12-28 22:58–23:06）
+
+- **背景**：用户 2026-12-28 反馈「本地照片和下面小字的间距改大点，时间线开关重新设计排版一下，目前给人感觉很紧凑」。
+- **改动范围**：`ui/Theme.kt` 新增 `TopBarHeight = 68 dp` / `TitleSubtitleGap = 4 dp`；`ui/Components.kt` `AppTopBar` 使用 `expandedHeight = TopBarHeight` 并在标题与副标题间插入 `TitleSubtitleGap`（无副标题仍以透明占位字符保持块高一致）；`ui/LocalScreen.kt` 顶栏 actions 移除时间线开关，改为顶栏下方整行控制条（`fillMaxWidth`、高 48 dp、`toggleable(Role.Switch)`、水平 16 dp，左「时间线」`labelLarge` onSurface + `weight(1f)`，右 `Switch`，仅非空显示）。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；**107/107** JVM 测试、lint **0 errors / 14 warnings**；`app-debug.apk` **64,166,389** 字节（SHA-256 `b84b42849846cd3454e98ea0946e0a91bf65dfa6dbc7eb2746ecf4c98c16bd11`）。
+- **模拟器核对（L3，Pixel_10 AVD 副本，Android 17，1080×2424，密度 420）**：`adb install -r` 后推入 6 张示例图并标记 owner；uiautomator 实测连接/相机/遥控/传输/本地 5 页标题 bounds 顶部仍均为 y=162 px（标题位置不变）；本地副标题「共 6 个文件 · 2.6 MB · 图库/Pictures/NikonST」bounds `[43,255][684,300]`（原 top 244 → +11 px ≈ 4 dp 间距）；时间线控制条 checkable bounds `[0,321][1080,447]`（高 126 px = 48 dp），文本「时间线」左缘 x=42 px ≈ 16 dp，Switch 位于右侧且右缘 16 dp；点按控制条关闭时间线后日期标题「12月21日 星期一」消失、再打开恢复；`screenshots/124-local-timeline-row.png`；`logs/feedback18-local-timeline-row.txt`。下拉刷新、双击标题回顶、空态布局未改（R40 回归项由既有实现保持）。
+- **局限（L4）**：真机上 4 dp 标题/副标题间距、68 dp 顶栏高度与独立时间线控制条的视觉比例/手感待用户确认。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

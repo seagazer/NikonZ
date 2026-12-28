@@ -506,3 +506,16 @@
 - 备选: (a) 保留离屏位移层但用 `alpha` 隐藏明细组合（仍要承担全高布局/层）——未采用；(b) 等打开动画结束（≥360 ms）后再延迟组合明细——会引入定时器且首次拖动仍需按需组合，复杂且收益与懒组合相当，未采用；(c) 恢复 R29 的裁切明细盒子——会回到「两层叠加」的原始反馈，未采用。
 - 影响: 修改 `ui/ViewerScreen.kt`（`ViewerInfoSheetMetrics` 改采集 handle/summary/content 高度并提供 `expandedHeightPx`/`rangePx`、`ViewerInfoSheet` 改用 `Modifier.layout` 高度动画与 `expanded` 条件组合、`InfoSheetScrim` 改 `drawBehind`）；`ViewerInfoPanelMotion` 与 JVM 测试不变（107/107）；无协议/数据/权限/依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（107/107 JVM 测试、lint 0 errors / 14 warnings，`app-debug.apk` 65,443,392 字节、SHA-256 `85974876…`）；Pixel_10 模拟器对比改动前基线 `0f3b990`、旧 R42 实现与本修复的打开/关闭 `gfxinfo framestats`（基准/旧实现/新实现 UI 帧中位/ p90 均在模拟器噪声内，收起态结构恢复为基线同形：不组合明细且 Surface 高度=收起高度；模拟器 RT 受 host GPU 环境影响约 14–17 ms，不具真机区分度，已如实记为 L3 局限）；交互回归（收起/拖动/展开、快甩与返回先收起、删除弹窗、小窗溢出滚动与回滚收起）通过（`logs/feedback17-info-sheet-lazy-compose-perf.txt`）；详见 `doc/validation/validation-report.md` §4.33、证据 V37。
 - 重访: 真机确认点击照片打开/关闭查看器恢复顺滑、上滑/下滑面板跟手无卡顿；确认首拖瞬间组合明细与高度收敛无可感知跳动；若真机仍卡顿需用 Perfetto 抓打开/关闭 trace 区分组合/布局/GPU 层（必要时再延迟预组合明细或进一步简化收起态语义）。
+
+
+## ADR-038 本地图库标题副标题间距与时间线开关排版
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机观感待 L4 确认） · 来源: (user, 2026-12-28)「本地照片和下面小字的间距改大点，时间线开关重新设计排版一下，目前给人感觉很紧凑」
+- 背景: R40 将 5 个页签标题顶部统一到同一位置后，本地页的「本地照片」标题与下方 12 sp 副标题行盒紧贴；同时时间线开关与「时间线」标签挤在顶栏右侧 action 区，与左侧标题/副标题在同一行共处，整体显得紧凑。
+- 决策:
+  1. **标题与副标题间距**：`AppDimens` 新增 `TitleSubtitleGap = 4 dp`，`AppTopBar` 标题后插入 `Spacer(4 dp)`；无副标题页继续以同字号同 `maxLines` 的透明占位字符占位，使 5 个页签标题块高度与标题顶部仍完全一致。
+  2. **顶栏高度补偿**：`AppDimens.TopBarHeight = 68 dp`（64 dp + 4 dp），`AppTopBar` 通过 `TopAppBar(expandedHeight = TopBarHeight)` 使用；块高增加 4 dp 同时栏高增加 4 dp，标题顶部视觉位置保持 y=162 px 不变，新增空间用于标题–副标题间距。
+  3. **时间线开关独立控制条**：`LocalScreen` 顶栏 actions 不再放开关；在 `AppTopBar` 下方、网格上方增加整行控制条 `Row(fillMaxWidth, height 48 dp, toggleable(Role.Switch), padding(horizontal = PageHorizontal))`，左侧「时间线」`labelLarge` onSurface（`weight(1f)`），右侧 `Switch(checked = timeline)`，仅 `localMedia` 非空时显示；点击整行切换、无障碍合并为单个开关，保持原有 `local_timeline` 持久化与下拉刷新/双击回顶行为。
+- 备选: (a) 仅在本地页加间距——否决：破坏 R40 的 5 页标题顶部对齐；且共享 `AppTopBar` 的副标题间距全局统一更一致；(b) 只加间距不增加栏高——否决：标题块变高后整体上移 2 dp，贴近状态栏；(c) 时间线开关改成顶栏图标/FilterChip——否决：用户仍称「开关」且 `Switch` 状态最直观，独立控制条沿用设置页「左标签右开关」布局；(d) 把控制条并入可滚动列表——否决：切视图控制保持固定可见，与相机页筛选行位置一致。
+- 影响: 修改 `ui/Theme.kt`、`ui/Components.kt`、`ui/LocalScreen.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（107/107 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `b84b42849846cd3454e98ea0946e0a91bf65dfa6dbc7eb2746ecf4c98c16bd11`）；Pixel_10 模拟器 L3：5 页标题顶部 y=162 px 不变、本地副标题 top 244→255 px、时间线控制条 [0,321][1080,447]（48 dp）、开关切换正常（`screenshots/124-local-timeline-row.png`、`logs/feedback18-local-timeline-row.txt`）。
+- 重访: 真机确认 4 dp 间距观感、68 dp 顶栏高度与独立控制条的视觉比例；若后续给时间线控制条增加说明文案，沿用左标签右开关的 MD3 设置行布局。

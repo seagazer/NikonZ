@@ -69,6 +69,7 @@ fun AppTopBar(
     }
     TopAppBar(
         modifier = modifier,
+        expandedHeight = AppDimens.TopBarHeight,
         title = {
             Column(doubleTapModifier) {
                 if (titleContent != null) {
@@ -81,6 +82,7 @@ fun AppTopBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(Modifier.height(AppDimens.TitleSubtitleGap))
                 if (!subtitle.isNullOrEmpty()) {
                     Text(
                         subtitle,
@@ -91,7 +93,7 @@ fun AppTopBar(
                     )
                 } else {
                     // Same style/maxLines as a real subtitle so the title block height (and thus the title's
-                    // top offset inside the 64 dp bar) is identical whether or not a subtitle is shown.
+                    // top offset inside the top bar) is identical whether or not a subtitle is shown.
                     Text(
                         "中",
                         style = MaterialTheme.typography.bodySmall,

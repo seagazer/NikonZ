@@ -1,0 +1,32 @@
+# R44 / ADR-038 L3 模拟器核对记录（Pixel_10 AVD 副本，Android 17，1080×2424，密度 420）
+
+时间：2026-12-28 23:03–23:06
+设备：emulator-5556（Pixel_10_r44 临时 AVD 副本，测试后删除；关闭了共享的 emulator-5554 避免干扰）
+安装：`adb -s emulator-5556 install -r app-debug.apk`（64,166,389 字节，SHA-256 b84b42849846cd3454e98ea0946e0a91bf65dfa6dbc7eb2746ecf4c98c16bd11）
+数据：推送 tools/mock_camera/media_src/{city,city2,forest,lake,mountain,street}.jpg 到 /sdcard/Pictures/NikonST 并标记 MediaStore owner=com.nikonst.app
+
+## 1. 五个页签标题 bounds（uiautomator dump，px）
+
+| 页签 | 标题 | bounds |
+|---|---|---|
+| 连接 | 连接相机 | [43,162][271,244] |
+| 相机（未连接） | 相机相册 | [43,162][271,244] |
+| 遥控（未连接） | 遥控拍摄 | [43,162][271,244] |
+| 传输 | 传输 | [43,162][157,244] |
+| 本地 | 本地照片 | [43,162][271,244] |
+
+顶栏高度由 64 dp 调整为 68 dp（`TopBarHeight`）并增加 4 dp 标题–副标题间距（`TitleSubtitleGap`）后，5 页标题顶部仍均为 y=162 px，未破坏 R40 的跨页对齐。
+
+## 2. 本地图库标题/副标题间距与控制条
+
+- 标题「本地照片」bounds `[43,162][271,244]`（不变）。
+- 副标题「共 6 个文件 · 2.6 MB · 图库/Pictures/NikonST」bounds `[43,255][684,300]`；原 R40 实测 top=244 → 255 px（+11 px ≈ 4 dp，标题与副标题间已插入 4 dp `Spacer`）。
+- 时间线控制条：checkable 节点 bounds `[0,321][1080,447]`（高 126 px = 48 dp），文本「时间线」bounds `[42,358][901,410]`（左缘 42 px ≈ 16 dp，节点因 `toggleable` 合并语义撑满剩余宽度）；Switch 位于行右侧，右缘距屏 16 dp。
+- 开关切换：点按 `(960,384)` 关闭时间线 → 日期标题「12月21日 星期一」消失、checkable checked=false；再点按 → 日期标题恢复、checked=true。
+- 截图：`screenshots/124-local-timeline-row.png`。
+
+## 3. 回归与限制
+
+- 顶栏标题/副标题双击区域仍在（标题块含 4 dp 间距），下拉刷新（`PullToRefreshBox`）与空态布局未改动；时间线开关持久化逻辑未改动。
+- 构建与测试：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；107/107 JVM 测试；lint 0 errors / 14 warnings。
+- 真机上的 4 dp 标题间距、68 dp 顶栏高度与独立控制条视觉比例待用户 L4 确认。
