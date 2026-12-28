@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -260,9 +261,12 @@ fun SettingsSheet(vm: MainViewModel) {
         onDismissRequest = vm::closeSettings,
         sheetState = sheetState,
     ) {
+        // Fixed sheet height with internal scrolling: a content-height sheet lets ModalBottomSheet
+        // creep up over the status bar while the list scrolls, especially on shorter viewports.
         Column(
             Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.9f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp)
                 .padding(bottom = 28.dp),

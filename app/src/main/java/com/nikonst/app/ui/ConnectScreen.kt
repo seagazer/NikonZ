@@ -81,15 +81,9 @@ fun ConnectScreen(
     val usbPendingDeviceId by vm.usbPendingDeviceId.collectAsStateWithLifecycle()
     val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
     val usbDetected = usbCameras.isNotEmpty()
-    val usbOnly = usbConnected || usbDetected
     Column(modifier.fillMaxSize()) {
         AppTopBar(
             title = "连接相机",
-            subtitle = if (usbOnly) {
-                "USB 高速传输 · 原图快传 · 断点续传"
-            } else {
-                "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
-            },
             actions = {
                 IconButton(onClick = vm::openSettings) {
                     Icon(Icons.Rounded.Settings, contentDescription = "设置")

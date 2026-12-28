@@ -448,6 +448,15 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10 Android 17，1080×2424，密度 420）**：`adb install -r` 后 uiautomator 实测 5 个页签标题 bounds：连接「连接相机」[43,162][271,244]、相机「相机相册」[43,162][271,244]、遥控「遥控拍摄」[43,162][271,244]、传输「传输」[43,162][157,244]、本地「本地照片」[43,162][271,244]（顶栏容器 [0,142][1080,310] 高 64 dp）；连接页设置图标作为 `AppTopBar` action 与其他页 action 同右缘。本地顶栏刷新按钮消失、时间线开关保留（bounds [811,163][1069,289]）；下拉手势显示 MD3 主色下拉指示（`screenshots/114-local-pull-to-refresh.png`）；数据闭环：临时将 `BUNNY_TEST.MP4` 的 MediaStore `owner_package_name` 改为 `com.android.shell` 后下拉刷新，副标题 274→273 文件，恢复 owner 后下拉刷新回到 274；空态（全部行 owner 临时改 shell）恢复 owner 后下拉刷新从「还没有本地照片」恢复 274 文件；6 次上滑后双击标题（间隔 120 ms）1.2 s 内回到顶部（日期标题「12月25日 星期五」[43,358][1048,410]、首屏照片恢复，`screenshots/115-local-double-tap-top.png`）；连接页标题/设置按钮统一（`screenshots/113-connect-header-unified.png`）；时间线开关点按仍可开关。详见 `logs/feedback15-pull-refresh-and-header-bounds.txt`。
 - **局限（L4）**：真机上的下拉手势/指示动画手感、最短 400 ms 刷新指示观感、双击标题回顶滚动动画、5 个页签标题观感与 `EmptyState`/遥控覆盖层 48 dp 按钮观感待用户真机确认；`gradle.properties` 中已有的 `org.gradle.tooling.parallel=true` 未纳入本次改动。
 
+### 4.31 连接页副标题移除与设置弹层固定高度（R41 / ADR-035）L2/L3 验证（2026-12-28 22:00–22:06）
+
+- **背景**：用户 2026-12-28 要求删除连接页标题下「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」小字，并反馈设置弹层从下往上弹出后顶部会慢慢移动撑满全屏；补充说明「模拟器上是点设置打开后，触摸页面向上滑才会出现这个问题。小米真机上是自动回出现这个问题」。
+- **复现（修复前）**：模拟器设为 1200×2670 / density 480（小米真机同尺寸）打开设置弹层后 `设置` 标题在 `y=269`，向上滑动内容后弹层顶部像素从 `y=56` 上移到 `y=0` 并覆盖状态栏，对应「顶部慢慢移动撑满全屏」。
+- **改动范围**：`ui/ConnectScreen.kt` 移除 `AppTopBar` 的 `subtitle` 与 `usbOnly` 变量（透明占位副标题行保留，标题顶部与其他页签一致）；`ui/Dialogs.kt` `SettingsSheet` 内容列增加 `fillMaxHeight(0.9f)` 固定高度（保留内部 `verticalScroll` 与默认 `ModalBottomSheet` 手势）。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,405,828** 字节（SHA-256 `9f056884250f4c802450ef8788d1499bf6b7897bf32e47a507ef8e8fc5f5db73`）；**105/105** JVM 测试、lint 0 errors / 14 warnings。
+- **模拟器核对（L3，Pixel_10）**：默认 1080×2424 下连接页 `uiautomator` 文本仅「连接相机」无副标题小字（`screenshots/116-connect-header-no-subtitle.png`）；点击设置打开弹层（`screenshots/117-settings-sheet-fixed.png`）后向上滑动内容，`screenshots/118-settings-sheet-scroll-top-stable.png` 显示顶部像素 y=223 与打开前一致、内容已滚动（「设置」标题滚出、外观/存储/关于仍可见），不再上移撑满全屏；小米尺寸 1200×2670@480 下同样上滑前后顶部 y=245 不变；从弹层向下滑动可正常关闭回到连接页。
+- **局限（L4）**：adb `shell input` 在小米真机上被 `SecurityException: INJECT_EVENTS` 拒绝，无法自动注入复测；需用户在小米真机确认设置弹层打开与上滑行为；纯 UI 排版/弹层高度改动，无协议与数据变更。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

@@ -469,3 +469,15 @@
 - 备选: (a) 照片格子挂 `combinedClickable(onDoubleClick)` 回顶——否决：会为单击打开查看器引入系统双击等待（~300 ms），且与「点图看大图」冲突，用户确认改为双击顶部标题栏；(b) 仅把连接页顶部 padding 调到 10 dp——否决：图标右缘 28 dp 与页面水平 padding 仍不统一，迁移共享 `AppTopBar` 更彻底；(c) 无副标题页显示虚构副标题以占位——否决：遵循「稿外提示文案不写」，改用透明占位字符；(d) 空态不支持下拉刷新——否决：移除刷新按钮后空态仍需刷新入口；(e) 下拉刷新不做最短显示——否决：MediaStore 本地查询通常 <100 ms，指示无法感知，400 ms 上限仅影响手动刷新且不阻塞数据更新。
 - 影响: 修改 `ui/LocalScreen.kt`、`ui/Components.kt`、`ui/ConnectScreen.kt`、`ui/CameraGalleryScreen.kt`、`ui/RemoteControlScreen.kt`、`ui/TransferScreen.kt`、`ui/Theme.kt`、`MainViewModel.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（105/105 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 65,422,424 字节、SHA-256 `4c154ebda45a4fc53a21ab841de2159f71f54ea3b78c421e6359f8db8d2fb1e2`）；Pixel_10 模拟器 L3：5 页标题 bounds 顶部均 y=162 px、下拉刷新数据闭环 274↔273 与空态下拉恢复、双击标题回顶、时间线开关回归（`screenshots/113`–`115`、`logs/feedback15-pull-refresh-and-header-bounds.txt`）。
 - 重访: 真机确认下拉刷新指示/最短 400 ms 手感、标题双击回顶动画与 5 页标题观感；后续新增页签或空态统一走 `AppTopBar` 与 `AppDimens` 令牌。
+
+## ADR-035 连接页副标题移除与设置弹层固定高度
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；小米真机复测待 L4 确认） · 来源: (user, 2026-12-28)「连接相机标题下面那行wifi无线直连...的小字删除。点击连接右上角的设置，从下往上弹出设置页面，顶部本机会出现慢慢移动填充满全屏的问题」；补充 (user, 2026-12-28)「模拟器上是点设置打开后，触摸页面向上滑才会出现这个问题。小米真机上是自动回出现这个问题」
+- 背景: 连接页在 R40 迁移共享 `AppTopBar` 后仍保留「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」/ USB-only 副标题；设置底部弹层内容按内容高度测量，在较短视口或向上拖动内容时弹层顶部会慢慢上移直到贴住状态栏/撑满全屏（模拟器 1200×2670@480 复现：上滑后弹层顶部 y 从 56 px 变为 0，原因为内容高度接近视口 + ModalBottomSheet 向上滚动耦合）。
+- 决策:
+  1. **删除连接页副标题**：`ConnectScreen` 的 `AppTopBar` 不再传 `subtitle`，删除仅服务该副标题的 `usbOnly` 变量；`AppTopBar` 继续用透明占位副标题行保持标题高度与其他页签一致。
+  2. **设置弹层固定高度**：`SettingsSheet` 的内容 `Column` 在 `verticalScroll` 前加 `fillMaxHeight(0.9f)`，弹层始终占约 90% 屏高并保留顶部边距，内容只在弹层内部滚动；`ModalBottomSheet` 手势保持开启，向下滑动仍可关闭，向上滑动只滚动内容不再推动弹层顶部（固定高度后锚点稳定）。
+  3. **关闭入口不变**：下滑手势、点击遮罩、返回键与点击拖拽把手均保持可用。
+- 备选: (a) 设置 `sheetGesturesEnabled = false`——已验证可行但会失去下滑关闭手感，未采用；(b) 改成整页全屏设置页——改动范围更大且与现有底部面板交互不一致，未采用；(c) 仅用 `heightIn(max=…)` 限制内容高度——内容随字体/数据变化时高度仍可能漂移，90% 固定比例更稳定。
+- 影响: 修改 `ui/ConnectScreen.kt`、`ui/Dialogs.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`（105/105 JVM 测试、lint 0 errors / 14 warnings，`app-debug.apk` 65,405,828 字节、SHA-256 `9f056884…`）；Pixel_10 模拟器默认 1080×2424 与小米尺寸 1200×2670@480 均核对：连接页无副标题，设置弹层上滑前后顶部像素 y 不变（223/245）、内容正常滚动、下滑关闭可用（`screenshots/116`–`118`）；详见 `doc/validation/validation-report.md` §4.31、证据 V35。
+- 重访: 小米真机复测设置弹层打开与上滑（adb 注入输入受系统权限限制，需用户真机确认）；若后续设置内容变短/加长，固定 90% 高度仍稳定，必要时再调比例。
