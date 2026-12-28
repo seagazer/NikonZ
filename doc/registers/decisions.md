@@ -545,3 +545,16 @@
 - 备选: (a) 标题照用户原文全大写「WIFI无线连接」——否决：与应用内「Wi‑Fi」写法不一致，统一为「Wi-Fi 无线连接」；(b) 仅改文字保留手机图标——否决：用户明确要求 Wi‑Fi 图标；(c) 同时删除「更快」相关说明段落中的「明显更快」——否决：用户仅要求去掉标题后的「（更快）」，说明正文未要求改动。
 - 影响: 修改 `ui/ConnectScreen.kt`（导入 `Icons.Rounded.Wifi` 替代 `PhoneAndroid`、两处标题文案）；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（112/112 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `484aa45bf062738ebf3c7cfc088c31f361136292eca81a6cd359bc1628e8cdec`）；Pixel_10 模拟器核对 uiautomator「Wi-Fi 无线连接」`[204,792][483,853]`、「USB 有线连接」`[204,1597][466,1658]` 与 Wi‑Fi 图标截图（`screenshots/126-connect-wifi-guide.png`、`logs/feedback20-connect-guide-copy.txt`）。
 - 重访: 真机确认 Wi‑Fi 图标观感与文案排版；如后续补充中文以外标题，保持与全局 Wi‑Fi 写法一致。
+
+## ADR-041 仓库更名 NikonZ、双语 README 与 Apache-2.0 许可
+
+- 日期: 2026-12-28 · 状态: 已采纳（文档 / 元数据变更，L2 已验证） · 来源: (user, 2026-12-28)「1.把当前工作空间文件夹名称也改成NikonZ 2.生成一份完善的readme（中英文，要有截图效果），补充需要的licence（阿帕奇）和其他信息，把本地推送到我的github上的NikonZ」
+- 背景: 应用显示名已在 R38/ADR-032 改为 **Z**；工作空间目录与 Gradle 根工程仍为 `NikonST`，README 为 74 KB 开发日志（R1–R46 逐轮记录），缺少面向访客的项目主页、英文说明、许可证与 GitHub 仓库信息。GitHub 上已创建空仓库 `seagazer/NikonZ`（仅含初始 `.gitignore` 提交）。
+- 决策:
+  1. **目录与根工程名**：工作空间目录 `NikonST` → `NikonZ`，`settings.gradle.kts` 的 `rootProject.name` → `NikonZ`；`applicationId`（`com.nikonst.app`）、包名、`Pictures/NikonST/` 图库目录、日志 tag `NikonSt` 与应用显示名 `Z` 均保持不变（升级兼容边界同 ADR-032）。
+  2. **首页 README**：重写 `README.md` 为中文项目主页，新增 `README.en.md` 英文版：项目简介、最新界面截图（`doc/readme/`，由当前 APK + mock 相机在 Pixel_10 模拟器重拍并压缩到 900 px 高）、功能亮点、构建与安装、Wi‑Fi / USB / 遥控 / 模拟相机使用步骤、兼容性与验证状态、协议要点、项目结构、文档索引、FAQ、致谢声明与许可证；原开发日志完整归档为 `README.dev-log.md`（保留 R1–R46 与原有链接），并在文首加归档说明。
+  3. **许可证与其他信息**：新增根目录 `LICENSE`（Apache License 2.0，Copyright 2026 seagazer）与 `NOTICE`（独立第三方非官方声明、参考来源、Unsplash 样本与商标说明）；README 增加 shields.io 徽章、截图展示网格、贡献 / 联系方式与许可证段落；新增 `doc/readme/icon.png`（由 `ic_launcher` 矢量参数渲染）与 `doc/readme/icon.svg`。
+  4. **GitHub 推送**：保留原 `origin`（Gitee），新增 `github` remote 指向 `https://github.com/seagazer/NikonZ.git`；合并远程初始 `.gitignore` 提交（并集整合本地忽略项）后推送 `main`，上游设为 `github/main`，不使用 force push。
+- 备选: (a) 只替换 README 标题不重写内容——否决：「完善的 readme」需要面向用户的双语项目主页；(b) 直接覆盖旧 README 丢弃开发日志——否决：R1–R46 验证与决策上下文有溯源价值，归档保留；(c) 重命名包名 / 图库目录为 NikonZ——否决：会导致覆盖安装后丢失已下载照片、配对与既有配置（沿用 ADR-032 兼容边界）；(d) 直接 force push 覆盖 GitHub 初始提交——否决：保留远程初始提交并合并 `.gitignore` 更安全。
+- 影响: 工作空间目录改名；`settings.gradle.kts`（`rootProject.name`）；新增 `README.md`、`README.en.md`、`LICENSE`、`NOTICE`、`doc/readme/`（图标与 10 张压缩截图）；`README.md` → `README.dev-log.md` 归档；合并 `.gitignore`；无应用代码 / 协议 / 数据 / 权限 / 依赖变更。验证：README 图片与文档链接存在性检查、`./gradlew :app:testDebugUnitTest`（112/112）、GitHub 推送后 API 核对仓库内容。
+- 重访: 后续发布 GitHub Release 时补充预编译 APK 与变更日志；如需正式商标 / 商用，再评估名称检索。

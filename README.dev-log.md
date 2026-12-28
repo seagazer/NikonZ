@@ -1,5 +1,7 @@
 # Z
 
+> **归档说明**：本文件是 2026-12-28 之前的开发日志与验证摘要（R1–R46）。项目主页已改为 [README.md](README.md)（[English](README.en.md)）；应用显示名当时为 **Z**。
+
 > 为「相机开启 Wi‑Fi 连接（显示 SSID/密码）→ 手机连接相机 Wi‑Fi → 打开 App 预览相机照片 → 勾选下载原图」重做的尼康无线快传 Android App。原生 Kotlin + Jetpack Compose，Material 3 设计，PTP/IP 与 PTP/USB 直连，无云端、无登录、无第三方 SDK。
 >
 > **2026-12-22 新增 USB 有线连接方式**：用支持数据传输的 USB‑C 数据线直连相机与手机（Android USB Host），走 PIMA 15740 PTP/USB 容器协议；Z6II 等 Wi‑Fi 上限低（实测 ~2 MB/s）的老机型可通过 USB 突破无线瓶颈，相册、查看器、下载/暂停/取消、本地图库等全部模块与 Wi‑Fi 完全一致（调研见 [`doc/context/nikon-usb-research.md`](doc/context/nikon-usb-research.md)）。

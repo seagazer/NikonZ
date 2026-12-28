@@ -1,0 +1,16 @@
+NikonZ
+Copyright 2026 seagazer
+
+This project is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party notes
+-----------------
+- This is an independent third-party project and is not affiliated with Nikon
+  Corporation. SnapBridge is a trademark of Nikon Corporation.
+- Protocol facts and field experience referenced public resources including
+  gphoto/libgphoto2, N-link (MIT), ZENCHE and mmattes/ptpip. No third-party
+  source code is bundled; the implementation in this project is original.
+- Sample photos in tools/mock_camera/media_src are from Unsplash; see
+  tools/mock_camera/media_src/SOURCES.md for attribution and sources.
+- Android, Google Play and Material Design are trademarks of Google LLC.
+  Jetpack Compose and Kotlin are trademarks of their respective owners.
