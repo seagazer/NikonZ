@@ -46,10 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikonst.app.MainTab
@@ -62,6 +64,9 @@ private sealed interface LocalEntry {
     data class Header(val label: String, val key: String) : LocalEntry
     data class Cell(val local: LocalMedia, val index: Int) : LocalEntry
 }
+
+private val DateHeaderTopPadding = 14.dp
+private val DateHeaderBottomPadding = 6.dp
 
 @Composable
 fun LocalScreen(
@@ -101,6 +106,17 @@ fun LocalScreen(
         }
     }
     val totalBytes = remember(localMedia) { localMedia.sumOf { it.size } }
+    val headerFlags = remember(entries) { entries.map { it is LocalEntry.Header } }
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val headerTextStyle = MaterialTheme.typography.titleSmall
+    val headerHeightPx = remember(density, headerTextStyle, textMeasurer) {
+        val textHeight = listOf("今天", "12月25日 星期五").maxOf { sample ->
+            textMeasurer.measure(sample, style = headerTextStyle, maxLines = 1).size.height
+        }
+        textHeight + with(density) { (DateHeaderTopPadding + DateHeaderBottomPadding).roundToPx() }
+    }
+    val gridGapPx = remember(density) { with(density) { AppDimens.GridGap.roundToPx() } }
     val scope = rememberCoroutineScope()
     var pullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(loading) { if (!loading) pullRefreshing = false }
@@ -116,7 +132,26 @@ fun LocalScreen(
                 null
             },
             onTitleDoubleTap = if (localMedia.isNotEmpty()) {
-                { scope.launch { gridState.animateScrollToItem(0) } }
+                {
+                    scope.launch {
+                        val cellSizePx = gridState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { (it.key as? String)?.startsWith("lc:") == true }
+                            ?.size
+                            ?.height
+                        if (cellSizePx != null) {
+                            LocalGalleryScroll.animateScrollToTop(
+                                state = gridState,
+                                isHeader = headerFlags,
+                                cellSizePx = cellSizePx,
+                                headerHeightPx = headerHeightPx,
+                                gapPx = gridGapPx,
+                                density = density,
+                            )
+                        } else {
+                            gridState.animateScrollToItem(0)
+                        }
+                    }
+                }
             } else {
                 null
             },
@@ -218,7 +253,11 @@ fun LocalScreen(
                                         entry.label,
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
+                                        modifier = Modifier.padding(
+                                            start = 4.dp,
+                                            top = DateHeaderTopPadding,
+                                            bottom = DateHeaderBottomPadding,
+                                        ),
                                     )
                                 }
                                 is LocalEntry.Cell -> {

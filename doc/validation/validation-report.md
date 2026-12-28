@@ -493,6 +493,15 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10 AVD 副本，Android 17，1080×2424，密度 420）**：`adb install -r` 后推入 6 张示例图并标记 owner；uiautomator 实测连接/相机/遥控/传输/本地 5 页标题 bounds 顶部仍均为 y=162 px（标题位置不变）；本地副标题「共 6 个文件 · 2.6 MB · 图库/Pictures/NikonST」bounds `[43,255][684,300]`（原 top 244 → +11 px ≈ 4 dp 间距）；时间线控制条 checkable bounds `[0,321][1080,447]`（高 126 px = 48 dp），文本「时间线」左缘 x=42 px ≈ 16 dp，Switch 位于右侧且右缘 16 dp；点按控制条关闭时间线后日期标题「12月21日 星期一」消失、再打开恢复；`screenshots/124-local-timeline-row.png`；`logs/feedback18-local-timeline-row.txt`。下拉刷新、双击标题回顶、空态布局未改（R40 回归项由既有实现保持）。
 - **局限（L4）**：真机上 4 dp 标题/副标题间距、68 dp 顶栏高度与独立时间线控制条的视觉比例/手感待用户确认。
 
+### 4.35 时间线模式双击标题回顶分段修复（R45 / ADR-039）L2/L3 验证（2026-12-28 23:08–23:15）
+
+- **背景**：用户 2026-12-28 反馈「本地照片选择时间线模式时，先滑到底部，再双击顶部标题区域，会一段一段的滑动到顶部」。
+- **根因**：`LazyGridState.animateScrollToItem(0)`（Foundation 1.10.3）按 2500 dp/1500 dp 分段 spring 并用可见行平均高度估算屏外行；时间线日期标题行（约 40 dp 全跨度）与方形照片行（约 124 dp）高度差异导致行高/行数估算失真，回顶呈多段起停。
+- **改动范围**：新增 `ui/LocalGalleryScroll.kt`（`distanceToTopPx` 精确行距离、`durationMs`、`animateScrollToTop` 单段 `animateScrollBy` tween 260–700 ms + 2 dp 过冲；兜底 `scrollToItem(0)`）；`ui/LocalScreen.kt` 用 `TextMeasurer` 测标题行高、从可见宫格取单元格高度并接入新回顶逻辑；新增 `LocalGalleryScrollTest` 5 项。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；**112/112** JVM 测试、lint **0 errors / 14 warnings**；`app-debug.apk` **64,166,389** 字节（SHA-256 `10c0b04856785c45bd65391f08084987aed2ce93528e46a37da1768413848f3b`）。
+- **模拟器核对（L3，Pixel_10 AVD 副本，Android 17，1080×2424，密度 420）**：推入 150 张示例图并标记 owner；时间线开启（150 项 + 1 个日期标题「未知日期」）；15 次上滑到底后首屏 `PIC_013/PIC_007`、日期标题离屏；双击标题 `(250,200)`（间隔 120 ms）并连续截屏：首帧位于滚动中途（无日期标题），下一帧已到顶部「未知日期」[43,495][1048,547]、首屏恢复 `PIC_025/PIC_031`；落点 top=495 px 与首次进入本地顶部一致（控制条底 447 + grid top 4 dp 10 px + 标题上 padding 14 dp 37 px ≈ 494–495），验证精确距离直达顶部且为单段连续位移（`screenshots/125-local-scroll-top-after-doubletap.png`、`logs/feedback19-local-scroll-top.txt`）。
+- **局限（L4）**：真机 120 Hz 下的滚动时长/缓动手感与大量多日期标题行的实际观感待用户确认；测试媒体只有一个日期标题，多标题行的距离计算由单测覆盖（标题整行、部分行、连续网格）。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

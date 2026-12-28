@@ -519,3 +519,16 @@
 - 备选: (a) 仅在本地页加间距——否决：破坏 R40 的 5 页标题顶部对齐；且共享 `AppTopBar` 的副标题间距全局统一更一致；(b) 只加间距不增加栏高——否决：标题块变高后整体上移 2 dp，贴近状态栏；(c) 时间线开关改成顶栏图标/FilterChip——否决：用户仍称「开关」且 `Switch` 状态最直观，独立控制条沿用设置页「左标签右开关」布局；(d) 把控制条并入可滚动列表——否决：切视图控制保持固定可见，与相机页筛选行位置一致。
 - 影响: 修改 `ui/Theme.kt`、`ui/Components.kt`、`ui/LocalScreen.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（107/107 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `b84b42849846cd3454e98ea0946e0a91bf65dfa6dbc7eb2746ecf4c98c16bd11`）；Pixel_10 模拟器 L3：5 页标题顶部 y=162 px 不变、本地副标题 top 244→255 px、时间线控制条 [0,321][1080,447]（48 dp）、开关切换正常（`screenshots/124-local-timeline-row.png`、`logs/feedback18-local-timeline-row.txt`）。
 - 重访: 真机确认 4 dp 间距观感、68 dp 顶栏高度与独立控制条的视觉比例；若后续给时间线控制条增加说明文案，沿用左标签右开关的 MD3 设置行布局。
+
+
+## ADR-039 时间线模式双击标题回顶改为单段平滑滚动
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机手感待 L4 确认） · 来源: (user, 2026-12-28)「本地照片选择时间线模式时，先滑到底部，再双击顶部标题区域，会一段一段的滑动到顶部」
+- 背景: R40 使用 `gridState.animateScrollToItem(0)` 回顶。Compose Foundation `LazyLayoutScrollScope.animateScrollToItem` 对长距离按 `TargetDistance = 2500 dp` / `BoundDistance = 1500 dp` 循环起 spring、依赖 `visibleLinesAverageMainAxisSize` 估算未组合行；时间线模式中全跨度日期标题行与方形照片行高度差异大（约 40 dp vs 124 dp），行高与行数估算同时偏离，产生多段起停的视觉分段。
+- 决策:
+  1. **精确距离计算**：新增 `ui/LocalGalleryScroll.kt` 的纯函数 `distanceToTopPx`，按本地网格真实行结构（全跨度标题独占一行；普通单元格每行最多 3 个；每行后加 `GridGap` 8 dp）累加首个可见行之前所有行高，再加 `firstVisibleItemScrollOffset`；`LocalScreen` 用 `TextMeasurer` 按 `titleSmall` + 14/6 dp 上下 padding 实测标题行高，从 `layoutInfo.visibleItemsInfo` 的可见单元格取实测高度（方形）。
+  2. **单段 tween 滚动**：`animateScrollToTop` 调用 `gridState.animateScrollBy(-(distance + 2 dp), tween(durationMs, AppMotion.StandardEasing))`，一个动画覆盖全程；`durationMs = 220 + distanceDp * 0.04`，限制 260–700 ms；2 dp 过冲由顶部 clamp 吸收，避免停在离顶几像素处；若仍不在顶部则兜底 `scrollToItem(0)`。
+  3. **适用范围与兜底**：时间线开/关都走新逻辑；无法取得可见单元格高度时退回 `animateScrollToItem(0)`；双击区域、下拉刷新、时间线状态不变。
+- 备选: (a) 沿用 `animateScrollToItem(0)` 仅缩短每段距离——无法改变其分块与平均估算机制；(b) 直接 `scrollToItem(0)` 瞬移——失去平滑回顶观感；(c) 自定义 `LazyLayoutScrollScope.animateScrollToItem` 循环——该扩展为 internal 且仍需复制分段 spring 逻辑，不如直接按行结构精确算距离后单次 `animateScrollBy`；(d) 为标题行与照片行改用等高占位——改变视觉布局，成本更高。
+- 影响: 新增 `ui/LocalGalleryScroll.kt`、`LocalGalleryScrollTest.kt`；修改 `ui/LocalScreen.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（112/112 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `10c0b04856785c45bd65391f08084987aed2ce93528e46a37da1768413848f3b`）；Pixel_10 模拟器 L3：150 项时间线网格滑到底双击标题，连续截帧为单段连续位移，日期标题落点 top=495 px 与首次进入顶部一致（`screenshots/125-local-scroll-top-after-doubletap.png`、`logs/feedback19-local-scroll-top.txt`）。
+- 重访: 真机 120 Hz 下的滚动时长/缓动手感与多日期分组（大量标题行）观感待 L4 确认；若本地网格列数或日期标题内边距调整，需同步更新 `LocalGalleryScroll` 的常量与单测。
