@@ -161,6 +161,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _themeMode = MutableStateFlow(prefs.themeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _localTimeline = MutableStateFlow(prefs.localTimeline)
+    val localTimeline: StateFlow<Boolean> = _localTimeline.asStateFlow()
+
     private val _thumbEpoch = MutableStateFlow(0)
     val thumbEpoch: StateFlow<Int> = _thumbEpoch.asStateFlow()
 
@@ -1376,6 +1379,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: ThemeMode) {
         prefs.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setLocalTimeline(enabled: Boolean) {
+        prefs.localTimeline = enabled
+        _localTimeline.value = enabled
     }
 
     suspend fun clearThumbCache() {

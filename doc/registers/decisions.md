@@ -420,3 +420,28 @@
 - 备选: (a) ZBeam / ZFetch / ZSync / ZRush / ZPort——保留为候选，用户选择 ZSpeed（延续 NikonSpeed 的 Speed 认知）；(b) 仅改显示名而保留主机名 `NikonSpeed-<型号>`——否决：主机名是相机端可见的设备名，仍含 Nikon 字眼；(c) 同步重命名包名 / 图库目录 / 日志 tag——否决：会导致升级后丢失已下载照片、配对信息与既有配置，且此前已确认保持兼容。
 - 影响: 修改 `app/src/main/res/values/strings.xml`、`ui/Dialogs.kt`、`data/AppPreferences.kt`、`ui/ConnectScreen.kt`、`connection/CameraSessionManager.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 通过（`app-debug.apk` 64,117,241 字节、SHA-256 `b0856cc57e976b305bcfa8ac526fd947e81b89865bb0ea9c8238e27469c06130`、105/105 JVM 测试、lint 0 errors / 14 warnings）；`aapt2 dump badging` 显示 `application-label:'ZSpeed'` 且 `package: name='com.nikonst.app'` 不变；Pixel_10 模拟器应用抽屉显示 **ZSpeed** 与新图标（`screenshots/104-launcher-zspeed.png`）、连接页引导显示「在 ZSpeed 中点击「搜索相机」」（`105-connect-guide-zspeed.png`）、设置关于页显示「ZSpeed / 版本 1.0.0」且下载路径仍为「内部存储/Pictures/NikonST」（`106-settings-about-zspeed.png`）；图标预览 `102-icon-redesign-final-preview.png` 已用 ZSpeed 标签重渲染。
 - 重访: 用户真机确认桌面名称与关于页；若后续决定公开上架 / 商用，再做正式商标检索，并评估是否需要连同包名（`com.nikonst.app`）与图库目录一并迁移的兼容方案。
+
+## ADR-031 本地图库新增「时间线」开关
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机观感待 L4 确认） · 来源: (user, 2026-12-28)「本地图库当前显示是时间线分块列表，增加一个时间线开关，打开保持当前显示，关闭则按连续列表显示」
+- 背景: 本地图库当前始终按日期标题分块（`DateLabeler`：今天 / 昨天 / M月d日 / yyyy年M月d日）显示 3 列网格，用户希望在保留默认分块视图的同时可以切换为不带日期标题的连续列表。
+- 决策:
+  1. **开关位置与交互**：`LocalScreen` 顶栏（`AppTopBar` actions）刷新按钮左侧新增「时间线」标签 + MD3 `Switch`；整行使用 `toggleable(role = Role.Switch)`、高 48 dp，整行可点且无障碍合并为单个开关；本地无照片（空态）时不显示开关。
+  2. **显示规则**：开启时沿用当前的日期分块列表——`buildList` 在日期标签变化处插入 `LocalEntry.Header`（span 占满整行），其余为 `LocalEntry.Cell`；关闭时不生成任何 `Header` 条目，全部媒体按时间顺序连续排成 3 列网格。两种模式共用同一 3 列网格、间距与 `lc:<id>` 单元格 key。
+  3. **持久化**：`AppPreferences.localTimeline`（`local_timeline`，默认 `true`）保存用户选择，`MainViewModel.localTimeline` StateFlow 驱动界面，切换立即生效并跨重启保留。
+- 备选: (a) 只放在设置面板——否决：开关属于本地图库视图控制，放在图库顶栏更直接且切换时可见效果；(b) 用 `FilterChip` / 菜单项代替 `Switch`——否决：用户明确说「开关」，且 `Switch` 的开/关状态最直观；(c) 默认关闭——否决：用户要求「打开保持当前显示」，因此默认开启保持现有时间线分块视图。
+- 影响: 修改 `ui/LocalScreen.kt`、`MainViewModel.kt`、`data/AppPreferences.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：见 ADR-032 之后的整体构建与 Pixel_10 模拟器截图（`screenshots/107-local-timeline-on.png`、`108-local-timeline-off.png`）。
+- 重访: 用户真机确认开关位置/尺寸；若需保留滚动锚点或记忆列表位置，可追加滚动位置映射。
+
+## ADR-032 应用更名：ZSpeed → Z
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机显示与主机名回显待 L4 确认） · 来源: (user, 2026-12-28)「此外，把应用名改成Z」
+- 背景: R36（ADR-030）已将应用从 NikonSpeed 更名为 ZSpeed；用户现要求把应用名改为单字母 **Z**，与图标中的白色单线 Z 保持一致，进一步精简显示名。
+- 决策:
+  1. **新名称 Z**：应用显示名、关于页标题、默认主机名与引导/提示文案统一改为 `Z`。
+  2. **改动点**：`res/values/strings.xml` `app_name` → `Z`；`ui/Dialogs.kt` 设置「关于」标题 → `"Z"`；`data/AppPreferences.kt` `defaultHostName()` → `"Z-<型号>"`；`ui/ConnectScreen.kt` Wi‑Fi / USB 引导第 3 步文案 →「在 Z 中点击「搜索相机」」/「回到 Z 点击「USB 连接相机」」；`connection/CameraSessionManager.kt` USB 授权失败提示 →「请在系统弹窗中允许 Z 访问 USB 设备」。
+  3. **兼容边界**：`applicationId` 保持 `com.nikonst.app`、系统图库目录保持 `Pictures/NikonST/`、诊断日志 tag 保持 `NikonSt`、内部类名 / 包名 / 配对 GUID 存储不变；关于页免责声明与 R35 图标沿用。
+- 备选: (a) 只改 `app_name` 而保留 ZSpeed 主机名/引导/关于文案——否决：与 R36 一致，主机名和界面文案都是用户可见名称，应统一为 Z；(b) 同步重命名包名 / 图库目录 / 日志 tag——否决：会导致升级后丢失已下载照片、配对信息与既有配置。
+- 影响: 修改 `app/src/main/res/values/strings.xml`、`ui/Dialogs.kt`、`data/AppPreferences.kt`、`ui/ConnectScreen.kt`、`connection/CameraSessionManager.kt`；无协议 / 数据 / 权限 / 依赖变更。整体验证（含 ADR-031）：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 通过（`app-debug.apk` 65,380,416 字节、SHA-256 `3d786968336d8ae52f8193f84160921435e6f242565ad49a3e275a9e0b9addb5`、105/105 JVM 测试、lint 0 errors / 14 warnings）；`aapt2 dump badging` 显示 `application-label:'Z'`、`package: name='com.nikonst.app'` 不变；Pixel_10 模拟器设置关于页显示「Z / 版本 1.0.0」（`screenshots/109-settings-about-z.png`）、连接页引导显示「在 Z 中点击「搜索相机」」（`screenshots/110-connect-guide-z.png`）。
+- 重访: 用户真机确认桌面名称 / 关于页显示与相机端 PTP/IP 主机名（`Z-<型号>`）回显；如公开上架 / 商用，建议再评估正式商标检索。
+

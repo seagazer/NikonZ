@@ -256,7 +256,7 @@ class CameraSessionManager(
                 message = if (detail.startsWith("无法连接相机")) detail else (if (usb) detail.ifBlank { "无法连接 USB 相机" } else "无法连接相机：$detail"),
                 hint = if (usb) {
                     when {
-                        detail.contains("授权") -> "请在系统弹窗中允许 ZSpeed 访问 USB 设备；若未弹出，请重新插拔数据线后再点「USB 连接相机」。"
+                        detail.contains("授权") -> "请在系统弹窗中允许 Z 访问 USB 设备；若未弹出，请重新插拔数据线后再点「USB 连接相机」。"
                         dropped -> "USB 相机可能已断开或休眠：请确认数据线已插紧、相机保持开机，然后点击重试（必要时重新插拔数据线后在弹窗中允许访问）。"
                         else -> "请确认使用支持数据传输的 USB-C 数据线直连相机与手机，相机保持开机；若相机菜单有「USB / USB 数据连接」选项请选择「MTP/PTP」后重试。"
                     }

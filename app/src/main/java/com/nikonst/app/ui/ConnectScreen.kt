@@ -676,7 +676,7 @@ private fun GuideCard(usbOnly: Boolean) {
                 Spacer(Modifier.height(14.dp))
                 GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
                 GuideStep("2", "手机连接相机 Wi-Fi", "打开手机 设置 → WLAN/Wi-Fi，选择相机屏幕显示的 SSID 并输入密码。若提示“无互联网连接”，请选择保持连接。")
-                GuideStep("3", "在 ZSpeed 中点击「搜索相机」", "回到 App 并确认手机仍连接相机 Wi-Fi 后，点击「搜索相机」，App 会直接发现并连接相机。")
+                GuideStep("3", "在 Z 中点击「搜索相机」", "回到 App 并确认手机仍连接相机 Wi-Fi 后，点击「搜索相机」，App 会直接发现并连接相机。")
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 12.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -709,7 +709,7 @@ private fun GuideCard(usbOnly: Boolean) {
             Spacer(Modifier.height(12.dp))
             GuideStep("1", "连接数据线", "使用支持数据传输的 USB-C 数据线连接相机与手机（手机需支持 USB OTG）；部分机型需要 USB-C 转接。")
             GuideStep("2", "打开相机电源", "打开相机；若相机菜单中有「USB」或「USB 数据连接」选项，请选择「MTP/PTP」。")
-            GuideStep("3", "在 App 中授权连接", "回到 ZSpeed 点击「USB 连接相机」（或上方检测到的 USB 相机卡片），在系统弹窗中允许访问，即可浏览和下载。")
+            GuideStep("3", "在 App 中授权连接", "回到 Z 点击「USB 连接相机」（或上方检测到的 USB 相机卡片），在系统弹窗中允许访问，即可浏览和下载。")
             if (!usbOnly) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 12.dp),

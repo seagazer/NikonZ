@@ -1,4 +1,4 @@
-# 项目章程: ZSpeed 1.0（原 NikonSpeed / NikonST）
+# 项目章程: Z 1.0（原 ZSpeed / NikonSpeed / NikonST）
 
 日期: 2026-12-21（2026-12-22 增量：USB 有线连接 R22/ADR-016；2026-12-22 遥控增量：新增「遥控」控制模块 R23/ADR-017）。来源: 用户一次性授权「自主分析 SnapBridge 功能需求、设计方案并实现 Android App」(user, 2026-12-21)；**拓扑更正 (user, 2026-12-21)**：正确流程是相机点击 Wi‑Fi 连接 → 与智能设备建立 Wi‑Fi 连接 → 相机显示 SSID 和密码 → 手机连接相机提供的 Wi‑Fi → 打开 App；**USB 增量 (user, 2026-12-22)**：Z6II 等老机器 Wi‑Fi 传输上限低，新增 USB 连接方式，其他模块功能保持一致，先调研尼康 USB 方案再基于当前实现扩展；**遥控增量 (user, 2026-12-22)**：「调研一下snapbridge控制相机的功能，在当前app中新增一个控制模块，可以实现app可以远程操控相机功能」。
 
@@ -30,7 +30,7 @@
 - 兼容路径（手机热点/局域网 + 相机 STA/PC 模式）：尼康直读 `0x9434/0x9421/0x9431/0x9530` + 内嵌 JPEG 解析；主机配对 `0x952B/0x935A`（数字配对码与相机确认两种形态），仅在相机要求时弹窗。
 - 原图下载：队列、流式写盘、8 MB 分段、PTP 错误降级、断线重连续传、进度/速度/ETA、**暂停/继续、取消清理（删除 `.part`）**、重试/移除；本次传输批次汇总；已下载去重。
 - 系统图库落盘 `Pictures/NikonST`（MediaStore Images/Video），本地图库、大图查看、分享、打开、删除；RAW 本地缩略图/预览用内嵌 JPEG 兜底。
-- 设置（MD3）：主题（跟随系统/浅色/深色）、下载文件路径、缩略图缓存管理、关于（ZSpeed 版本、开发者 seagazer、主页 github.com/seagazer、联系方式 lifeflowon@gmail.com、说明/免责声明）；应用显示名 ZSpeed 与新自适应图标（ADR-014、R35、R36）。
+- 设置（MD3）：主题（跟随系统/浅色/深色）、下载文件路径、缩略图缓存管理、关于（Z 版本、开发者 seagazer、主页 github.com/seagazer、联系方式 lifeflowon@gmail.com、说明/免责声明）；应用显示名 ZSpeed 与新自适应图标（ADR-014、R35、R36）。
 - 遥控控制模块（2026-12-22 增量）：底部「遥控」页签（实时取景 + 点击对焦 + 对焦/快门/自拍/录像 + 拍摄参数 6 项选择器）；协议层 `PtpTransport.dataOut`（PTP/IP 与 PTP/USB）与 `RemoteControl.kt`；与传输互斥、离开停止并刷新相册、屏幕常亮与 Wi‑Fi 低延迟锁；模拟相机（JVM 与 Python）支持遥控。
 
 **不做（v1.0）**

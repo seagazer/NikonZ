@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -32,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,8 +79,13 @@ fun LocalScreen(
     val thumbEpoch by vm.thumbEpoch.collectAsStateWithLifecycle()
 
     val localMedia by vm.localMedia.collectAsStateWithLifecycle()
-    val entries = remember(localMedia) {
+    val timeline by vm.localTimeline.collectAsStateWithLifecycle()
+    val entries = remember(localMedia, timeline) {
         buildList<LocalEntry> {
+            if (!timeline) {
+                localMedia.forEachIndexed { index, local -> add(LocalEntry.Cell(local, index)) }
+                return@buildList
+            }
             val labeler = DateLabeler()
             var last: String? = null
             var headerOrdinal = 0
@@ -101,6 +110,29 @@ fun LocalScreen(
                 null
             },
             actions = {
+                if (localMedia.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .toggleable(
+                                value = timeline,
+                                role = Role.Switch,
+                                onValueChange = { vm.setLocalTimeline(it) },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "时间线",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Switch(
+                            checked = timeline,
+                            onCheckedChange = null,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
                 IconButton(onClick = { vm.refreshLocalWithLoading() }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "刷新本地相册")
                 }

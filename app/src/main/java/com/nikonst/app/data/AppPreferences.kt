@@ -2,6 +2,7 @@ package com.nikonst.app.data
 
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import com.nikonst.app.connection.CameraEndpoint
 import java.security.SecureRandom
 
@@ -36,8 +37,14 @@ class AppPreferences(context: Context) {
 
     private fun defaultHostName(): String {
         val model = Build.MODEL.replace(Regex("[^A-Za-z0-9-]"), "").take(12).ifBlank { "Android" }
-        return "ZSpeed-$model"
+        return "Z-$model"
     }
+
+    var localTimeline: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_TIMELINE, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_LOCAL_TIMELINE, value) }
+        }
 
     fun isCameraPaired(cameraKey: String): Boolean = pairedCameras().contains(cameraKey)
 
@@ -81,6 +88,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_LOCAL = "last_local"
         private const val KEY_LAST_NAME = "last_name"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_LOCAL_TIMELINE = "local_timeline"
 
         fun bytesToHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 

@@ -424,6 +424,14 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **未改动说明**：包名 `com.nikonst.app`、系统图库目录 `Pictures/NikonST/`、诊断日志 tag `NikonSt`、内部类名（`NikonStRoot` 等）与配对 GUID 存储保持不变，避免升级后丢失已下载照片、配对记录与设置；历史文档 / 截图（如 `103-launcher-new-icon.png` 中旧名 NikonSpeed）作为历史快照保留不回改。
 - **局限（L4）**：真机上的桌面名称 / 关于页显示与更名后 PTP/IP 主机名（`ZSpeed-<型号>`）在相机端的回显未实机验证；ZSPEED 在 SSD / 触控笔等硬件上已有同名品牌，正式上架 / 商用前建议做商标检索。
 
+### 4.28 本地图库时间线开关与应用更名 Z（R37/R38 / ADR-031、ADR-032）L2/L3 验证（2026-12-28 16:40–16:47）
+
+- **背景**：用户 2026-12-28 要求「本地图库当前显示是时间线分块列表，增加一个时间线开关，打开保持当前显示，关闭则按连续列表显示。此外，把应用名改成Z。」
+- **改动范围**：`ui/LocalScreen.kt` 顶栏刷新按钮左侧新增「时间线」`Switch`（整行 `toggleable` + `Role.Switch`，高 48 dp），`entries` 按 `timeline` 状态决定是否插入日期标题 `LocalEntry.Header`（开启保留日期分块，关闭仅连续单元格；空态不显示开关）；`data/AppPreferences.kt` 新增 `localTimeline`（`local_timeline`，默认 `true`）；`MainViewModel.kt` 新增 `localTimeline` StateFlow 与 `setLocalTimeline`；应用名 `app_name` → `Z`，`Dialogs.kt` 关于标题 → `"Z"`，`AppPreferences.defaultHostName()` → `"Z-<型号>"`，`ConnectScreen.kt` Wi‑Fi/USB 引导文案与 `CameraSessionManager.kt` USB 授权提示中的 `ZSpeed` → `Z`。
+- **构建与测试（L2）**：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,380,416** 字节（SHA-256 `3d786968336d8ae52f8193f84160921435e6f242565ad49a3e275a9e0b9addb5`）；**105/105** JVM 测试、lint 0 errors / 14 warnings；`aapt2 dump badging` 显示 `application-label:'Z'`、`package: name='com.nikonst.app'` 不变。
+- **模拟器核对（L3，Pixel_10 Android 17，1080×2424）**：`adb install -r app-debug.apk` 成功；本地页（272 个文件 / 252 MB）顶栏显示「时间线」开关，默认开启显示日期标题「12月25日 星期五」+ 3 列分块（`screenshots/107-local-timeline-on.png`）；点开关关闭后日期标题消失、全部照片连续 3 列网格（`108-local-timeline-off.png`，`SharedPreferences` 写入 `local_timeline=false`）；再次打开写回 `true`，`am force-stop` 重启后保持开启与日期分块；设置关于页显示「Z / 版本 1.0.0」（`109-settings-about-z.png`）；连接页引导第 3 步显示「在 Z 中点击「搜索相机」」（`110-connect-guide-z.png`）。
+- **局限（L4）**：真机桌面应用名显示、关于页观感与更名后 PTP/IP 主机名（`Z-<型号>`）在相机端回显未实机验证；时间线开关在真机上的开关位置与手感待用户确认；公开上架 / 商用前建议做商标检索。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
@@ -487,3 +495,5 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **反馈增量（R34/ADR-028，2026-12-25）仅有 L2/L3 证据**：`app-debug.apk` 64,117,633 字节（SHA-256 `ad85e11f…`）、105/105 JVM 测试、lint 0 errors / 14 warnings；Pixel_10 模拟器截图核对本地/相机网格、本地查看器、遥控实时取景画面直角，直方图浮层/徽标等保持原圆角，无崩溃/布局回归（§4.25）；**真机视觉观感未单独截图验证；未对滚动/过渡帧率做单独 A/B**。
 - **应用图标重设计（R35/ADR-029，2026-12-25）仅有 L2/L3 证据**：`app-debug.apk` 64,117,245 字节（SHA-256 `c17091bf…`）、105/105 JVM 测试、lint 0 errors / 14 warnings；Pixel_10 模拟器应用抽屉截图核对圆形遮罩下的新图标（`screenshots/103-launcher-new-icon.png`），Chrome 模拟覆盖超椭圆 / 圆角方形 / 小尺寸 / 主题单色（`screenshots/102-icon-redesign-final-preview.png`）；**真机桌面观感、非圆形桌面遮罩与 Material You 主题图标实际着色未实机验证；公开上架 / 商用前建议做商标检索**。
 - **应用更名 ZSpeed（R36/ADR-030，2026-12-25）仅有 L2/L3 证据**：`app-debug.apk` 64,117,241 字节（SHA-256 `b0856cc5…`）、105/105 JVM 测试、lint 0 errors / 14 warnings；`aapt2` 确认 `application-label:'ZSpeed'` 且包名仍 `com.nikonst.app`；Pixel_10 模拟器应用抽屉、连接页引导、设置关于页截图核对（`screenshots/104-launcher-zspeed.png`、`105-connect-guide-zspeed.png`、`106-settings-about-zspeed.png`）；**真机桌面 / 关于页显示与真机 PTP/IP 主机名（`ZSpeed-<型号>`）回显未实机验证；正式公开上架 / 商用前建议做商标检索**。
+
+- **本地图库时间线开关与应用更名 Z（R37/R38，ADR-031/032，2026-12-28）仅有 L2/L3 证据**：`app-debug.apk` 65,380,416 字节（SHA-256 `3d786968…`）、105/105 JVM 测试、lint 0 errors / 14 warnings；`aapt2` 确认 `application-label:'Z'` 且包名仍 `com.nikonst.app`；Pixel_10 模拟器核对时间线开关开/关显示与持久化、设置关于页「Z」与连接页引导「在 Z 中点击…」（`screenshots/107`–`110`）；**真机桌面 / 关于页显示与真机 PTP/IP 主机名（`Z-<型号>`）回显未实机验证；正式公开上架 / 商用前建议做商标检索**。
