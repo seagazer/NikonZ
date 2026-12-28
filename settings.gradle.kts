@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NikonST"
+rootProject.name = "NikonZ"
 include(":app")
