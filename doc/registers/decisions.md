@@ -476,11 +476,11 @@
 - 背景: 连接页在 R40 迁移共享 `AppTopBar` 后仍保留「Wi‑Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」/ USB-only 副标题；设置底部弹层内容按内容高度测量，在较短视口或向上拖动内容时弹层顶部会慢慢上移直到贴住状态栏/撑满全屏（模拟器 1200×2670@480 复现：上滑后弹层顶部 y 从 56 px 变为 0，原因为内容高度接近视口 + ModalBottomSheet 向上滚动耦合）。
 - 决策:
   1. **删除连接页副标题**：`ConnectScreen` 的 `AppTopBar` 不再传 `subtitle`，删除仅服务该副标题的 `usbOnly` 变量；`AppTopBar` 继续用透明占位副标题行保持标题高度与其他页签一致。
-  2. **设置弹层固定高度**：`SettingsSheet` 的内容 `Column` 在 `verticalScroll` 前加 `fillMaxHeight(0.9f)`，弹层始终占约 90% 屏高并保留顶部边距，内容只在弹层内部滚动；`ModalBottomSheet` 手势保持开启，向下滑动仍可关闭，向上滑动只滚动内容不再推动弹层顶部（固定高度后锚点稳定）。
-  3. **关闭入口不变**：下滑手势、点击遮罩、返回键与点击拖拽把手均保持可用。
-- 备选: (a) 设置 `sheetGesturesEnabled = false`——已验证可行但会失去下滑关闭手感，未采用；(b) 改成整页全屏设置页——改动范围更大且与现有底部面板交互不一致，未采用；(c) 仅用 `heightIn(max=…)` 限制内容高度——内容随字体/数据变化时高度仍可能漂移，90% 固定比例更稳定。
-- 影响: 修改 `ui/ConnectScreen.kt`、`ui/Dialogs.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`（105/105 JVM 测试、lint 0 errors / 14 warnings，`app-debug.apk` 65,405,828 字节、SHA-256 `9f056884…`）；Pixel_10 模拟器默认 1080×2424 与小米尺寸 1200×2670@480 均核对：连接页无副标题，设置弹层上滑前后顶部像素 y 不变（223/245）、内容正常滚动、下滑关闭可用（`screenshots/116`–`118`）；详见 `doc/validation/validation-report.md` §4.31、证据 V35。
-- 重访: 小米真机复测设置弹层打开与上滑（adb 注入输入受系统权限限制，需用户真机确认）；若后续设置内容变短/加长，固定 90% 高度仍稳定，必要时再调比例。
+  2. **设置弹层固定高度并关闭弹层手势**：`SettingsSheet` 的内容 `Column` 在 `verticalScroll` 前加 `fillMaxHeight(0.9f)`，弹层始终占约 90% 屏高并保留顶部边距，内容只在弹层内部滚动；同时 `sheetGesturesEnabled = false` 关闭 `ModalBottomSheet` 的拖拽与嵌套滚动（初版保留手势，真机从内容区上滑时手势与内部 `verticalScroll` 争抢导致弹层上下持续抖动，2026-12-28 真机反馈后修正）。
+  3. **关闭入口**：点击遮罩、返回键与点击拖拽把手可关闭（下滑手势关闭因抖动问题不再启用）。
+- 备选: (a) 保留 `sheetGesturesEnabled` 仅固定高度——模拟器通过但真机上滑会与内部列表产生嵌套滚动抖动，否决；(b) 改成整页全屏设置页——改动范围更大且与现有底部面板交互不一致，未采用；(c) 仅用 `heightIn(max=…)` 限制内容高度——内容随字体/数据变化时高度仍可能漂移，90% 固定比例更稳定。
+- 影响: 修改 `ui/ConnectScreen.kt`、`ui/Dialogs.kt`；无协议 / 数据 / 权限 / 依赖变更。最终验证（含并行合入的 R42 测试）：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（**107/107** JVM 测试、lint 0 errors / 14 warnings，`app-debug.apk` 64,150,005 字节、SHA-256 `37e10d3b…`）；Pixel_10 模拟器默认 1080×2424 与小米尺寸 1200×2670@480 均核对：连接页无副标题，设置弹层上滑前后顶部像素 y 不变（223/245）、内容正常滚动（`screenshots/116`–`118`）；`sheetGesturesEnabled = false` 组合在小米尺寸模拟器核对内容正常滚动且顶部固定（下滑关闭手势按设计停用）；详见 `doc/validation/validation-report.md` §4.31、证据 V35。
+- 重访: 小米真机复测设置弹层打开与内容上滑是否无抖动（adb 注入输入受 MIUI 权限限制，需用户真机确认）；若后续设置内容变短/加长，固定 90% 高度仍稳定，必要时再调比例或恢复自定义下滑关闭。
 
 ## ADR-036 查看器底部信息面板改为嵌套滑动单页整体
 

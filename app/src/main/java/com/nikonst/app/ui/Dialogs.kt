@@ -260,6 +260,9 @@ fun SettingsSheet(vm: MainViewModel) {
     ModalBottomSheet(
         onDismissRequest = vm::closeSettings,
         sheetState = sheetState,
+        // Sheet drag + nested scroll competes with the inner list on some devices (jitter while
+        // swiping up); the fixed-height sheet only scrolls its content and closes via scrim/back/handle.
+        sheetGesturesEnabled = false,
     ) {
         // Fixed sheet height with internal scrolling: a content-height sheet lets ModalBottomSheet
         // creep up over the status bar while the list scrolls, especially on shorter viewports.

@@ -455,7 +455,8 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **改动范围**：`ui/ConnectScreen.kt` 移除 `AppTopBar` 的 `subtitle` 与 `usbOnly` 变量（透明占位副标题行保留，标题顶部与其他页签一致）；`ui/Dialogs.kt` `SettingsSheet` 内容列增加 `fillMaxHeight(0.9f)` 固定高度（保留内部 `verticalScroll` 与默认 `ModalBottomSheet` 手势）。
 - **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,405,828** 字节（SHA-256 `9f056884250f4c802450ef8788d1499bf6b7897bf32e47a507ef8e8fc5f5db73`）；**105/105** JVM 测试、lint 0 errors / 14 warnings。
 - **模拟器核对（L3，Pixel_10）**：默认 1080×2424 下连接页 `uiautomator` 文本仅「连接相机」无副标题小字（`screenshots/116-connect-header-no-subtitle.png`）；点击设置打开弹层（`screenshots/117-settings-sheet-fixed.png`）后向上滑动内容，`screenshots/118-settings-sheet-scroll-top-stable.png` 显示顶部像素 y=223 与打开前一致、内容已滚动（「设置」标题滚出、外观/存储/关于仍可见），不再上移撑满全屏；小米尺寸 1200×2670@480 下同样上滑前后顶部 y=245 不变；从弹层向下滑动可正常关闭回到连接页。
-- **局限（L4）**：adb `shell input` 在小米真机上被 `SecurityException: INJECT_EVENTS` 拒绝，无法自动注入复测；需用户在小米真机确认设置弹层打开与上滑行为；纯 UI 排版/弹层高度改动，无协议与数据变更。
+- **局限（L4）**：adb `shell input` 在小米真机上被 `SecurityException: INJECT_EVENTS` 拒绝，无法自动注入复测；纯 UI 排版/弹层高度改动，无协议与数据变更。
+- **真机复测与二次修复（2026-12-28 22:30–22:39）**：用户反馈上述保留手势的版本在真机上从内容区上滑时设置页面上下持续抖动（`ModalBottomSheet` 的拖拽/嵌套滚动与内部 `verticalScroll` 争抢）；`SettingsSheet` 最终设置 `sheetGesturesEnabled = false`，仅保留内容列内部滚动与固定 90% 高度，关闭改由遮罩/返回键/点击把手。最终构建（含并行合入的 R42）`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过：`app-debug.apk` **64,150,005** 字节（SHA-256 `37e10d3b04103643fbd6b9cd5b61075be39962f7156f05bae801adeded6cb6a2`），**107/107** JVM 测试、lint 0 errors / 14 warnings；`sheetGesturesEnabled = false + fillMaxHeight(0.9f)` 组合已在 1200×2670@480 模拟器核对内容正常滚动、顶部固定，待用户在小米真机复测确认不再抖动。
 
 ### 4.32 查看器底部信息面板嵌套滑动整体化（R42 / ADR-036）L2/L3 验证（2026-12-28 22:08–22:25）
 
