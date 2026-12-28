@@ -3,6 +3,7 @@ package com.nikonst.app.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -21,11 +22,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -39,7 +45,9 @@ import kotlin.math.roundToInt
  * Shared top app bar for all main tabs: one [MaterialTheme.typography.titleLarge] title (22 sp SemiBold)
  * and an optional [MaterialTheme.typography.bodySmall] subtitle in onSurfaceVariant, with identical insets
  * and action alignment. Tabs whose title is richer than plain text (e.g. the camera name with its status dot)
- * pass [titleContent].
+ * pass [titleContent]. The subtitle line is reserved even when absent so the title sits at the same top
+ * offset on every tab and state. [onTitleDoubleTap] adds a gesture on the title/subtitle block only
+ * (actions keep their own touch targets).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,12 +56,21 @@ fun AppTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     titleContent: (@Composable () -> Unit)? = null,
+    onTitleDoubleTap: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val currentOnTitleDoubleTap by rememberUpdatedState(onTitleDoubleTap)
+    val doubleTapModifier = if (onTitleDoubleTap != null) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { currentOnTitleDoubleTap?.invoke() })
+        }
+    } else {
+        Modifier
+    }
     TopAppBar(
         modifier = modifier,
         title = {
-            Column {
+            Column(doubleTapModifier) {
                 if (titleContent != null) {
                     titleContent()
                 } else {
@@ -71,6 +88,16 @@ fun AppTopBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    // Same style/maxLines as a real subtitle so the title block height (and thus the title's
+                    // top offset inside the 64 dp bar) is identical whether or not a subtitle is shown.
+                    Text(
+                        "中",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Transparent,
+                        maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
             }
@@ -126,7 +153,11 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
-            Button(onClick = onAction, shape = MaterialTheme.shapes.large) {
+            Button(
+                onClick = onAction,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.height(AppDimens.ButtonHeight),
+            ) {
                 Text(actionLabel)
             }
         }

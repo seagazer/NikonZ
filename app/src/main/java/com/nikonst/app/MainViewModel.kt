@@ -227,6 +227,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val VIEWER_TRANSITION_SETTLE_MS = 360L
         private const val VIEWER_PREFETCH_DELAY_MS = 700L
         private const val LOCAL_THUMB_REQUEST_PX = 360
+        private const val LOCAL_REFRESH_MIN_VISIBLE_MS = 400L
     }
 
     init {
@@ -799,7 +800,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Silent refresh by default: the full-width progress indicator only appears when the list is empty. */
     fun refreshLocal() = startLocalRefresh(showLoading = false)
 
-    /** Refresh with the progress indicator (explicit refresh button press). */
+    /** Refresh driven by the pull-to-refresh gesture; the indicator stays for a minimum duration. */
     fun refreshLocalWithLoading() {
         localThumbsFailed.clear()
         _thumbEpoch.update { it + 1 }
@@ -812,6 +813,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val show = showLoading || _localMedia.value.isEmpty()
         _localLoading.value = show
         localRefreshJob = viewModelScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
             try {
                 val completedBefore = transfer.snapshot.value.tasks.filter { it.status == TransferStatus.COMPLETED }
                 val list = gallery.query()
@@ -840,6 +842,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pruneLocalThumbs(ids)
                 }
             } finally {
+                if (showLoading) {
+                    val remaining = LOCAL_REFRESH_MIN_VISIBLE_MS - (SystemClock.elapsedRealtime() - startedAt)
+                    if (remaining > 0) runCatching { delay(remaining) }
+                }
                 if (seq == localRefreshSeq) _localLoading.value = false
             }
         }

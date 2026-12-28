@@ -29,6 +29,8 @@
 > **2026-12-28 反馈增量（R37/R38 / ADR-031、ADR-032）**：① 本地图库顶栏新增「时间线」开关（`Switch`，默认开启并持久化到 `local_timeline`）——开启保持按日期标题分块的 3 列网格，关闭则去掉日期标题、全部照片连续 3 列网格显示；② 应用名由 **ZSpeed** 改为 **Z**：`app_name`、设置关于标题、默认 PTP/IP 主机名（`Z-<型号>`）、Wi‑Fi/USB 连接引导第 3 步与 USB 授权失败提示同步改为 Z；包名 `com.nikonst.app`、图库目录 `Pictures/NikonST/`、日志 tag `NikonSt` 与免责声明不变。Pixel_10 模拟器核对开关开/关与持久化、连接引导与设置关于页（`doc/validation/screenshots/107`–`110`）；`app-debug.apk` 65,380,416 字节（SHA-256 `3d786968…`），105/105 测试、lint 0 errors / 14 warnings。
 >
 > **2026-12-28 未连接相机提示统一（R39/ADR-033）**：相机相册与遥控未连接空态统一为「通过 Wi‑Fi 或 USB 数据线连接相机后，…」（标题「尚未连接相机」、按钮「去连接相机」一致），消除相机页只提 Wi‑Fi、遥控页提 Wi‑Fi/USB 的不一致；Wi‑Fi 扫描无网络/未发现相机状态与 USB 未检测到设备/未授权提示补充「或改用 USB 数据线连接相机」/「或改用 Wi‑Fi 连接」；本地/传输空态保持页面用途说明 + 「去连接相机」入口。Pixel_10 模拟器核对未连接态（`doc/validation/screenshots/111`–`112`）；`app-debug.apk` 65,423,468 字节（SHA-256 `45f3738e…`），105/105 测试、lint 0 errors / 14 warnings。
+>
+> **2026-12-28 本地图库下拉刷新/双击回顶与全局页头统一（R40/ADR-034）**：本地照片顶栏移除刷新按钮，改为 MD3 下拉刷新（`PullToRefreshBox`，空态也可下拉；手动刷新指示最短 400 ms），双击「本地照片」标题/副标题区域平滑滑回顶部（双击区域经用户确认选顶部标题栏，不含时间线开关）；连接页改用共享 `AppTopBar`，`AppTopBar` 无副标题时以透明占位字符恒定保留副标题行，使连接/相机/遥控/传输/本地 5 个页签及空态/有数据状态标题顶部完全一致；同步统一空态主按钮与遥控取景按钮 48 dp、筛选 Chip 行水平边距 16 dp、滚动内容 16/4/24 dp 边距令牌、连接页扫描进度条默认轨道与相机已下载遮罩令牌。Pixel_10 模拟器核对 5 页标题 bounds、下拉刷新 274↔273 数据闭环/空态恢复与双击回顶（`doc/validation/screenshots/113`–`115`、`logs/feedback15-pull-refresh-and-header-bounds.txt`）；`app-debug.apk` 65,422,424 字节（SHA-256 `4c154ebd…`），105/105 测试、lint 0 errors / 14 warnings。
 
 
 > 应用显示名现为 **Z**（NikonST → NikonSpeed → ZSpeed → Z，2026-12-28 R38/ADR-032 更名）；包名保持 `com.nikonst.app`、系统图库目录保持 `Pictures/NikonST/`、诊断日志 tag 保持 `NikonSt`，以免升级后丢失已下载照片与既有配置。

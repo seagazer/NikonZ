@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -83,41 +82,27 @@ fun ConnectScreen(
     val usbConnected = (state as? CameraState.Connected)?.endpoint?.isUsb == true
     val usbDetected = usbCameras.isNotEmpty()
     val usbOnly = usbConnected || usbDetected
-    Column(modifier.fillMaxSize().statusBarsPadding()) {
+    Column(modifier.fillMaxSize()) {
+        AppTopBar(
+            title = "连接相机",
+            subtitle = if (usbOnly) {
+                "USB 高速传输 · 原图快传 · 断点续传"
+            } else {
+                "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
+            },
+            actions = {
+                IconButton(onClick = vm::openSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "设置")
+                }
+            },
+        )
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
+                .padding(horizontal = AppDimens.PageHorizontal)
+                .padding(bottom = AppDimens.PageBottom),
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "连接相机",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = vm::openSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "设置")
-                }
-            }
-            Text(
-                if (usbOnly) {
-                    "USB 高速传输 · 原图快传 · 断点续传"
-                } else {
-                    "Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(AppDimens.SectionGap))
-
             // MD3 fade-through between connection states (Idle → Connecting → Connected / Failed).
             AnimatedContent(
                 targetState = state,
@@ -264,11 +249,7 @@ fun ConnectScreen(
                 if (discovery.scanning || discovery.status.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     if (discovery.scanning) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        )
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(8.dp))
                     }
                     Text(

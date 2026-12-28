@@ -440,6 +440,14 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10 Android 17，1080×2424）**：`adb install -r` + `pm clear com.nikonst.app` 后依次切到相机/遥控/传输/本地/连接页签：相机页空态 uiautomator 文本「尚未连接相机 / 通过 Wi‑Fi 或 USB 数据线连接相机后，即可在这里预览相机中的照片并勾选下载。 / 去连接相机」（`screenshots/111-unconnected-camera.png`）；遥控页空态「尚未连接相机 / 通过 Wi‑Fi 或 USB 数据线连接相机后，可在这里实时取景、遥控快门并调整曝光参数。 / 去连接相机」（`screenshots/112-unconnected-remote.png`）；传输/本地空态分别为「暂无传输任务… / 去连接相机」与「还没有本地照片… / 去连接相机」，不限定连接方式；连接页显示「Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」与「搜索相机」「USB 连接相机」及 Wi‑Fi/USB 双引导。源码 grep 核对所有未连接提示均含两种方式，无残留只提 Wi‑Fi 的空态或扫描失败提示。
 - **局限（L4）**：真机字体排版换行观感待用户确认（纯文案改动，无逻辑/协议变更）。
 
+### 4.30 本地图库下拉刷新/双击标题回顶与全局页头统一（R40 / ADR-034）L2/L3 验证（2026-12-28 21:43–21:47）
+
+- **背景**：用户 2026-12-28 反馈「1.本地照片刷新按钮去掉，改成下拉刷新，双击本地照片自动滑回顶部。 2.本地照片这个标题和其他4个tab距离顶部的边距不一致，风格设计不统一，全局再扫描一下，统一设计语言设计规范。」；交互确认选定双击触发区为「双击顶部标题栏（推荐）」。
+- **改动范围**：`ui/LocalScreen.kt` 移除刷新按钮与网格顶部线性进度条，包裹 MD3 `PullToRefreshBox`（空态 `LazyColumn` 同样可下拉），`AppTopBar.onTitleDoubleTap` 双击标题区域 `animateScrollToItem(0)`；`ui/Components.kt` `AppTopBar` 恒定占用副标题行（透明占位字符）并支持标题双击，`EmptyState` 主按钮 48 dp；`ui/ConnectScreen.kt` 改用共享 `AppTopBar`、扫描进度条默认轨道、内容边距令牌；`ui/CameraGalleryScreen.kt`/`ui/TransferScreen.kt` 筛选行与列表边距令牌、遮罩取 `AppOverlays.scrim`；`ui/RemoteControlScreen.kt` 覆盖层按钮 48 dp 与内容边距令牌；`ui/Theme.kt` 新增 `ContentTop`/`PageBottom`；`MainViewModel.kt` 手动刷新最短 400 ms 指示。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；**105/105** JVM 测试、lint **0 errors / 14 warnings**（与基线一致，无新增）；`app-debug.apk` **65,422,424** 字节（SHA-256 `4c154ebda45a4fc53a21ab841de2159f71f54ea3b78c421e6359f8db8d2fb1e2`）。
+- **模拟器核对（L3，Pixel_10 Android 17，1080×2424，密度 420）**：`adb install -r` 后 uiautomator 实测 5 个页签标题 bounds：连接「连接相机」[43,162][271,244]、相机「相机相册」[43,162][271,244]、遥控「遥控拍摄」[43,162][271,244]、传输「传输」[43,162][157,244]、本地「本地照片」[43,162][271,244]（顶栏容器 [0,142][1080,310] 高 64 dp）；连接页设置图标作为 `AppTopBar` action 与其他页 action 同右缘。本地顶栏刷新按钮消失、时间线开关保留（bounds [811,163][1069,289]）；下拉手势显示 MD3 主色下拉指示（`screenshots/114-local-pull-to-refresh.png`）；数据闭环：临时将 `BUNNY_TEST.MP4` 的 MediaStore `owner_package_name` 改为 `com.android.shell` 后下拉刷新，副标题 274→273 文件，恢复 owner 后下拉刷新回到 274；空态（全部行 owner 临时改 shell）恢复 owner 后下拉刷新从「还没有本地照片」恢复 274 文件；6 次上滑后双击标题（间隔 120 ms）1.2 s 内回到顶部（日期标题「12月25日 星期五」[43,358][1048,410]、首屏照片恢复，`screenshots/115-local-double-tap-top.png`）；连接页标题/设置按钮统一（`screenshots/113-connect-header-unified.png`）；时间线开关点按仍可开关。详见 `logs/feedback15-pull-refresh-and-header-bounds.txt`。
+- **局限（L4）**：真机上的下拉手势/指示动画手感、最短 400 ms 刷新指示观感、双击标题回顶滚动动画、5 个页签标题观感与 `EmptyState`/遥控覆盖层 48 dp 按钮观感待用户真机确认；`gradle.properties` 中已有的 `org.gradle.tooling.parallel=true` 未纳入本次改动。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

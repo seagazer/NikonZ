@@ -133,19 +133,19 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = AppDimens.PageHorizontal),
             ) {
                 TransferSummaryCard(snapshot, activeTask)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(AppDimens.ItemGap))
         }
 
         Row(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = AppDimens.PageHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
         ) {
             QueueFilter.entries.forEach { option ->
                 val count = when (option) {
@@ -164,7 +164,7 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(AppDimens.ContentTop))
 
         val visible = remember(tasks, filter) {
             val sorted = tasks.sortedWith(
@@ -190,8 +190,13 @@ fun TransferScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(
+                    start = AppDimens.PageHorizontal,
+                    end = AppDimens.PageHorizontal,
+                    top = AppDimens.ContentTop,
+                    bottom = AppDimens.PageBottom,
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
             ) {
                 items(visible, key = { it.id }) { task ->
                     val local = task.localMediaId?.let(localById::get)

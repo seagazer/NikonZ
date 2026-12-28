@@ -1,9 +1,5 @@
 package com.nikonst.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -28,21 +24,24 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -56,6 +55,7 @@ import com.nikonst.app.MainTab
 import com.nikonst.app.MainViewModel
 import com.nikonst.app.connection.CameraState
 import com.nikonst.app.data.LocalMedia
+import kotlinx.coroutines.launch
 
 private sealed interface LocalEntry {
     data class Header(val label: String, val key: String) : LocalEntry
@@ -100,12 +100,22 @@ fun LocalScreen(
         }
     }
     val totalBytes = remember(localMedia) { localMedia.sumOf { it.size } }
+    val scope = rememberCoroutineScope()
+    var pullRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) { if (!loading) pullRefreshing = false }
+    val showInitialLoading = loading && localMedia.isEmpty() && !pullRefreshing
+    val pullState = rememberPullToRefreshState()
 
     Column(modifier.fillMaxSize()) {
         AppTopBar(
             title = "本地照片",
             subtitle = if (localMedia.isNotEmpty()) {
                 "共 ${localMedia.size} 个文件 · ${formatBytes(totalBytes)} · 图库/Pictures/NikonST"
+            } else {
+                null
+            },
+            onTitleDoubleTap = if (localMedia.isNotEmpty()) {
+                { scope.launch { gridState.animateScrollToItem(0) } }
             } else {
                 null
             },
@@ -133,107 +143,117 @@ fun LocalScreen(
                         )
                     }
                 }
-                IconButton(onClick = { vm.refreshLocalWithLoading() }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新本地相册")
-                }
             },
         )
-        if (loading && localMedia.isEmpty()) {
+        if (showInitialLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
             return@Column
         }
-        if (localMedia.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val connected = sessionState is CameraState.Connected
-                EmptyState(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    title = "还没有本地照片",
-                    text = "从相机下载的原图会保存到系统图库 Pictures/NikonST，并汇总显示在这里。",
-                    actionLabel = if (connected) "去相机相册" else "去连接相机",
-                    onAction = {
-                        if (connected) vm.switchTab(MainTab.CAMERA) else {
-                            vm.switchTab(MainTab.CONNECT)
-                            vm.startScan(autoConnect = true)
-                        }
-                    },
+        PullToRefreshBox(
+            isRefreshing = loading,
+            onRefresh = {
+                pullRefreshing = true
+                vm.refreshLocalWithLoading()
+            },
+            state = pullState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = loading,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    color = MaterialTheme.colorScheme.primary,
                 )
-            }
-            return@Column
-        }
-
-        Box(Modifier.fillMaxSize()) {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = AppDimens.GridEdge,
-                    end = AppDimens.GridEdge,
-                    top = 4.dp,
-                    bottom = AppDimens.GridBottom,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
-            ) {
-                items(
-                    items = entries,
-                    span = { entry -> if (entry is LocalEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                    key = { entry ->
-                        when (entry) {
-                            is LocalEntry.Header -> entry.key
-                            is LocalEntry.Cell -> "lc:${entry.local.id}"
-                        }
-                    },
-                    contentType = { entry -> if (entry is LocalEntry.Header) "lh" else "lc" },
-                ) { entry ->
-                    when (entry) {
-                        is LocalEntry.Header -> {
-                            Text(
-                                entry.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
-                            )
-                        }
-                        is LocalEntry.Cell -> {
-                            LocalCell(
-                                vm = vm,
-                                local = entry.local,
-                                index = entry.index,
-                                items = localMedia,
-                                thumbsState = thumbsState,
-                                epoch = thumbEpoch,
-                                photoHost = photoHost,
-                                sharedCellIdState = sharedCellIdState,
-                                onOpenLocal = onOpenLocal,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = null,
-                                    placementSpec = AppMotion.ItemPlacementSpec,
-                                    fadeOutSpec = null,
-                                ),
+            },
+        ) {
+            if (localMedia.isEmpty()) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            val connected = sessionState is CameraState.Connected
+                            EmptyState(
+                                icon = Icons.Rounded.PhotoLibrary,
+                                title = "还没有本地照片",
+                                text = "从相机下载的原图会保存到系统图库 Pictures/NikonST，并汇总显示在这里。",
+                                actionLabel = if (connected) "去相机相册" else "去连接相机",
+                                onAction = {
+                                    if (connected) vm.switchTab(MainTab.CAMERA) else {
+                                        vm.switchTab(MainTab.CONNECT)
+                                        vm.startScan(autoConnect = true)
+                                    }
+                                },
                             )
                         }
                     }
                 }
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = AppDimens.GridEdge,
+                            end = AppDimens.GridEdge,
+                            top = AppDimens.ContentTop,
+                            bottom = AppDimens.GridBottom,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                        verticalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
+                    ) {
+                        items(
+                            items = entries,
+                            span = { entry -> if (entry is LocalEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                            key = { entry ->
+                                when (entry) {
+                                    is LocalEntry.Header -> entry.key
+                                    is LocalEntry.Cell -> "lc:${entry.local.id}"
+                                }
+                            },
+                            contentType = { entry -> if (entry is LocalEntry.Header) "lh" else "lc" },
+                        ) { entry ->
+                            when (entry) {
+                                is LocalEntry.Header -> {
+                                    Text(
+                                        entry.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
+                                    )
+                                }
+                                is LocalEntry.Cell -> {
+                                    LocalCell(
+                                        vm = vm,
+                                        local = entry.local,
+                                        index = entry.index,
+                                        items = localMedia,
+                                        thumbsState = thumbsState,
+                                        epoch = thumbEpoch,
+                                        photoHost = photoHost,
+                                        sharedCellIdState = sharedCellIdState,
+                                        onOpenLocal = onOpenLocal,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = null,
+                                            placementSpec = AppMotion.ItemPlacementSpec,
+                                            fadeOutSpec = null,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    AutoHideScrollbar(
+                        state = gridState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .padding(top = 6.dp, bottom = AppDimens.GridBottom + 6.dp, end = 3.dp)
+                            .width(GridScrollbarWidth),
+                    )
+                }
             }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = loading,
-                enter = fadeIn(tween(AppMotion.Short3)),
-                exit = fadeOut(tween(AppMotion.Short3)),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            AutoHideScrollbar(
-                state = gridState,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(top = 6.dp, bottom = AppDimens.GridBottom + 6.dp, end = 3.dp)
-                    .width(GridScrollbarWidth),
-            )
         }
     }
 }

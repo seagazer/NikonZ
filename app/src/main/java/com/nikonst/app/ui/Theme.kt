@@ -45,12 +45,16 @@ object AppDimens {
     val ButtonIcon = 18.dp
     /** Leading icon of the 54 dp quick-connect entries. */
     val QuickActionIcon = 20.dp
+    /** Top padding of scrollable content directly below the top app bar. */
+    val ContentTop = 4.dp
     /** Edge padding of photo grids. */
     val GridEdge = 12.dp
     /** Gap between photo grid cells. */
     val GridGap = 8.dp
     /** Bottom padding of photo grids. */
     val GridBottom = 24.dp
+    /** Bottom padding of vertically scrollable pages (connect / remote / transfer). */
+    val PageBottom = 24.dp
     /** Corner radius of the viewer histogram overlay panel (photo tiles/thumbnails/viewfinder are square, R34). */
     val CellCorner = 14.dp
     /** Size of the translucent histogram panel in the photo viewer. */

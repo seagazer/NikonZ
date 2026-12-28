@@ -1,0 +1,37 @@
+# R40 / ADR-034 L3 模拟器核对记录（Pixel_10 Android 17，1080×2424，emulator-5556）
+
+时间：2026-12-28 21:43–21:47
+安装：`adb -s emulator-5556 install -r app-debug.apk`（65,422,424 字节，SHA-256 4c154ebda45a4fc53a21ab841de2159f71f54ea3b78c421e6359f8db8d2fb1e2）
+
+## 1. 五个页签标题 bounds（uiautomator dump，px，密度 420 / 2.625）
+
+| 页签 | 标题 | bounds |
+|---|---|---|
+| 连接 | 连接相机 | [43,162][271,244] |
+| 相机（未连接，无副标题） | 相机相册 | [43,162][271,244] |
+| 遥控（未连接，无副标题） | 遥控拍摄 | [43,162][271,244] |
+| 传输（无副标题） | 传输 | [43,162][157,244] |
+| 本地（有副标题） | 本地照片 | [43,162][271,244] |
+
+标题顶部均为 y=162 px（顶栏容器 [0,142][1080,310] 高 168 px = 64 dp），副标题位置一致；无副标题页由透明占位文本占用同一行高，5 个页签与各空态/有数据状态标题顶部一致。
+
+连接页设置图标改为 `AppTopBar` actions 后右缘与相机/本地/遥控/传输动作区一致（16 dp 内缩）。
+
+## 2. 本地图库下拉刷新（L3 功能闭环）
+
+- 顶栏刷新按钮已移除；顶栏 action 仅保留「时间线」Switch（bounds [811,163][1069,289]，checked=true）。
+- 下拉手势 `input swipe 540 800 540 1600 400` 显示 MD3 `PullToRefreshDefaults.Indicator`（主色圆环图标；`screenshots/114-local-pull-to-refresh.png`），停止后自动收起。
+- 数据闭环：临时把 MediaStore 行 `BUNNY_TEST.MP4` 的 `owner_package_name` 改为 `com.android.shell`（应用不可见）→ 下拉刷新 → 顶栏副标题由「共 274 个文件 · 253 MB」变为「共 273 个文件 · 252 MB」；恢复 owner 为 `com.nikonst.app` → 下拉刷新 → 恢复「共 274 个文件 · 253 MB」。
+- 空态：先把 `Pictures/NikonST/%` 全部行 owner 改为 `com.android.shell`，切回本地空态（uiautomator 文本「还没有本地照片」「去连接相机」）；恢复 owner 后在空态向下拉（`input swipe 540 1200 540 2000 400`）→ 1.2 s 后副标题恢复「共 274 个文件 · 253 MB · 图库/Pictures/NikonST」，空态下拉可重新加载。
+- 刷新指示最短显示 400 ms（`MainViewModel.LOCAL_REFRESH_MIN_VISIBLE_MS`），避免快速查询时指示不可见。
+
+## 3. 双击标题栏回顶
+
+- 6 次上滑（`input swipe 540 1900 540 500 200`）后首屏可见照片 content-desc 为 PERF_0018 / PERF_0030 / PERF_0024，日期标题不可见。
+- 双击标题区域 `x=250,y=200`（间隔 120 ms，满足系统 doubleTapMinTime 40 ms）→ 1.2 s 后日期标题「12月25日 星期五」回到 [43,358][1048,410]，首屏照片回到 PERF_0082 / PERF_0096 / PERF_0041（`screenshots/115-local-double-tap-top.png`）。
+- 双击标题不触发时间线开关（开关在右侧 action 区，不在标题点击区）。
+
+## 4. 回归
+
+- 时间线开关点击仍可切换（关闭日期标题消失 / 打开恢复）；`LocalScreen` 打开查看器共享元素、滚动条、缩略图加载无改动。
+- 构建与测试：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；105/105 JVM 测试；lint 0 errors / 14 warnings（无新增）；`app-debug.apk` 65,422,424 字节（SHA-256 `4c154ebda45a4fc53a21ab841de2159f71f54ea3b78c421e6359f8db8d2fb1e2`）。

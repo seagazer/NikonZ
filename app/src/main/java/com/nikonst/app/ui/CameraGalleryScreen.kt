@@ -233,7 +233,7 @@ fun CameraGalleryScreen(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = AppDimens.PageHorizontal),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -277,7 +277,7 @@ fun CameraGalleryScreen(
                     contentPadding = PaddingValues(
                         start = AppDimens.GridEdge,
                         end = AppDimens.GridEdge,
-                        top = 4.dp,
+                        top = AppDimens.ContentTop,
                         bottom = AppDimens.GridBottom,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(AppDimens.GridGap),
@@ -413,7 +413,7 @@ private fun CameraCell(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color.Black.copy(alpha = 0.46f * scrimAlpha)),
+                    .background(AppOverlays.scrim.copy(alpha = AppOverlays.scrim.alpha * scrimAlpha)),
             )
         }
 

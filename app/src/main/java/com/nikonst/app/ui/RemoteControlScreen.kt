@@ -167,8 +167,8 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = AppDimens.PageHorizontal)
+                .padding(bottom = AppDimens.PageBottom),
         ) {
             ViewfinderCard(vm, remote, frameState)
             Spacer(Modifier.height(14.dp))
@@ -311,7 +311,11 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState, frameState:
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Button(onClick = vm::startRemoteLiveView, shape = MaterialTheme.shapes.large) {
+                                Button(
+                                    onClick = vm::startRemoteLiveView,
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.height(AppDimens.ButtonHeight),
+                                ) {
                                     Text("重试")
                                 }
                             }
@@ -323,7 +327,11 @@ private fun ViewfinderCard(vm: MainViewModel, remote: RemoteUiState, frameState:
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Button(onClick = vm::startRemoteLiveView, shape = MaterialTheme.shapes.large) {
+                                Button(
+                                    onClick = vm::startRemoteLiveView,
+                                    shape = MaterialTheme.shapes.large,
+                                    modifier = Modifier.height(AppDimens.ButtonHeight),
+                                ) {
                                     Text("开启实时取景")
                                 }
                             }
