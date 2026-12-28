@@ -532,3 +532,16 @@
 - 备选: (a) 沿用 `animateScrollToItem(0)` 仅缩短每段距离——无法改变其分块与平均估算机制；(b) 直接 `scrollToItem(0)` 瞬移——失去平滑回顶观感；(c) 自定义 `LazyLayoutScrollScope.animateScrollToItem` 循环——该扩展为 internal 且仍需复制分段 spring 逻辑，不如直接按行结构精确算距离后单次 `animateScrollBy`；(d) 为标题行与照片行改用等高占位——改变视觉布局，成本更高。
 - 影响: 新增 `ui/LocalGalleryScroll.kt`、`LocalGalleryScrollTest.kt`；修改 `ui/LocalScreen.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（112/112 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `10c0b04856785c45bd65391f08084987aed2ce93528e46a37da1768413848f3b`）；Pixel_10 模拟器 L3：150 项时间线网格滑到底双击标题，连续截帧为单段连续位移，日期标题落点 top=495 px 与首次进入顶部一致（`screenshots/125-local-scroll-top-after-doubletap.png`、`logs/feedback19-local-scroll-top.txt`）。
 - 重访: 真机 120 Hz 下的滚动时长/缓动手感与多日期分组（大量标题行）观感待 L4 确认；若本地网格列数或日期标题内边距调整，需同步更新 `LocalGalleryScroll` 的常量与单测。
+
+
+## ADR-040 连接页引导卡文案与 Wi‑Fi 图标调整
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机观感待 L4 确认） · 来源: (user, 2026-12-28)「连接相机页面，三步连接相机这个文案改一下，改成WIFI无线连接，并且把手机图标改成wifi图标，下面的USB有线连接后面不要显示“（更快）”」
+- 背景: 连接页引导卡第一段标题为「三步连接相机」并配手机图标，用户希望直接体现 Wi‑Fi 无线连接并改用 Wi‑Fi 图标；第二段「USB 有线连接（更快）」中的「（更快）」带主观速度对比，用户要求去掉。
+- 决策:
+  1. **Wi‑Fi 段标题与图标**：`GuideCard` 第一段标题「三步连接相机」→「Wi-Fi 无线连接」（沿用应用内统一 Wi‑Fi 写法与中英文间空格），左侧 34 dp 圆形主色容器内图标 `Icons.Rounded.PhoneAndroid` → `Icons.Rounded.Wifi`（19 dp 不变）。
+  2. **USB 段标题**：`"USB 有线连接（更快）"` → `"USB 有线连接"`，说明段正文与三步步骤不变。
+  3. **不变量**：步骤 1–3 文案、分隔线、USB-only 模式隐藏 Wi‑Fi 段与脚注、图标尺寸/容器形状、卡片内边距 `CardPadding` 均不改。
+- 备选: (a) 标题照用户原文全大写「WIFI无线连接」——否决：与应用内「Wi‑Fi」写法不一致，统一为「Wi-Fi 无线连接」；(b) 仅改文字保留手机图标——否决：用户明确要求 Wi‑Fi 图标；(c) 同时删除「更快」相关说明段落中的「明显更快」——否决：用户仅要求去掉标题后的「（更快）」，说明正文未要求改动。
+- 影响: 修改 `ui/ConnectScreen.kt`（导入 `Icons.Rounded.Wifi` 替代 `PhoneAndroid`、两处标题文案）；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 通过（112/112 JVM 测试、lint 0 errors / 14 warnings、`app-debug.apk` 64,166,389 字节、SHA-256 `484aa45bf062738ebf3c7cfc088c31f361136292eca81a6cd359bc1628e8cdec`）；Pixel_10 模拟器核对 uiautomator「Wi-Fi 无线连接」`[204,792][483,853]`、「USB 有线连接」`[204,1597][466,1658]` 与 Wi‑Fi 图标截图（`screenshots/126-connect-wifi-guide.png`、`logs/feedback20-connect-guide-copy.txt`）。
+- 重访: 真机确认 Wi‑Fi 图标观感与文案排版；如后续补充中文以外标题，保持与全局 Wi‑Fi 写法一致。

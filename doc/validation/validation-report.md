@@ -502,6 +502,14 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10 AVD 副本，Android 17，1080×2424，密度 420）**：推入 150 张示例图并标记 owner；时间线开启（150 项 + 1 个日期标题「未知日期」）；15 次上滑到底后首屏 `PIC_013/PIC_007`、日期标题离屏；双击标题 `(250,200)`（间隔 120 ms）并连续截屏：首帧位于滚动中途（无日期标题），下一帧已到顶部「未知日期」[43,495][1048,547]、首屏恢复 `PIC_025/PIC_031`；落点 top=495 px 与首次进入本地顶部一致（控制条底 447 + grid top 4 dp 10 px + 标题上 padding 14 dp 37 px ≈ 494–495），验证精确距离直达顶部且为单段连续位移（`screenshots/125-local-scroll-top-after-doubletap.png`、`logs/feedback19-local-scroll-top.txt`）。
 - **局限（L4）**：真机 120 Hz 下的滚动时长/缓动手感与大量多日期标题行的实际观感待用户确认；测试媒体只有一个日期标题，多标题行的距离计算由单测覆盖（标题整行、部分行、连续网格）。
 
+### 4.36 连接页引导卡文案与 Wi‑Fi 图标调整（R46 / ADR-040）L2/L3 验证（2026-12-28 23:16–23:22）
+
+- **背景**：用户 2026-12-28 反馈「连接相机页面，三步连接相机这个文案改一下，改成WIFI无线连接，并且把手机图标改成wifi图标，下面的USB有线连接后面不要显示“（更快）”」。
+- **改动范围**：`ui/ConnectScreen.kt` `GuideCard` Wi‑Fi 段标题「三步连接相机」→「Wi-Fi 无线连接」、图标 `Icons.Rounded.PhoneAndroid` → `Icons.Rounded.Wifi`；USB 段标题「USB 有线连接（更快）」→「USB 有线连接」；其余步骤文案、容器尺寸、USB-only 逻辑不变。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL；112/112 JVM 测试、lint 0 errors / 14 warnings；`app-debug.apk` 64,166,389 字节（SHA-256 `484aa45bf062738ebf3c7cfc088c31f361136292eca81a6cd359bc1628e8cdec`）。
+- **模拟器核对（L3，Pixel_10 AVD 副本，Android 17，1080×2424）**：安装后连接页 uiautomator 文本「Wi-Fi 无线连接」bounds `[204,792][483,853]`、「USB 有线连接」bounds `[204,1597][466,1658]`，无「三步连接相机」与「（更快）」；截图 `screenshots/126-connect-wifi-guide.png` 确认左侧圆形底内为 Wi‑Fi 图标，卡片布局/分隔线/步骤正文无变化；`logs/feedback20-connect-guide-copy.txt`。
+- **局限（L4）**：真机字体排版与图标观感待用户确认（纯文案与图标替换）。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

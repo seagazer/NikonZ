@@ -1,0 +1,19 @@
+# R46 / ADR-040 L2/L3 核对记录：连接页引导卡文案与图标
+
+时间：2026-12-28 23:16–23:22
+设备：emulator-5556（Pixel_10_r46 临时 AVD 副本，Android 17，1080×2424，密度 420；测试后删除）
+安装：`adb -s emulator-5556 install -r app-debug.apk`（64,166,389 字节，SHA-256 484aa45bf062738ebf3c7cfc088c31f361136292eca81a6cd359bc1628e8cdec）
+
+## 改动核对
+
+- 顶栏「连接相机」bounds `[43,162][271,244]` 保持不变。
+- 引导卡 Wi‑Fi 段：
+  - 标题「Wi-Fi 无线连接」bounds `[204,792][483,853]`（原「三步连接相机」）；
+  - 左侧 34 dp 圆形底内图标改为 `Icons.Rounded.Wifi`（原 `Icons.Rounded.PhoneAndroid`）。
+- USB 段标题「USB 有线连接」bounds `[204,1597][466,1658]`（原「USB 有线连接（更快）」），不再含「（更快）」。
+- 三步正文、分隔线、USB-only 时仅显示 USB 段行为不变。
+- 截图：`screenshots/126-connect-wifi-guide.png`。
+
+## 构建与测试
+
+- `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` BUILD SUCCESSFUL：112/112 JVM 测试、lint 0 errors / 14 warnings；`app-debug.apk` 64,166,389 字节（SHA-256 `484aa45bf062738ebf3c7cfc088c31f361136292eca81a6cd359bc1628e8cdec`）。

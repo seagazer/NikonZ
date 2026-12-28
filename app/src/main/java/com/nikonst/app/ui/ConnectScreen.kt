@@ -25,7 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Router
@@ -638,7 +638,7 @@ private fun GuideCard(usbOnly: Boolean) {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.Rounded.PhoneAndroid,
+                                Icons.Rounded.Wifi,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(19.dp),
@@ -646,7 +646,7 @@ private fun GuideCard(usbOnly: Boolean) {
                         }
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text("三步连接相机", style = MaterialTheme.typography.titleMedium)
+                    Text("Wi-Fi 无线连接", style = MaterialTheme.typography.titleMedium)
                 }
                 Spacer(Modifier.height(14.dp))
                 GuideStep("1", "相机开启 Wi-Fi 连接", "在相机菜单进入 连接至智能设备 → Wi-Fi 连接 → 建立 Wi-Fi 连接（与智能设备建立 Wi-Fi 连接），相机屏幕会显示 SSID 与密码。")
@@ -673,7 +673,7 @@ private fun GuideCard(usbOnly: Boolean) {
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("USB 有线连接（更快）", style = MaterialTheme.typography.titleMedium)
+                Text("USB 有线连接", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(10.dp))
             Text(
