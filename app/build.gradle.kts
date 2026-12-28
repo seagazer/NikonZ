@@ -6,12 +6,12 @@ plugins {
 }
 
 android {
-    namespace = "com.nikonst.app"
+    namespace = "com.seagazer.nikz"
     compileSdk = 36
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.nikonst.app"
+        applicationId = "com.seagazer.nikz"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

@@ -1,5 +1,0 @@
-1:[22:02:43] Mock Nikon camera listening on 0.0.0.0:15740 mode=standard pairing=off code=4821 (camera Wi-Fi AP style)
-2:[22:02:43] Paired host GUID (state): 1f3a987e2816…
-3:[22:03:36] InitCommand from 'NikonST-23127PN0CC' guid=8d924eef1074… -> conn=101 paired=True
-4:[22:03:37] Event channel established conn=101
-5:[22:03:37]   op OpenSession tx=0 params=['0x5b136d59'] conn=101
