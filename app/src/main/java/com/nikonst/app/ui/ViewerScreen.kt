@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,7 +93,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -1292,14 +1293,28 @@ private fun rememberViewerInfoSheetState(): ViewerInfoSheetState {
 
 @Stable
 private class ViewerInfoSheetMetrics {
-    var sheetHeightPx by mutableIntStateOf(0)
     var handleHeightPx by mutableIntStateOf(0)
     var summaryHeightPx by mutableIntStateOf(0)
+    var contentHeightPx by mutableIntStateOf(0)
 
     val collapsedHeightPx: Int
         get() = handleHeightPx + summaryHeightPx
-    val rangePx: Float
-        get() = (sheetHeightPx - collapsedHeightPx).coerceAtLeast(0).toFloat()
+
+    /**
+     * Height reached at progress 1. While the details are not composed (collapsed) the sheet is
+     * sized to its collapsed height, so the first drag maps against the maximum travel and then
+     * settles onto the measured content height as soon as the details are laid out.
+     */
+    fun expandedHeightPx(detailsVisible: Boolean, maxSheetHeightPx: Int): Int {
+        val collapsed = collapsedHeightPx
+        if (!detailsVisible || contentHeightPx <= summaryHeightPx) {
+            return maxSheetHeightPx.coerceAtLeast(collapsed)
+        }
+        return (handleHeightPx + contentHeightPx).coerceAtMost(maxSheetHeightPx).coerceAtLeast(collapsed)
+    }
+
+    fun rangePx(detailsVisible: Boolean, maxSheetHeightPx: Int): Float =
+        (expandedHeightPx(detailsVisible, maxSheetHeightPx) - collapsedHeightPx).coerceAtLeast(0).toFloat()
 }
 
 private fun viewerMaxSheetHeight(windowHeight: Dp): Dp =
@@ -1307,10 +1322,11 @@ private fun viewerMaxSheetHeight(windowHeight: Dp): Dp =
 
 /**
  * Bottom panel of the viewer built as one nested-scrolling surface: the summary + actions block
- * and the photo info rows live in the same scroll column. Dragging up lifts the whole sheet with
- * the finger (summary and actions travel with it) until it reaches [maxSheetHeight], then the
+ * and the photo info rows live in the same scroll column. Dragging up grows the sheet so the
+ * summary and actions travel up with the top edge until it reaches [maxSheetHeight], then the
  * same gesture continues scrolling into the info rows; dragging down scrolls the rows back to the
- * top before collapsing the sheet.
+ * top before collapsing the sheet. The info rows are only composed while expanded so opening and
+ * closing the viewer keeps the collapsed panel light.
  */
 @Composable
 private fun ViewerInfoSheet(
@@ -1327,8 +1343,11 @@ private fun ViewerInfoSheet(
     val scope = rememberCoroutineScope()
     val metrics = remember { ViewerInfoSheetMetrics() }
     val scrollState = rememberScrollState()
+    val maxSheetHeightPx = remember(density, maxSheetHeight) { with(density) { maxSheetHeight.roundToPx() } }
     val flingThresholdPx = with(density) { ViewerInfoPanelMotion.FLING_THRESHOLD_DP.dp.toPx() }
-    val handleDragState = rememberDraggableState { delta -> state.onDragBy(delta, metrics.rangePx) }
+    val handleDragState = rememberDraggableState { delta ->
+        state.onDragBy(delta, metrics.rangePx(state.expanded, maxSheetHeightPx))
+    }
     val handleDragModifier = Modifier.draggable(
         state = handleDragState,
         orientation = Orientation.Vertical,
@@ -1339,7 +1358,7 @@ private fun ViewerInfoSheet(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
-                val range = metrics.rangePx
+                val range = metrics.rangePx(state.expanded, maxSheetHeightPx)
                 if (range <= 0f) return Offset.Zero
                 val consumed = when {
                     available.y < 0f -> state.consumeDrag(available.y, range)
@@ -1351,7 +1370,7 @@ private fun ViewerInfoSheet(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-                val range = metrics.rangePx
+                val range = metrics.rangePx(state.expanded, maxSheetHeightPx)
                 if (range <= 0f) return Offset.Zero
                 return Offset(0f, state.consumeDrag(available.y, range))
             }
@@ -1379,13 +1398,20 @@ private fun ViewerInfoSheet(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = maxSheetHeight)
             .nestedScroll(nestedScrollConnection)
-            .onSizeChanged { metrics.sheetHeightPx = it.height }
-            .graphicsLayer {
-                val range = metrics.rangePx
-                translationY = range * (1f - state.progress)
-                alpha = if (range > 0f) 1f else 0f
+            .layout { measurable, constraints ->
+                val collapsed = metrics.collapsedHeightPx
+                if (collapsed <= 0) {
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                } else {
+                    val target = metrics.expandedHeightPx(expanded, maxSheetHeightPx)
+                    val height = (collapsed + (target - collapsed) * state.progress)
+                        .roundToInt()
+                        .coerceIn(0, constraints.maxHeight)
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = height))
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                }
             },
         shape = AppShapes.viewerSheet,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1414,29 +1440,37 @@ private fun ViewerInfoSheet(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .onSizeChanged { metrics.summaryHeightPx = it.height }
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 6.dp, bottom = 16.dp),
+                        .onSizeChanged { metrics.contentHeightPx = it.height },
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(sizeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { metrics.summaryHeightPx = it.height }
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 6.dp, bottom = 16.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(sizeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        InfoPills(pills)
+                        Spacer(Modifier.height(14.dp))
+                        actions()
+                        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    InfoPills(pills)
-                    Spacer(Modifier.height(14.dp))
-                    actions()
-                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                    if (expanded) {
+                        PhotoInfoRows(rows = rows)
+                        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                    }
                 }
-                PhotoInfoRows(rows = rows)
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }
@@ -1500,8 +1534,11 @@ private fun PhotoInfoRows(
 
 @Composable
 private fun InfoSheetScrim(state: ViewerInfoSheetState, modifier: Modifier = Modifier) {
-    val alpha = state.progress * 0.36f
-    Box(modifier.background(Color.Black.copy(alpha = alpha)))
+    Box(
+        modifier.drawBehind {
+            drawRect(Color.Black.copy(alpha = state.progress * 0.36f))
+        },
+    )
 }
 
 private fun cameraInfoRows(media: CameraMedia, image: ViewerImage?, downloaded: Boolean): List<Pair<String, String>> {

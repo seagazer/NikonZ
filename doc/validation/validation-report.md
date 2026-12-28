@@ -472,6 +472,19 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
   - 全程 `AndroidRuntime:FATAL EXCEPTION` 0；模拟器安装的 `DSC_1001 (4).JPG` 为验证时下载产生，未改动仓库数据。
 - **局限（L4）**：真实手机上的整面上滑跟手感、概要/按钮随面板一体位移的观感、展开后连续滚动/先回滚再收起的节奏、展开态操作按钮下方导航栏底距（16 dp + 系统导航栏 inset）以及小屏/横屏/大字体下的自适应高度与 800 dp 上限均待用户真机确认；mock 测试图未含完整 20 行 EXIF，溢出滚动以缩小窗口强制内容溢出验证。
 
+### 4.33 查看器打开/关闭卡顿修复（R43 / ADR-037）L2/L3 验证（2026-12-28 22:50–22:58）
+
+- **背景**：用户反馈「这样改了之后，点击照片打开关闭照片详情会很卡顿」。
+- **根因分析**：R42 收起态仍始终组合 `PhotoInfoRows` 并在叶子读取 `viewerImages`（本地预览/EXIF 到达触发重组合与整表重测量）；`Surface` 以内容全高（上限 800 dp）常驻、通过 `graphicsLayer.translationY` 整体下移离屏，并叠圆角裁切层。点击照片打开/关闭查看器时首帧组合/布局与 320 ms 共享元素过渡每帧都要处理整块高面板与全部信息行，破坏了 R29/R33 收起态轻量约束。
+- **改动范围**：`ui/ViewerScreen.kt` 的 `ViewerInfoSheetMetrics`（采集 `handleHeightPx`/`summaryHeightPx`/`contentHeightPx`，提供 `expandedHeightPx` 与带明细可见性/最大高度参数的 `rangePx`）、`ViewerInfoSheet`（`Modifier.layout` 在布局阶段读取 `progress` 计算高度、`expanded` 为假时不组合 `PhotoInfoRows` 及明细底部占位、移除 `heightIn` 与离屏 `graphicsLayer` 位移层）、`InfoSheetScrim`（`drawBehind` 绘制阶段读取进度）；`ViewerInfoPanelMotion`/JVM 测试不变。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,443,392** 字节（SHA-256 `85974876e5d0dc53c7c47c31f4ce1edbcf85ab0f4acf4228d023cf81e07d8cb5`）；**107/107** JVM 测试、lint 0 errors / 14 warnings。
+- **模拟器对比（L3，Pixel_10 Android 17，1080×2424，`animator_duration_scale=1.0`，本地 1 张 app-owned 照片，6 次开合 `dumpsys gfxinfo framestats`，同一模拟器会话）**：
+  - 基线 `0f3b990`：打开 UI 中位 1.1–1.5 ms / p90 4.2–4.6 ms，关闭 UI 中位 1.1–1.7 ms / p90 1.3–1.9 ms。
+  - 旧 R42 实现：打开 UI 中位 1.0–1.1 ms / p90 4.2 ms（max 10–16 ms），关闭 UI 中位 1.0–1.2 ms / p90 1.4–1.5 ms。
+  - 修复后：打开 UI 中位 1.1–1.6 ms / p90 4.2–4.6 ms，关闭 UI 中位 1.1–1.8 ms / p90 1.5–1.9 ms。三者 RT 均约 14–17 ms（当前无头模拟器 host GPU 环境主导，不具真机区分度）。模拟器未能复现真机 GPU/层开销差异，修复依据为结构回归：收起态 `expanded=false` 不再组合 `PhotoInfoRows`、不读取 `viewerImages`、Surface 高度等于把手+概要+操作（与基线收起态同形）、无全高离屏层与 `graphicsLayer` 位移层；拖动进度改由布局阶段读取且遮罩改绘制阶段读取，减少逐帧重组。
+- **交互回归（L3，Pixel_10）**：本地查看器收起/`input motionevent` 半程拖动（概要/按钮随顶边上移、明细从下方露出）/展开、快甩收起与展开、展开态返回键先收起、展开态删除确认弹窗、缩小窗口 1080×1300 强制溢出后连续滚动与下拉先回滚再收起均通过；验证后恢复 `wm size`/`font_scale`/`animator_duration_scale`；`FATAL EXCEPTION` 0。详见 `logs/feedback17-info-sheet-lazy-compose-perf.txt`。
+- **局限（L4）**：真机打开/关闭查看器是否恢复顺滑、首次拖动瞬间组合明细与高度收敛是否有可感知跳动、展开态滚动跟手感需用户真机确认；模拟器帧指标无法替代真机 GPU/层开销测量。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
