@@ -27,6 +27,8 @@
 > **2026-12-25 应用更名（R36/ADR-030）**：应用显示名由 **NikonSpeed** 改为 **ZSpeed**（去掉 "Nikon" 字眼，保留 Z 系列 + Speed 快传含义）：`app_name`、设置「关于」标题、默认 PTP/IP 主机名（`ZSpeed-<型号>`）、连接引导第 3 步（Wi‑Fi / USB 两处）与 USB 授权失败提示同步更新；关于页免责声明保留「与尼康公司无关；SnapBridge 是尼康公司的商标」。包名 `com.nikonst.app`、图库目录 `Pictures/NikonST/`、日志 tag `NikonSt` 保持不变。Pixel_10 应用抽屉显示 **ZSpeed** 与新图标（`doc/validation/screenshots/104-launcher-zspeed.png`）、连接页引导与设置关于页核对（`105` / `106`）；`app-debug.apk` 64,117,241 字节（SHA-256 `b0856cc5…`），105/105 测试、lint 0 errors / 14 warnings。
 
 > **2026-12-28 反馈增量（R37/R38 / ADR-031、ADR-032）**：① 本地图库顶栏新增「时间线」开关（`Switch`，默认开启并持久化到 `local_timeline`）——开启保持按日期标题分块的 3 列网格，关闭则去掉日期标题、全部照片连续 3 列网格显示；② 应用名由 **ZSpeed** 改为 **Z**：`app_name`、设置关于标题、默认 PTP/IP 主机名（`Z-<型号>`）、Wi‑Fi/USB 连接引导第 3 步与 USB 授权失败提示同步改为 Z；包名 `com.nikonst.app`、图库目录 `Pictures/NikonST/`、日志 tag `NikonSt` 与免责声明不变。Pixel_10 模拟器核对开关开/关与持久化、连接引导与设置关于页（`doc/validation/screenshots/107`–`110`）；`app-debug.apk` 65,380,416 字节（SHA-256 `3d786968…`），105/105 测试、lint 0 errors / 14 warnings。
+>
+> **2026-12-28 未连接相机提示统一（R39/ADR-033）**：相机相册与遥控未连接空态统一为「通过 Wi‑Fi 或 USB 数据线连接相机后，…」（标题「尚未连接相机」、按钮「去连接相机」一致），消除相机页只提 Wi‑Fi、遥控页提 Wi‑Fi/USB 的不一致；Wi‑Fi 扫描无网络/未发现相机状态与 USB 未检测到设备/未授权提示补充「或改用 USB 数据线连接相机」/「或改用 Wi‑Fi 连接」；本地/传输空态保持页面用途说明 + 「去连接相机」入口。Pixel_10 模拟器核对未连接态（`doc/validation/screenshots/111`–`112`）；`app-debug.apk` 65,423,468 字节（SHA-256 `45f3738e…`），105/105 测试、lint 0 errors / 14 warnings。
 
 
 > 应用显示名现为 **Z**（NikonST → NikonSpeed → ZSpeed → Z，2026-12-28 R38/ADR-032 更名）；包名保持 `com.nikonst.app`、系统图库目录保持 `Pictures/NikonST/`、诊断日志 tag 保持 `NikonSt`，以免升级后丢失已下载照片与既有配置。

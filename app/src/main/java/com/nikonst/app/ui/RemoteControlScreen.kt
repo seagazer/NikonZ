@@ -138,7 +138,7 @@ fun RemoteControlScreen(vm: MainViewModel, state: CameraState, modifier: Modifie
                 EmptyState(
                     icon = Icons.Rounded.SettingsRemote,
                     title = "尚未连接相机",
-                    text = "连接相机 Wi-Fi（或 USB 数据线）后，可在这里实时取景、遥控快门并调整曝光参数。",
+                    text = "通过 Wi-Fi 或 USB 数据线连接相机后，可在这里实时取景、遥控快门并调整曝光参数。",
                     actionLabel = "去连接相机",
                     onAction = {
                         vm.switchTab(MainTab.CONNECT)

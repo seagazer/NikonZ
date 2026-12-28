@@ -102,7 +102,7 @@ fun CameraGalleryScreen(
                 EmptyState(
                     icon = Icons.Rounded.PhotoLibrary,
                     title = "尚未连接相机",
-                    text = "在相机上开启 Wi-Fi 连接，手机连接相机 Wi-Fi 后，即可在这里预览相机中的照片并勾选下载。",
+                    text = "通过 Wi-Fi 或 USB 数据线连接相机后，即可在这里预览相机中的照片并勾选下载。",
                     actionLabel = "去连接相机",
                     onAction = {
                         vm.switchTab(MainTab.CONNECT)

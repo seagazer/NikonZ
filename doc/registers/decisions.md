@@ -445,3 +445,15 @@
 - 影响: 修改 `app/src/main/res/values/strings.xml`、`ui/Dialogs.kt`、`data/AppPreferences.kt`、`ui/ConnectScreen.kt`、`connection/CameraSessionManager.kt`；无协议 / 数据 / 权限 / 依赖变更。整体验证（含 ADR-031）：`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 通过（`app-debug.apk` 65,380,416 字节、SHA-256 `3d786968336d8ae52f8193f84160921435e6f242565ad49a3e275a9e0b9addb5`、105/105 JVM 测试、lint 0 errors / 14 warnings）；`aapt2 dump badging` 显示 `application-label:'Z'`、`package: name='com.nikonst.app'` 不变；Pixel_10 模拟器设置关于页显示「Z / 版本 1.0.0」（`screenshots/109-settings-about-z.png`）、连接页引导显示「在 Z 中点击「搜索相机」」（`screenshots/110-connect-guide-z.png`）。
 - 重访: 用户真机确认桌面名称 / 关于页显示与相机端 PTP/IP 主机名（`Z-<型号>`）回显；如公开上架 / 商用，建议再评估正式商标检索。
 
+## ADR-033 未连接相机提示统一
+
+- 日期: 2026-12-28 · 状态: 已采纳（L2/L3 已验证；真机观感待 L4 确认） · 来源: (user, 2026-12-28)「当未连接相机时候，相机和遥控的提示不统一，相机提示是只有建议wifi连接，遥控是有wifi或usb。全面检查一下这种场景，要求提示统一，不要出现遗漏或者不合理的文案」
+- 背景: 未连接相机时「相机」页空态只提示 Wi‑Fi 连接（「在相机上开启 Wi‑Fi 连接，手机连接相机 Wi‑Fi 后…」），「遥控」页空态提示「连接相机 Wi‑Fi（或 USB 数据线）后…」；Wi‑Fi 扫描无网络/未发现相机状态与 USB 连接失败 Toast 也只给出单一连接方式，与 R22 已支持的 USB 连接方式不一致。
+- 决策:
+  1. **两页空态统一句式**：相机相册与遥控空态统一为「通过 Wi‑Fi 或 USB 数据线连接相机后，…」（标题均为「尚未连接相机」、按钮均为「去连接相机」），分别承接「即可在这里预览相机中的照片并勾选下载。」与「可在这里实时取景、遥控快门并调整曝光参数。」。
+  2. **扫描/连接失败提示补全另一方式**：`MainViewModel.startScan` 无可用 Wi‑Fi 网络与未发现相机状态、`CameraDiscovery.scanFirstSubnet` 空网络进度追加「，或改用 USB 数据线连接相机」；`connectUsb` 未检测到 USB 设备/未获授权 Toast 追加「，或改用 Wi‑Fi 连接（相机）」。
+  3. **全场景核对边界**：连接页未连接态本身同时提供「搜索相机」（Wi‑Fi）与「USB 连接相机」双入口 + 双引导，保持；本地/传输空态只描述页面内容并提供「去连接相机」入口，不限定连接方式，保持；配对弹窗与已连接/失败提示仍按当前连接方式分支（配对仅 Wi‑Fi 路径，USB 失败提示按 USB 端点），不强行混写。
+- 备选: (a) 只改相机相册一行文案——否决：扫描失败与 USB 失败提示仍只提单一方式，属于同一类遗漏；(b) 把本地/传输空态也改成连接方式说明——否决：这两个空态只说明页面用途与 CTA，不构成连接指引，强行加入会重复连接页内容；(c) 抽取共享字符串资源——暂不引入：仅两处同句式文案，字面统一并纳入 R39 约束即可，避免为两行字新增资源体系。
+- 影响: 修改 `ui/CameraGalleryScreen.kt`、`ui/RemoteControlScreen.kt`、`MainViewModel.kt`、`discovery/CameraDiscovery.kt`；无协议 / 数据 / 权限 / 依赖变更。验证：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`（105/105 JVM 测试、lint 0 errors / 14 warnings，`app-debug.apk` 65,423,468 字节、SHA-256 `45f3738e…`），Pixel_10 模拟器未连接空态核对（`screenshots/111-unconnected-camera.png`、`112-unconnected-remote.png`）；详见 `doc/validation/validation-report.md` §4.29、证据 V33。
+- 重访: 后续新增连接方式或新页签空态时沿用同一句式；真机字体排版观感待 L4 确认（纯文案改动）。
+

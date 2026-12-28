@@ -392,7 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 _discovery.update { it.copy(subnets = subnets) }
                 if (subnets.isEmpty()) {
-                    _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi") }
+                    _discovery.update { it.copy(status = "未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或改用 USB 数据线连接相机") }
                 }
                 // Camera Wi-Fi AP primary path: dial the camera's Wi-Fi gateway with the real PTP/IP handshake.
                 // A bare TCP probe (as subnet scanning does) can hold a Nikon body's single PTP/IP client slot, after
@@ -431,7 +431,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _discovery.update {
                     it.copy(
                         scanning = false,
-                        status = if (it.found.isEmpty()) "未发现相机。请确认手机已连接相机 Wi-Fi（相机屏幕显示的 SSID），且相机停留在 Wi-Fi 等待连接画面" else "已发现相机",
+                        status = if (it.found.isEmpty()) "未发现相机。请确认手机已连接相机 Wi-Fi（相机屏幕显示的 SSID）且相机停留在 Wi-Fi 等待连接画面，或改用 USB 数据线连接相机" else "已发现相机",
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -508,7 +508,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             devices.firstOrNull { it.isNikon } ?: devices.firstOrNull()
         }
         if (target == null) {
-            toast("未检测到 USB 相机：请用支持数据传输的 USB 数据线连接相机与手机，并打开相机电源")
+            toast("未检测到 USB 相机：请用支持数据传输的 USB 数据线连接相机与手机并打开相机电源，或改用 Wi-Fi 连接相机")
             return
         }
         _usbPendingDeviceId.value = target.deviceId
@@ -516,7 +516,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         usbCamera.requestPermission(target.deviceId) { granted ->
             _usbPendingDeviceId.value = null
             if (!granted) {
-                toast("未获得 USB 访问授权或设备已断开，无法连接相机")
+                toast("未获得 USB 访问授权或设备已断开，无法连接相机；请重新插拔数据线后允许授权，或改用 Wi-Fi 连接")
                 return@requestPermission
             }
             val fresh = _usbCameras.value.firstOrNull { it.deviceId == target.deviceId } ?: target

@@ -224,7 +224,7 @@ class CameraDiscovery(context: Context) {
         isActive: () -> Boolean,
     ): CameraEndpoint? = withContext(Dispatchers.IO) {
         if (subnets.isEmpty()) {
-            progress("未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi")
+            progress("未检测到可用的 Wi-Fi 网络，请先在系统设置中连接相机 Wi-Fi，或改用 USB 数据线连接相机")
             return@withContext null
         }
         val pool = Executors.newFixedThreadPool(48) { r -> Thread(r, "nikonst-probe").apply { isDaemon = true } }

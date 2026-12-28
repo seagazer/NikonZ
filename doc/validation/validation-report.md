@@ -432,6 +432,14 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10 Android 17，1080×2424）**：`adb install -r app-debug.apk` 成功；本地页（272 个文件 / 252 MB）顶栏显示「时间线」开关，默认开启显示日期标题「12月25日 星期五」+ 3 列分块（`screenshots/107-local-timeline-on.png`）；点开关关闭后日期标题消失、全部照片连续 3 列网格（`108-local-timeline-off.png`，`SharedPreferences` 写入 `local_timeline=false`）；再次打开写回 `true`，`am force-stop` 重启后保持开启与日期分块；设置关于页显示「Z / 版本 1.0.0」（`109-settings-about-z.png`）；连接页引导第 3 步显示「在 Z 中点击「搜索相机」」（`110-connect-guide-z.png`）。
 - **局限（L4）**：真机桌面应用名显示、关于页观感与更名后 PTP/IP 主机名（`Z-<型号>`）在相机端回显未实机验证；时间线开关在真机上的开关位置与手感待用户确认；公开上架 / 商用前建议做商标检索。
 
+### 4.29 未连接相机提示统一（R39 / ADR-033）L2/L3 验证（2026-12-28 21:38–21:40）
+
+- **背景**：用户 2026-12-28 反馈「当未连接相机时候，相机和遥控的提示不统一，相机提示是只有建议wifi连接，遥控是有wifi或usb。全面检查一下这种场景，要求提示统一，不要出现遗漏或者不合理的文案」。
+- **改动范围**：`ui/CameraGalleryScreen.kt` 相机空态文案与 `ui/RemoteControlScreen.kt` 遥控空态文案统一为「通过 Wi‑Fi 或 USB 数据线连接相机后，…」；`MainViewModel.kt` 无可用 Wi‑Fi 网络 / 未发现相机状态与 USB 未检测到设备 / 未授权 Toast 补充另一连接方式；`discovery/CameraDiscovery.kt` 空网络进度同步补充「或改用 USB 数据线连接相机」。连接页双入口/双引导、本地/传输空态经核对无单方式限定，保持不变。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,423,468** 字节（SHA-256 `45f3738ef46e8ee7d88d1c4faafdd2ba32225fce8521d207f213967abe73c592`）；**105/105** JVM 测试、lint 0 errors / 14 warnings。
+- **模拟器核对（L3，Pixel_10 Android 17，1080×2424）**：`adb install -r` + `pm clear com.nikonst.app` 后依次切到相机/遥控/传输/本地/连接页签：相机页空态 uiautomator 文本「尚未连接相机 / 通过 Wi‑Fi 或 USB 数据线连接相机后，即可在这里预览相机中的照片并勾选下载。 / 去连接相机」（`screenshots/111-unconnected-camera.png`）；遥控页空态「尚未连接相机 / 通过 Wi‑Fi 或 USB 数据线连接相机后，可在这里实时取景、遥控快门并调整曝光参数。 / 去连接相机」（`screenshots/112-unconnected-remote.png`）；传输/本地空态分别为「暂无传输任务… / 去连接相机」与「还没有本地照片… / 去连接相机」，不限定连接方式；连接页显示「Wi-Fi 无线直连 · USB 高速传输 · 原图快传 · 断点续传」与「搜索相机」「USB 连接相机」及 Wi‑Fi/USB 双引导。源码 grep 核对所有未连接提示均含两种方式，无残留只提 Wi‑Fi 的空态或扫描失败提示。
+- **局限（L4）**：真机字体排版换行观感待用户确认（纯文案改动，无逻辑/协议变更）。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |
