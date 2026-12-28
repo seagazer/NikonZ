@@ -457,6 +457,20 @@ Row: 2 _id=45, _display_name=DSC_1006.JPG, relative_path=Pictures/NikonST/, _siz
 - **模拟器核对（L3，Pixel_10）**：默认 1080×2424 下连接页 `uiautomator` 文本仅「连接相机」无副标题小字（`screenshots/116-connect-header-no-subtitle.png`）；点击设置打开弹层（`screenshots/117-settings-sheet-fixed.png`）后向上滑动内容，`screenshots/118-settings-sheet-scroll-top-stable.png` 显示顶部像素 y=223 与打开前一致、内容已滚动（「设置」标题滚出、外观/存储/关于仍可见），不再上移撑满全屏；小米尺寸 1200×2670@480 下同样上滑前后顶部 y=245 不变；从弹层向下滑动可正常关闭回到连接页。
 - **局限（L4）**：adb `shell input` 在小米真机上被 `SecurityException: INJECT_EVENTS` 拒绝，无法自动注入复测；需用户在小米真机确认设置弹层打开与上滑行为；纯 UI 排版/弹层高度改动，无协议与数据变更。
 
+### 4.32 查看器底部信息面板嵌套滑动整体化（R42 / ADR-036）L2/L3 验证（2026-12-28 22:08–22:25）
+
+- **背景**：用户 2026-12-28 反馈「本地照片详情，底部上拉参数详情页面，明显让人感觉2层页面叠加，简介和3底部个按钮盖在这层上滑页面之上。设计优化下，改成嵌套滑动那种交互，让上滑感觉详情和简介按钮是同一个整体」。
+- **改动范围**：`ui/ViewerScreen.kt` 重构 `ViewerInfoSheet` 为单一 `Surface` + 单个 `verticalScroll(overscrollEffect = null)` 列（概要/操作在上、照片信息在下），整张面板经 `graphicsLayer.translationY = rangePx × (1 − progress)` 随拖动位移；`Surface` 挂 `nestedScroll`（`onPreScroll`/`onPostScroll` 消费面板行程、`onPreFling` 吸附，展开后交由列表滚动）；新增 `ViewerInfoSheetMetrics`（`onSizeChanged` 采集表面/把手/概要高度）、`viewerMaxSheetHeight`（`min(窗口高 − 152 dp, 800 dp)`，下限 `min(360 dp, 窗口高 − 56 dp)`）、`ViewerInfoSheetState.consumeDrag`；删除 `InfoDetailsReveal` 裁切层与固定底部概要列，`PhotoInfoRows` 改为叶子内取 `rows()`；`LocalViewer`/`CameraViewer` 改为传 `maxSheetHeight`。`ui/ViewerInfoPanelMotion.kt` 新增纯函数 `consumeDragDelta`（按剩余行程钳制消费）；`ViewerInfoPanelMotionTest` 新增 2 项。
+- **构建与测试（L2）**：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 通过（BUILD SUCCESSFUL）：`app-debug.apk` **65,436,592** 字节（SHA-256 `9f21ac07d8c845de310d83c8ee6c0ef2421824b730775b9615369c814d3f76f9`）；**107/107** JVM 测试（新增 `dragConsumptionIsClampedToRemainingTravel`、`dragConsumptionIsEmptyWithoutTravel`）；lint 0 errors / 14 warnings。
+- **模拟器核对（L3，Pixel_10 Android 17，1080×2424，密度 420，亮色主题；`tools/mock_camera/mock_camera.py` 标准模式 + 下载 `DSC_1001.JPG` 生成 app-owned 本地条目）**：
+  - **收起态**：把手 + 文件名/大小/3 胶囊 + 操作按钮与 R29 一致（`screenshots/119-info-sheet-collapsed.png`）。
+  - **整体拖动**：`input motionevent` 慢速上拖并按住半程，整张面板（含概要标题/胶囊/3 个操作按钮）随手指一起上移，`照片信息` 标题与首行从按钮下方同一表面连续露出，不再出现「明细被按钮条截断」的叠层（`screenshots/120-info-sheet-drag-half.png`，物理 y 2000→1580）。
+  - **展开态**：松手吸附展开，短内容按内容高度贴合（无 R29 底部大空白；本地 6 行 `screenshots/121-info-sheet-expanded-local.png`、相机 `screenshots/122-info-sheet-expanded-camera.png`）；展开态点击「删除」正常弹出确认对话框，返回仅关闭对话框且面板保持展开；展开态顶部画面横向滑动不翻页（2/6 不变），收起后横滑翻到 3/6。
+  - **吸附/收起**：快速上滑（80 ms swipe）展开、快速下滑收起；慢速下拉不足 50% 回弹到展开；把手向下拖过中位收起；展开态按返回键先收起面板（查看器保留），再按关闭；切页 `reset()` 后保持收起。
+  - **溢出嵌套滚动**：临时将模拟器设为 1080×1300（稍早另以 `font_scale=1.6/2.0` 验证 2.0 下内容仍贴合、无溢出）使内容超过 `maxSheetHeight`，展开后继续上滑：明细列滚动到底（概要/按钮随内容滚出顶部、把手固定在面板顶部，`screenshots/123-info-sheet-overflow-scrolled.png`）；向下拖动先滚回明细顶部，继续下拉收起并复位滚动；验证后已恢复 `wm size`/`font_scale` 默认值并停止 mock。
+  - 全程 `AndroidRuntime:FATAL EXCEPTION` 0；模拟器安装的 `DSC_1001 (4).JPG` 为验证时下载产生，未改动仓库数据。
+- **局限（L4）**：真实手机上的整面上滑跟手感、概要/按钮随面板一体位移的观感、展开后连续滚动/先回滚再收起的节奏、展开态操作按钮下方导航栏底距（16 dp + 系统导航栏 inset）以及小屏/横屏/大字体下的自适应高度与 800 dp 上限均待用户真机确认；mock 测试图未含完整 20 行 EXIF，溢出滚动以缩小窗口强制内容溢出验证。
+
 ## 5. 验证过程中发现并修复的问题
 
 | 问题 | 现象/证据 | 根因 | 修复 | 复测 |

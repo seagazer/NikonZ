@@ -1,0 +1,16 @@
+== R42 viewer info sheet nested-scroll — Pixel_10 Android 17 emulator (1080x2424, 420dpi, light) — 2026-12-28 ==
+0. mock camera (tools/mock_camera/mock_camera.py, standard mode) connected on emulator; downloaded DSC_1001.JPG once to create an app-owned MediaStore row (Pictures/NikonST/DSC_1001 (4).JPG) for LocalViewer.
+1. Local viewer collapsed: sheet shows handle + filename/size + 3 pills + 3 action buttons; same bounds/look as R29 (screenshots/119-info-sheet-collapsed.png).
+2. motionevent hold-drag up (physical y 2000 -> 1580) without release: whole sheet translated up with finger; summary title/pills/buttons moved up together; "照片信息" title + first row emerged continuously below the buttons in the same surface (no clipped row under a fixed footer) (screenshots/120-info-sheet-drag-half.png).
+3. Release after continuing up (y 1400): settled to expanded; local 6-row content fits tight with no bottom blank void (screenshots/121-info-sheet-expanded-local.png).
+4. Camera viewer DSC_1001.JPG (2/6) expanded: downloaded state ("已保存到本地图库" + "查看本地原图") + rows compact in one card (screenshots/122-info-sheet-expanded-camera.png).
+5. Fast fling down (input swipe 540 1500 -> 540 1950 80ms): collapsed.
+6. Fast fling up (input swipe 540 2100 -> 540 1300 80ms): expanded.
+7. Slow drag down 240px + hold (motionevent): sheet followed down partially; release below 50% threshold snapped back to expanded.
+8. Handle drag down (motionevent from expanded handle y 1168 -> 1650): sheet followed and collapsed after release.
+9. Back #1 while expanded: collapsed only (viewer stayed open); Back #2 closed viewer (later re-verified after download flow).
+10. Expanded horizontal pager swipe (input swipe 900 1000 -> 150 1000): page stayed 2/6 (locked); after collapse same swipe changed to 3/6.
+11. Expanded local viewer tap "删除": confirmation dialog shown; Back dismissed dialog only and sheet remained expanded.
+12. Overflow nested scroll: emulator temporarily set to 1080x1300 (physical; content > maxSheetHeight): expand swipe (540 1100 -> 540 300) — sheet clamped at max height, remaining drag continued scrolling the unified list until bottom: summary/buttons scrolled off top, handle pinned at top, rows fully visible (screenshots/123-info-sheet-overflow-scrolled.png). Down drag while scrolled first scrolled list back toward top (sheet stayed expanded); long down swipe scrolled to top then collapsed and reset scroll.
+13. Earlier font_scale=1.6/2.0 checks: content still fit at 2.0 (5 camera rows) and no layout break; restored font_scale=1.0 and wm size reset; mock stopped; app force-stopped.
+14. AndroidRuntime FATAL EXCEPTION count: 0.

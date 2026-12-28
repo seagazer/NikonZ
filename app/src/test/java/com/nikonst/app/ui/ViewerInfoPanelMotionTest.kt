@@ -46,4 +46,19 @@ class ViewerInfoPanelMotionTest {
     fun fastDownwardFlingCollapsesFromLargeProgress() {
         assertEquals(0f, ViewerInfoPanelMotion.settleTarget(0.95f, 301f, 300f), 0.0001f)
     }
+
+    @Test
+    fun dragConsumptionIsClampedToRemainingTravel() {
+        assertEquals(-300f, ViewerInfoPanelMotion.consumeDragDelta(-300f, 0f, 600f), 0.0001f)
+        assertEquals(-200f, ViewerInfoPanelMotion.consumeDragDelta(-300f, 2f / 3f, 600f), 0.0001f)
+        assertEquals(0f, ViewerInfoPanelMotion.consumeDragDelta(-300f, 1f, 600f), 0.0001f)
+        assertEquals(150f, ViewerInfoPanelMotion.consumeDragDelta(200f, 0.25f, 600f), 0.0001f)
+        assertEquals(0f, ViewerInfoPanelMotion.consumeDragDelta(200f, 0f, 600f), 0.0001f)
+    }
+
+    @Test
+    fun dragConsumptionIsEmptyWithoutTravel() {
+        assertEquals(0f, ViewerInfoPanelMotion.consumeDragDelta(-200f, 0.4f, 0f), 0.0001f)
+        assertEquals(0f, ViewerInfoPanelMotion.consumeDragDelta(0f, 0.4f, 600f), 0.0001f)
+    }
 }

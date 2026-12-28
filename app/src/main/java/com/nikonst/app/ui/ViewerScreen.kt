@@ -14,7 +14,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,15 +28,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -93,7 +95,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -104,6 +108,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -191,7 +196,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
         )
     }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val detailHeight = (windowHeight - 360.dp).coerceIn(180.dp, 600.dp)
+    val maxSheetHeight = remember(windowHeight) { viewerMaxSheetHeight(windowHeight) }
 
     Box(
         modifier
@@ -269,7 +274,7 @@ private fun CameraViewer(vm: MainViewModel, state: CameraViewerState, modifier: 
 
         ViewerInfoSheet(
             state = sheetState,
-            detailHeight = detailHeight,
+            maxSheetHeight = maxSheetHeight,
             title = current.fileName,
             sizeLabel = formatBytes(current.size),
             pills = infoPills,
@@ -500,7 +505,7 @@ private fun LocalViewer(
         )
     }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val detailHeight = (windowHeight - 360.dp).coerceIn(180.dp, 600.dp)
+    val maxSheetHeight = remember(windowHeight) { viewerMaxSheetHeight(windowHeight) }
 
     Box(
         modifier
@@ -593,7 +598,7 @@ private fun LocalViewer(
 
         ViewerInfoSheet(
             state = sheetState,
-            detailHeight = detailHeight,
+            maxSheetHeight = maxSheetHeight,
             title = current.displayName,
             sizeLabel = formatBytes(current.size),
             pills = infoPills,
@@ -1231,6 +1236,15 @@ private class ViewerInfoSheetState(private val scope: CoroutineScope) {
         apply(ViewerInfoPanelMotion.progressAfterDrag(progress, dragDeltaY, rangePx))
     }
 
+    /** Consumes a vertical drag towards sheet travel; returns the consumed delta for nested scroll. */
+    fun consumeDrag(availableY: Float, rangePx: Float): Float {
+        val consumed = ViewerInfoPanelMotion.consumeDragDelta(availableY, progress, rangePx)
+        if (consumed == 0f) return 0f
+        onDragStart()
+        apply(ViewerInfoPanelMotion.progressAfterDrag(progress, consumed, rangePx))
+        return consumed
+    }
+
     fun onDragStop(velocityY: Float, flingThresholdPx: Float) {
         settle(ViewerInfoPanelMotion.settleTarget(progress, velocityY, flingThresholdPx))
     }
@@ -1276,14 +1290,32 @@ private fun rememberViewerInfoSheetState(): ViewerInfoSheetState {
     return remember(scope) { ViewerInfoSheetState(scope) }
 }
 
+@Stable
+private class ViewerInfoSheetMetrics {
+    var sheetHeightPx by mutableIntStateOf(0)
+    var handleHeightPx by mutableIntStateOf(0)
+    var summaryHeightPx by mutableIntStateOf(0)
+
+    val collapsedHeightPx: Int
+        get() = handleHeightPx + summaryHeightPx
+    val rangePx: Float
+        get() = (sheetHeightPx - collapsedHeightPx).coerceAtLeast(0).toFloat()
+}
+
+private fun viewerMaxSheetHeight(windowHeight: Dp): Dp =
+    minOf(windowHeight - 152.dp, 800.dp).coerceAtLeast(minOf(360.dp, windowHeight - 56.dp))
+
 /**
- * Bottom panel of the viewer: collapsed it shows the summary + actions, dragging it up reveals the
- * scrollable photo info rows in a clipped strip while the summary stays pinned to the bottom.
+ * Bottom panel of the viewer built as one nested-scrolling surface: the summary + actions block
+ * and the photo info rows live in the same scroll column. Dragging up lifts the whole sheet with
+ * the finger (summary and actions travel with it) until it reaches [maxSheetHeight], then the
+ * same gesture continues scrolling into the info rows; dragging down scrolls the rows back to the
+ * top before collapsing the sheet.
  */
 @Composable
 private fun ViewerInfoSheet(
     state: ViewerInfoSheetState,
-    detailHeight: Dp,
+    maxSheetHeight: Dp,
     title: String,
     sizeLabel: String,
     pills: List<String>,
@@ -1292,37 +1324,79 @@ private fun ViewerInfoSheet(
     actions: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val rangePx = with(density) { detailHeight.toPx() }
+    val scope = rememberCoroutineScope()
+    val metrics = remember { ViewerInfoSheetMetrics() }
+    val scrollState = rememberScrollState()
     val flingThresholdPx = with(density) { ViewerInfoPanelMotion.FLING_THRESHOLD_DP.dp.toPx() }
-    val dragState = rememberDraggableState { delta -> state.onDragBy(delta, rangePx) }
-    val dragModifier = Modifier.draggable(
-        state = dragState,
+    val handleDragState = rememberDraggableState { delta -> state.onDragBy(delta, metrics.rangePx) }
+    val handleDragModifier = Modifier.draggable(
+        state = handleDragState,
         orientation = Orientation.Vertical,
         onDragStarted = { state.onDragStart() },
         onDragStopped = { velocity -> state.onDragStop(velocity, flingThresholdPx) },
     )
-    val scrollState = rememberScrollState()
+    val nestedScrollConnection = remember(state, scrollState, metrics, flingThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val range = metrics.rangePx
+                if (range <= 0f) return Offset.Zero
+                val consumed = when {
+                    available.y < 0f -> state.consumeDrag(available.y, range)
+                    available.y > 0f && scrollState.value == 0 -> state.consumeDrag(available.y, range)
+                    else -> 0f
+                }
+                return Offset(0f, consumed)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                val range = metrics.rangePx
+                if (range <= 0f) return Offset.Zero
+                return Offset(0f, state.consumeDrag(available.y, range))
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (state.progress > 0f && state.progress < 1f) {
+                    state.onDragStop(available.y, flingThresholdPx)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
     val expanded = state.expanded
-    BackHandler(enabled = expanded) { state.collapse() }
+    BackHandler(enabled = expanded) {
+        scope.launch {
+            launch { if (scrollState.value != 0) scrollState.animateScrollTo(0) }
+            state.collapse()
+        }
+    }
     LaunchedEffect(expanded) {
         if (!expanded) scrollState.scrollTo(0)
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = maxSheetHeight)
+            .nestedScroll(nestedScrollConnection)
+            .onSizeChanged { metrics.sheetHeightPx = it.height }
+            .graphicsLayer {
+                val range = metrics.rangePx
+                translationY = range * (1f - state.progress)
+                alpha = if (range > 0f) 1f else 0f
+            },
         shape = AppShapes.viewerSheet,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .then(dragModifier)
+                    .then(handleDragModifier)
+                    .onSizeChanged { metrics.handleHeightPx = it.height }
                     .padding(top = 8.dp, bottom = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1332,50 +1406,38 @@ private fun ViewerInfoSheet(
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), AppShapes.pill),
                 )
             }
-            InfoDetailsReveal(state, detailHeight, rows, scrollState)
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .then(dragModifier)
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 6.dp, bottom = 16.dp),
+                    .verticalScroll(scrollState, overscrollEffect = null),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(sizeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { metrics.summaryHeightPx = it.height }
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(sizeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    InfoPills(pills)
+                    Spacer(Modifier.height(14.dp))
+                    actions()
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                 }
-                Spacer(Modifier.height(8.dp))
-                InfoPills(pills)
-                Spacer(Modifier.height(14.dp))
-                actions()
+                PhotoInfoRows(rows = rows)
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
-        }
-    }
-}
-
-@Composable
-private fun InfoDetailsReveal(
-    state: ViewerInfoSheetState,
-    fullHeight: Dp,
-    rows: () -> List<Pair<String, String>>,
-    scrollState: ScrollState,
-) {
-    val progress = state.progress
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(fullHeight * progress)
-            .clipToBounds(),
-    ) {
-        if (progress > 0f) {
-            PhotoInfoRows(rows(), scrollState, Modifier.fillMaxSize())
         }
     }
 }
@@ -1398,19 +1460,19 @@ private fun ViewerHistogram(
 
 @Composable
 private fun PhotoInfoRows(
-    rows: List<Pair<String, String>>,
-    scrollState: ScrollState,
+    rows: () -> List<Pair<String, String>>,
     modifier: Modifier = Modifier,
 ) {
+    val items = rows()
     Column(
         modifier
-            .verticalScroll(scrollState)
+            .fillMaxWidth()
             .padding(horizontal = 24.dp),
     ) {
         Spacer(Modifier.height(4.dp))
         Text("照片信息", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
-        rows.forEachIndexed { index, (label, value) ->
+        items.forEachIndexed { index, (label, value) ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             Row(
                 Modifier
